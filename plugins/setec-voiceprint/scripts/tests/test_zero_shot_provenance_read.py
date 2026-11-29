@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from setec.surfaces import zero_shot_provenance_read as zsp  # type: ignore
+import zero_shot_provenance_read as zsp  # type: ignore
 
 TARGET = (
     "The lighthouse keeper had not spoken to anyone for eleven days when the supply boat came "
