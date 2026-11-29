@@ -225,3 +225,55 @@ def test_anthropic_reader_gets_the_paper_prompt_as_plain_text(tmp_path, monkeypa
 def test_api_reader_needs_a_model(tmp_path):
     code, env = _run(tmp_path, None, "--reader", "anthropic")
     assert code == 3 and env["reason_category"] == "bad_input"
+
+
+# ---- review fixes (PR #872 cross-vendor review) ----
+
+@pytest.mark.parametrize("family", ["claude", "Fable", "anthropic"])
+def test_generator_lab_accepts_model_family_names(tmp_path, family):
+    # Reproduced bug: "--generator-lab claude" never matched the reader's canonical lab, so a
+    # same-family reader ran with no refusal.
+    code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "claude-opus-5-5",
+                     "--generator-lab", family)
+    assert code == 3
+    assert env["available"] is False and env["reason_category"] == "policy_refused"
+
+
+def test_unknown_generator_lab_is_an_error(tmp_path):
+    code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.2-astra",
+                     "--generator-lab", "acme-writer")
+    assert code == 3
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
+@pytest.mark.parametrize("value", ["1e-3", "1/2", "0.2 or so"])
+def test_share_must_be_a_whole_decimal(tmp_path, value):
+    # Reproduced bug: a prefix match read "1e-3" as 1.0.
+    answer = IDEAS_PROSE_ANSWER.replace("ideas_ai_share: 0.2", f"ideas_ai_share: {value}")
+    code, env = _run(tmp_path, answer, "--reader-model", "gpt-6.1-sol")
+    assert code == 3
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
+@pytest.mark.parametrize("quote,ok", [
+    ("a croak that surprised them both [...] tins on the kitchen table", True),
+    ("tins on the kitchen table [...] a croak that surprised them both", False),  # reversed
+    ("came round the point ... came round the point", False),                    # repeated
+])
+def test_ellipsis_fragments_must_appear_in_order(quote, ok):
+    assert zsp.quote_in_text(quote, zsp._norm(TARGET)) is ok
+
+
+def test_target_with_placeholder_text_reaches_reader_unchanged():
+    doc = TARGET + "A note in the margin reads {document} and {doc}.\n"
+    user = zsp.render_prompt("ideas-prose", doc)["user"]
+    assert doc in user and user.count("A note in the margin") == 1
+
+
+def test_field_name_inside_a_quote_is_kept_or_refused():
+    kept = zsp._parse_items(
+        'OBSERVATION: x. LEANS: ai STRENGTH: low QUOTE: "The label said WHY: none." WHY: y.',
+        "OBSERVATION")
+    assert kept[0]["quotes"] == ["The label said WHY: none."] and kept[0]["why"] == "y."
+    with pytest.raises(zsp.ReadError):
+        zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")

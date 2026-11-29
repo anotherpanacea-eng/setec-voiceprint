@@ -109,7 +109,9 @@ def render_prompt(task: str, document: str) -> dict[str, str]:
     if user_marker in text:
         head, _, user = text.partition(user_marker)
         system = head.replace(sys_marker, "", 1).strip("\n")
-        user = user.strip("\n").replace("{doc}", document).replace("{document}", document)
+        # One pass, so a target that itself contains "{doc}" or "{document}" reaches the
+        # reader unchanged.
+        user = re.sub(r"\{doc(?:ument)?\}", lambda _m: document, user.strip("\n"))
     else:
         system, user = text.strip("\n"), document
     return {"template": rel, "sha256": sha, "system": system, "user": user}
@@ -134,13 +136,33 @@ def _norm(s: str) -> str:
 
 
 def quote_in_text(quote: str, norm_text: str) -> bool:
-    """True when every fragment of ``quote`` (split at ellipses) occurs in the target."""
+    """True when the fragments of ``quote`` (split at ellipses) occur in the target in order.
+
+    Each fragment must start after the end of the one before, so reversed or repeated fragments
+    do not pass."""
     parts = [p.strip(" .\"'") for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
     parts = [_norm(p) for p in parts if p.strip(" .\"'")]
-    return bool(parts) and all(p in norm_text for p in parts)
+    if not parts:
+        return False
+    pos = 0
+    for part in parts:
+        found = norm_text.find(part, pos)
+        if found < 0:
+            return False
+        pos = found + len(part)
+    return True
 
 
 _FIELD_RE = r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):"
+_CLOSERS = {'"': ('"',), "“": ("”", '"')}
+
+
+def _quote_open(value: str) -> bool:
+    """True when a QUOTE value opens with a quotation mark that has not closed yet."""
+    value = value.lstrip()
+    if not value or value[0] not in _CLOSERS:
+        return False
+    return not any(c in value[1:] for c in _CLOSERS[value[0]])
 
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
@@ -155,8 +177,13 @@ def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
         key = "CLAIM"
         pos = 0
         for fm in re.finditer(_FIELD_RE, chunk):
+            # A field name inside a quoted QUOTE value ("... WHY: ...") is part of the quote.
+            if key == "QUOTE" and _quote_open(chunk[pos: fm.start()]):
+                continue
             fields.setdefault(key, []).append(chunk[pos: fm.start()].strip())
             key, pos = fm.group(1), fm.end()
+        if key == "QUOTE" and _quote_open(chunk[pos:]):
+            raise ReadError("a QUOTE in the reader answer never closes its quotation mark")
         fields.setdefault(key, []).append(chunk[pos:].strip())
         quotes = [q.strip().strip('"“”').strip() for q in fields.get("QUOTE", [])]
         item: dict[str, Any] = {
@@ -190,10 +217,11 @@ def _share(block: str, key: str) -> float:
     raw = _answer_line(block, key)
     if raw is None:
         raise ReadError(f"reader answer has no '{key}:' line (refusal or format drift)")
-    m = re.match(r"[0-9]*\.?[0-9]+", raw)
-    if not m or not 0.0 <= float(m.group(0)) <= 1.0:
+    # The whole value must be a plain decimal: "1e-3" or "1/2" is refused, never read as 1.
+    m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*", raw)
+    if not m or not 0.0 <= float(m.group(1)) <= 1.0:
         raise ReadError(f"'{key}: {raw}' is not a number from 0 to 1")
-    return float(m.group(0))
+    return float(m.group(1))
 
 
 def _label(block: str, key: str) -> str:
@@ -302,7 +330,7 @@ def _error(reason: str, category: str, target: Path | None, words: int = 0) -> d
 
 def _reader_lab(args: argparse.Namespace) -> str | None:
     if args.reader_lab:
-        return args.reader_lab.lower()
+        return lab_of(args.reader_lab) or args.reader_lab.lower()
     return PROVIDER_LAB.get(args.reader) or lab_of(args.reader_model)
 
 
@@ -318,7 +346,13 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
                       "text_too_short", target, words)
 
     reader_lab = _reader_lab(args)
-    generator_labs = sorted({g.lower() for g in (args.generator_lab or [])})
+    unknown = [g for g in (args.generator_lab or []) if lab_of(g) is None]
+    if unknown:
+        return _error(f"--generator-lab {', '.join(unknown)} is not a known lab or model family; "
+                      "name the lab (anthropic, openai, google, ...) or its models (claude, gpt, "
+                      "gemini, ...)", "bad_input", target, words)
+    # Lab or model-family names ("Anthropic", "claude", "gpt", "gemini") map to the lab.
+    generator_labs = sorted({str(lab_of(g)) for g in (args.generator_lab or [])})
     if generator_labs and (reader_lab is None or reader_lab in generator_labs):
         why = ("the reader's lab is unknown, so it cannot be shown to differ"
                if reader_lab is None else f"the reader is from that lab ({reader_lab})")
@@ -397,8 +431,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--reader-lab", default=None,
                    help="the reader's lab, when it cannot be inferred from the provider or model")
     p.add_argument("--generator-lab", action="append", default=None,
-                   help="a lab whose model wrote or edited the target (repeatable); a reader "
-                        "from that lab, or of unknown lab, is refused")
+                   help="a lab or model family that wrote or edited the target, e.g. anthropic, "
+                        "claude, gpt, gemini (repeatable); a reader from that lab, or of "
+                        "unknown lab, is refused, and an unknown name is an error")
     p.add_argument("--max-tokens", type=int, default=8192)
     p.add_argument("--json", action="store_true", help="print the envelope to stdout")
     p.add_argument("--out", type=Path, default=None, help="write the envelope to this path")
