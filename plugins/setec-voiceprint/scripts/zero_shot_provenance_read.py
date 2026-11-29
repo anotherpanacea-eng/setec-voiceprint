@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Permanent schema-1.x launcher for zero_shot_provenance_read."""
+"""Permanent schema-1.x launcher for zero_shot_provenance_read.
+
+Written without a ``__file__`` bootstrap: direct execution already puts scripts/ first on
+sys.path, and new launchers may not add exemption rows (specs/svp-packaging-conversion.md).
+"""
 
 import sys
-from pathlib import Path
-
-_SCRIPT_DIR = Path(__file__).resolve().parent
-if str(_SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPT_DIR))
 
 from setec.surfaces import zero_shot_provenance_read as _mod
 from setec.surfaces.zero_shot_provenance_read import TASK_SURFACE
