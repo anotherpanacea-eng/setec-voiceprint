@@ -277,3 +277,8 @@ def test_field_name_inside_a_quote_is_kept_or_refused():
     assert kept[0]["quotes"] == ["The label said WHY: none."] and kept[0]["why"] == "y."
     with pytest.raises(zsp.ReadError):
         zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
+    nested = zsp._parse_items(
+        'OBSERVATION: x. QUOTE: “The sign read "Stop" and said WHY: road closed.” WHY: z.',
+        "OBSERVATION")
+    assert nested[0]["quotes"] == ['The sign read "Stop" and said WHY: road closed.']
+    assert nested[0]["why"] == "z."
