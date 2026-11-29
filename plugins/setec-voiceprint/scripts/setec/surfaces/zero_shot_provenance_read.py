@@ -154,9 +154,7 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
 
 
 _FIELD_RE = r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):"
-# A curly opener closes only on a curly closer, so a straight-quoted phrase nested inside it
-# ("The sign read "Stop" and ...") does not end the quote early.
-_CLOSERS = {'"': ('"',), "“": ("”",)}
+_CLOSERS = {'"': ('"',), "“": ("”", '"')}
 
 
 def _quote_open(value: str) -> bool:
