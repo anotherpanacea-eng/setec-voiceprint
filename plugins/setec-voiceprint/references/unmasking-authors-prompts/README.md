@@ -22,8 +22,14 @@ sends or ingests two of these templates:
 | `--task ideas-prose` | `RQ1/joint.txt` (who originated the ideas, who wrote the prose) | §2, App. B |
 | `--task which-model` | `RQ2/holistic.txt` (developer, family, version) | §3, App. C |
 
-The surface hashes the template it used (`results.prompt.sha256`) so a run
-can be matched to this exact text.
+The surface hashes the template (`results.prompt.sha256`) and the exact
+rendered prompt, template plus target (`results.prompt.rendered_sha256`).
+For a live reader the rendered prompt is the one sent (`provenance: sent`).
+A saved answer (`--response`) is recorded as `provenance: unverified` unless
+it is bound with `--prompt-sha256`, the `rendered_sha256` that
+`--emit-prompt` printed for the prompt the answer came from
+(`provenance: bound`; a mismatch is refused). An unverified answer's template
+hash says which format it was parsed as, not what the reader saw.
 
 ## What SETEC does not wire
 

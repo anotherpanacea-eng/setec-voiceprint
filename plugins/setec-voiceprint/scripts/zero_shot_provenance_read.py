@@ -111,7 +111,15 @@ def render_prompt(task: str, document: str) -> dict[str, str]:
         user = re.sub(r"\{doc(?:ument)?\}", lambda _m: document, user.strip("\n"))
     else:
         system, user = text.strip("\n"), document
-    return {"template": rel, "sha256": sha, "system": system, "user": user}
+    return {"template": rel, "sha256": sha, "rendered_sha256": rendered_sha256(system, user),
+            "system": system, "user": user}
+
+
+def rendered_sha256(system: str, user: str) -> str:
+    """Hash of the exact rendered prompt (template plus target), so a saved answer can be bound
+    to the prompt that produced it with ``--prompt-sha256``."""
+    blob = json.dumps({"system": system, "user": user}, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 # ----------------------------------------------------------------- parsing --------------------
@@ -310,8 +318,9 @@ def _claim_license() -> dict[str, str]:
             "Any determination that a person used AI, misrepresented authorship or committed "
             "misconduct. Any accuracy claim for this reader on this register: the paper's "
             "figures (parity with Pangram 4.1, 98% lab naming) come from its own mostly English "
-            "2024-26 benchmarks, and frontier readers still flagged 0.5-5% of fresh human-labelled "
-            "news. Text a model polished counts as AI prose under this prompt however light the "
+            "2024-26 benchmarks, and on fresh news articles that Pangram 4.1 labelled human, "
+            "frontier readers still flagged 0.5-5% as AI (Pangram's labels are the comparator, "
+            "not ground truth). Text a model polished counts as AI prose under this prompt however light the "
             "edit. The paper's 0.5 cut is not applied; the labels are the reader's own words. A "
             "reader from a lab that wrote or edited the target is grading its own family unless "
             "--generator-lab excluded it. Naming a human author is not wired."
@@ -325,10 +334,17 @@ def _error(reason: str, category: str, target: Path | None, words: int = 0) -> d
                               reason_category=category)
 
 
-def _reader_lab(args: argparse.Namespace) -> str | None:
-    if args.reader_lab:
-        return lab_of(args.reader_lab) or args.reader_lab.lower()
-    return PROVIDER_LAB.get(args.reader) or lab_of(args.reader_model)
+def _reader_lab(args: argparse.Namespace) -> tuple[str | None, str | None]:
+    """Return ``(lab, error)``. A live backend's own lab wins; ``--reader-lab`` only names the lab
+    of an imported or otherwise unresolved reader, and contradicting a known backend is an error."""
+    declared = (lab_of(args.reader_lab) or args.reader_lab.lower()) if args.reader_lab else None
+    known = PROVIDER_LAB.get(args.reader)
+    if known:
+        if declared and declared != known:
+            return None, (f"--reader-lab {args.reader_lab} contradicts the {args.reader} backend "
+                          f"({known}); drop it, the backend's lab is used")
+        return known, None
+    return declared or lab_of(args.reader_model), None
 
 
 def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
@@ -342,7 +358,9 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
         return _error(f"target too short ({words} words, need >= {MIN_WORDS})",
                       "text_too_short", target, words)
 
-    reader_lab = _reader_lab(args)
+    reader_lab, lab_error = _reader_lab(args)
+    if lab_error:
+        return _error(lab_error, "bad_input", target, words)
     unknown = [g for g in (args.generator_lab or []) if lab_of(g) is None]
     if unknown:
         return _error(f"--generator-lab {', '.join(unknown)} is not a known lab or model family; "
@@ -367,12 +385,21 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
         except (OSError, UnicodeDecodeError) as exc:
             return _error(f"cannot read --response: {exc}", "bad_input", target, words)
         identity: dict[str, Any] = {"kind": "response", "model": args.reader_model}
+        if args.prompt_sha256 is None:
+            provenance = "unverified"
+        elif args.prompt_sha256.strip().lower() == prompt["rendered_sha256"]:
+            provenance = "bound"
+        else:
+            return _error("--prompt-sha256 does not match the prompt rendered for this target and "
+                          "task: the saved answer was produced from a different prompt or target",
+                          "bad_input", target, words)
     elif not args.reader_model:
         return _error(f"--reader {args.reader} needs --reader-model", "bad_input", target, words)
     else:
         try:
             answer, identity = run_reader(args.reader, prompt, model=args.reader_model,
                                           max_tokens=args.max_tokens)
+            provenance = "sent"
         except ReadError as exc:
             category = "missing_dependency" if "SDK" in str(exc) else "internal_error"
             return _error(f"reader call failed: {exc}", category, target, words)
@@ -385,9 +412,13 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
     quote_check = check_quotes(parsed, text)
 
     warnings = []
+    if provenance == "unverified":
+        warnings.append("saved answer is not bound to this prompt and target (no --prompt-sha256): "
+                        "the template hash is a format reference, not proof of what the reader saw")
     if words < SHORT_WARN_WORDS:
-        warnings.append(f"target has {words} words; the paper found attribution weaker on "
-                        "short texts (13.8% under 500 words vs 43.3% over 4,000 for author naming)")
+        warnings.append(f"target has {words} words; below {SHORT_WARN_WORDS} is an unvalidated "
+                        "heuristic for 'short', and the paper does not report this task's accuracy "
+                        "by length, so read the result with extra caution")
     if quote_check["n_quotes"] and quote_check["n_found"] < quote_check["n_quotes"]:
         warnings.append(f"{quote_check['n_quotes'] - quote_check['n_found']} of "
                         f"{quote_check['n_quotes']} cited quotes do not occur in the target")
@@ -397,7 +428,9 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
 
     results = {
         "task": args.task,
-        "prompt": {"template": prompt["template"], "sha256": prompt["sha256"], "source": PAPER},
+        "prompt": {"template": prompt["template"], "sha256": prompt["sha256"],
+                   "rendered_sha256": prompt["rendered_sha256"], "provenance": provenance,
+                   "source": PAPER},
         "reader": {"kind": identity.get("kind"), "model": identity.get("model"),
                    "lab": reader_lab},
         "generator_labs_excluded": generator_labs,
@@ -423,10 +456,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    help="where the answer comes from (default: a saved --response file)")
     p.add_argument("--response", type=Path, default=None,
                    help="plain-text answer saved from running the --emit-prompt output")
+    p.add_argument("--prompt-sha256", default=None,
+                   help="with --response: the rendered_sha256 that --emit-prompt printed for the "
+                        "prompt the answer came from; binds the answer to this target and task "
+                        "(without it the prompt provenance is recorded as unverified)")
     p.add_argument("--reader-model", default=None,
                    help="the reader's model id (sent to an API reader; recorded otherwise)")
     p.add_argument("--reader-lab", default=None,
-                   help="the reader's lab, when it cannot be inferred from the provider or model")
+                   help="the lab of an imported (--response) reader whose model name does not "
+                        "identify it; a live backend's own lab is always used, and a "
+                        "contradicting value is an error")
     p.add_argument("--generator-lab", action="append", default=None,
                    help="a lab or model family that wrote or edited the target, e.g. anthropic, "
                         "claude, gpt, gemini (repeatable); a reader from that lab, or of "

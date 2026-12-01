@@ -284,3 +284,35 @@ def test_field_name_inside_a_quote_is_kept_or_refused():
         'explicit.', "OBSERVATION")
     assert mixed[0]["quotes"] == ["The road was closed."]
     assert mixed[0]["why"] == "The phrase “road was closed” is explicit."
+
+
+# ---- RV-1 review fixes ----
+
+def test_saved_answer_is_unverified_unless_bound(tmp_path):
+    # Reproduced finding: a saved answer replayed against an unrelated target came back with the
+    # same prompt metadata as the original, as if that prompt had produced it.
+    code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.1-sol")
+    assert code == 0 and env["results"]["prompt"]["provenance"] == "unverified"
+    assert any("not bound" in w for w in env["warnings"])
+
+    rendered = zsp.render_prompt("ideas-prose", TARGET)["rendered_sha256"]
+    code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.1-sol",
+                     "--prompt-sha256", rendered)
+    assert code == 0 and env["results"]["prompt"]["provenance"] == "bound"
+
+    other = zsp.render_prompt("ideas-prose", TARGET + "An unrelated line.\n")["rendered_sha256"]
+    code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.1-sol",
+                     "--prompt-sha256", other)
+    assert code == 3 and env["reason_category"] == "bad_input"
+
+
+def test_live_backend_lab_cannot_be_overridden(tmp_path, monkeypatch):
+    # Reproduced finding: --reader-lab openai let an Anthropic reader grade Anthropic text.
+    called = []
+    monkeypatch.setattr(zsp, "run_reader", lambda *a, **k: called.append(1))
+    code, env = _run(tmp_path, None, "--reader", "anthropic", "--reader-model", "claude-opus-5-5",
+                     "--reader-lab", "openai", "--generator-lab", "anthropic")
+    assert code == 3 and env["reason_category"] == "bad_input" and not called
+    code, env = _run(tmp_path, None, "--reader", "anthropic", "--reader-model", "claude-opus-5-5",
+                     "--generator-lab", "anthropic")
+    assert code == 3 and env["reason_category"] == "policy_refused" and not called
