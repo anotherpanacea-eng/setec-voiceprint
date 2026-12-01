@@ -13,6 +13,7 @@ import pytest
 
 import acquire_imessage_sent_atomic as A  # noqa: E402
 import compose_imessage_review_bursts as B  # noqa: E402
+from setec.core import atomic_publish as private_io  # noqa: E402
 
 
 KEY = bytes(range(32))
@@ -342,8 +343,7 @@ def _completed_source_run(
     adjudicated_leak: bool = False,
 ) -> tuple[Path, Path]:
     private_root = tmp_path / A.PRIVATE_ROOT_COMPONENT
-    private_root.mkdir(mode=0o700)
-    os.chmod(private_root, 0o700)
+    private_io.create_private_directory(private_root)
     source = private_root / "source.db"
     conn = sqlite3.connect(source)
     _atomic_schema(conn)
@@ -387,10 +387,8 @@ def _completed_source_run(
     os.chmod(source, 0o600)
     input_root = private_root / "atomic-runs"
     output_root = private_root / "review-runs"
-    input_root.mkdir(mode=0o700)
-    output_root.mkdir(mode=0o700)
-    os.chmod(input_root, 0o700)
-    os.chmod(output_root, 0o700)
+    private_io.create_private_directory(input_root)
+    private_io.create_private_directory(output_root)
     config = A.AtomicRunConfig(
         source_db=source,
         output_root=input_root,
