@@ -116,8 +116,8 @@ def render_prompt(task: str, document: str) -> dict[str, str]:
 
 
 def rendered_sha256(system: str, user: str) -> str:
-    """Hash of the exact rendered prompt (template plus target), so a saved answer can be bound
-    to the prompt that produced it with ``--prompt-sha256``."""
+    """Hash of the exact rendered prompt (template plus target). An operator who saved an answer
+    can attest with ``--prompt-sha256`` that it came from this prompt; the hash cannot prove it."""
     blob = json.dumps({"system": system, "user": user}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -388,7 +388,7 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
         if args.prompt_sha256 is None:
             provenance = "unverified"
         elif args.prompt_sha256.strip().lower() == prompt["rendered_sha256"]:
-            provenance = "bound"
+            provenance = "operator_attested"
         else:
             return _error("--prompt-sha256 does not match the prompt rendered for this target and "
                           "task: the saved answer was produced from a different prompt or target",
@@ -413,12 +413,14 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
 
     warnings = []
     if provenance == "unverified":
-        warnings.append("saved answer is not bound to this prompt and target (no --prompt-sha256): "
+        warnings.append("saved answer is not attested to this prompt and target (no --prompt-sha256): "
                         "the template hash is a format reference, not proof of what the reader saw")
+    elif provenance == "operator_attested":
+        warnings.append("the operator attests that the saved answer came from this prompt "
+                        "(--prompt-sha256 matches); the answer's origin itself is unverified")
     if words < SHORT_WARN_WORDS:
         warnings.append(f"target has {words} words; below {SHORT_WARN_WORDS} is an unvalidated "
-                        "heuristic for 'short', and the paper does not report this task's accuracy "
-                        "by length, so read the result with extra caution")
+                        "heuristic for 'short', so read the result with extra caution")
     if quote_check["n_quotes"] and quote_check["n_found"] < quote_check["n_quotes"]:
         warnings.append(f"{quote_check['n_quotes'] - quote_check['n_found']} of "
                         f"{quote_check['n_quotes']} cited quotes do not occur in the target")
@@ -458,8 +460,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    help="plain-text answer saved from running the --emit-prompt output")
     p.add_argument("--prompt-sha256", default=None,
                    help="with --response: the rendered_sha256 that --emit-prompt printed for the "
-                        "prompt the answer came from; binds the answer to this target and task "
-                        "(without it the prompt provenance is recorded as unverified)")
+                        "prompt the answer came from; records the operator's attestation for this "
+                        "target and task (a mismatch is refused; without it the prompt provenance "
+                        "is recorded as unverified)")
     p.add_argument("--reader-model", default=None,
                    help="the reader's model id (sent to an API reader; recorded otherwise)")
     p.add_argument("--reader-lab", default=None,

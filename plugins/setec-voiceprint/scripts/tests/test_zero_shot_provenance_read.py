@@ -288,17 +288,19 @@ def test_field_name_inside_a_quote_is_kept_or_refused():
 
 # ---- RV-1 review fixes ----
 
-def test_saved_answer_is_unverified_unless_bound(tmp_path):
+def test_saved_answer_is_unverified_unless_attested(tmp_path):
     # Reproduced finding: a saved answer replayed against an unrelated target came back with the
     # same prompt metadata as the original, as if that prompt had produced it.
     code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.1-sol")
     assert code == 0 and env["results"]["prompt"]["provenance"] == "unverified"
-    assert any("not bound" in w for w in env["warnings"])
+    assert any("not attested" in w for w in env["warnings"])
 
     rendered = zsp.render_prompt("ideas-prose", TARGET)["rendered_sha256"]
     code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.1-sol",
                      "--prompt-sha256", rendered)
-    assert code == 0 and env["results"]["prompt"]["provenance"] == "bound"
+    # A matching checksum is the operator's word, not proof of where the answer came from.
+    assert code == 0 and env["results"]["prompt"]["provenance"] == "operator_attested"
+    assert any("origin itself is unverified" in w for w in env["warnings"])
 
     other = zsp.render_prompt("ideas-prose", TARGET + "An unrelated line.\n")["rendered_sha256"]
     code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.1-sol",

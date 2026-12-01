@@ -26,10 +26,13 @@ The surface hashes the template (`results.prompt.sha256`) and the exact
 rendered prompt, template plus target (`results.prompt.rendered_sha256`).
 For a live reader the rendered prompt is the one sent (`provenance: sent`).
 A saved answer (`--response`) is recorded as `provenance: unverified` unless
-it is bound with `--prompt-sha256`, the `rendered_sha256` that
-`--emit-prompt` printed for the prompt the answer came from
-(`provenance: bound`; a mismatch is refused). An unverified answer's template
-hash says which format it was parsed as, not what the reader saw.
+the operator passes `--prompt-sha256`, the `rendered_sha256` that
+`--emit-prompt` printed for the prompt the answer came from. A match is
+recorded as `provenance: operator_attested`, and a mismatch is refused. The
+match checks the operator's checksum against this target and task; it cannot
+show that the answer itself came from that prompt, so the answer's origin
+stays unverified either way. An unverified answer's template hash says which
+format it was parsed as, not what the reader saw.
 
 ## What SETEC does not wire
 
