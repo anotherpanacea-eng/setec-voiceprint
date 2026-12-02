@@ -1073,3 +1073,67 @@ def test_run_folder_layout_and_md_report(monkeypatch, tmp_path, target):
     assert meta["setec_version"]
     assert meta["member_records"][0]["argv"] == [str(target), "--json"]
     assert meta["member_records"][0]["exit"] == 0
+
+
+# ---------- before/after post-check handoff --------------------------------
+
+def _aic_envelope():
+    return _member_envelope(
+        "aic_pattern_audit", "craft_restoration", {"patterns": []},
+    )
+
+
+def test_post_check_handoff_absent_when_no_before_after_input(
+    monkeypatch, tmp_path, target,
+):
+    """AIC has no before/after flag, so an AIC-only run hands off nothing,
+    in JSON and in the markdown report, and never under the old key."""
+    scripts = tmp_path / "scripts"
+    aic = _fake_script(scripts, "aic_pattern_audit", _aic_envelope())
+    manifest = _manifest(_entry("aic_pattern_audit", aic))
+    argv = ["--surfaces", "aic_pattern_audit", "--target", str(target)]
+
+    rc, env = _run_json(
+        monkeypatch, manifest, [*argv, "--out-dir", str(tmp_path / "j")],
+    )
+    assert rc == 0
+    next_action = env["results"]["next_action"]
+    assert next_action["post_check_handoff"] is None
+    assert "restoration_handoff" not in next_action
+
+    rc, md = _run_main(
+        monkeypatch, manifest, [*argv, "--out-dir", str(tmp_path / "m")],
+    )
+    assert rc == 0
+    assert "Before/after post-check" not in md
+    assert "before_after_restoration" not in md
+
+
+def test_post_check_handoff_prefills_variance_before_path(
+    monkeypatch, tmp_path, target,
+):
+    """An available variance envelope yields the before/after template with
+    its run-folder path prefilled and the after side left to fill in."""
+    scripts = tmp_path / "scripts"
+    variance = _fake_script(scripts, "variance_audit", _variance_envelope())
+    manifest = _manifest(_entry("variance_audit", variance))
+    argv = ["--surfaces", "variance_audit", "--target", str(target)]
+
+    out_j = tmp_path / "j"
+    rc, env = _run_json(monkeypatch, manifest, [*argv, "--out-dir", str(out_j)])
+    assert rc == 0
+    next_action = env["results"]["next_action"]
+    assert "restoration_handoff" not in next_action
+    command = next_action["post_check_handoff"]["before_after_restoration"]
+    assert "before_after_restoration.py" in command
+    before = out_j / "envelopes" / "variance_audit.json"
+    assert f"--before-variance-json {before}" in command
+    assert "--after-variance-json <rerun>" in command
+    assert "restoration_packet" not in command
+
+    out_m = tmp_path / "m"
+    rc, md = _run_main(monkeypatch, manifest, [*argv, "--out-dir", str(out_m)])
+    assert rc == 0
+    section = md.split("### Before/after post-check", 1)[1].split("###", 1)[0]
+    assert f"--before-variance-json {out_m / 'envelopes' / 'variance_audit.json'}" in section
+    assert "--after-variance-json <rerun>" in section
