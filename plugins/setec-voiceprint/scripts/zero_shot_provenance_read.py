@@ -391,8 +391,7 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
             provenance = "operator_attested"
         else:
             return _error("--prompt-sha256 does not match the prompt rendered for this target and "
-                          "task: the saved answer was produced from a different prompt or target",
-                          "bad_input", target, words)
+                          "task", "bad_input", target, words)
     elif not args.reader_model:
         return _error(f"--reader {args.reader} needs --reader-model", "bad_input", target, words)
     else:
