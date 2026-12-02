@@ -66,7 +66,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** Claude family (V1-V3); absent from the Gemini rewrite.
 - **Rates:** V1 6.37, V2 4.81, V3 5.53, V4 0.00; human maximum 1.00 (Eliot; the others 0.15-0.17).
 - **Earned:** when the act of looking is itself the event (a discovery, a misreading the plot depends on).
-- **Revision move:** state the perceived fact directly and keep the verb only where the looking matters.
 - **Example (invented):** She saw that the curate had grown tired. She watched him lean upon the gate, and she understood that he would not walk as far as the mill.
 
 ### 2. Perceiving the unobservable
@@ -77,7 +76,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** Claude family (V1-V3), weakly the Gemini rewrite.
 - **Rates (reader count):** V1 3.82, V2 2.55, V3 2.04, V4 0.92; human maximum 0.30 (James; the others 0).
 - **Earned:** when the text marks it as inference (guessed, fancied, it seemed) or the narrator is openly omniscient.
-- **Revision move:** give the observable sign and let the reader infer, or mark the inference as the POV character's guess.
 - **Example (invented):** Across the orchard she watched him search his memory for the name, and fail to find it, and give the effort up.
 
 ### 3. One-line narrative paragraph beats
@@ -88,7 +86,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** Claude family (V1-V3). The Gemini rewrite fused them away (see tell 12).
 - **Rates (% of narrative paragraphs):** V1 19.6%, V2 18.0%, V3 17.0%, V4 3.8%; human maximum 3.6% (Eliot; the others 0%).
 - **Earned:** occasionally, at a true turn of the scene. Rarity is what makes it work.
-- **Revision move:** fold most beats back into the preceding paragraph; keep the isolated line for one or two real hinges per chapter.
 - **Example (invented):** a long paragraph about the rain and a pony that will not cross the ford, followed by a paragraph that reads only: *She turned back.*
 
 ### 4. Vague "thing" / "something"
@@ -99,7 +96,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** Claude family (V1-V3).
 - **Rates:** V1 3.50, V2 4.25, V3 3.20, V4 0.31; human maximum 1.22 (James).
 - **Earned:** when the character genuinely cannot or will not name it, and the scene shows that resistance.
-- **Revision move:** name the referent, or let a concrete detail carry it.
 - **Example (invented):** A sermon on thrift was the last thing the doctor wished to hear, and something in him sank whenever the organ began.
 
 ### 5. Polysyndetic and-chains
@@ -110,7 +106,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** strongest in the human-revised Claude draft (V1); the Claude rewrites are marginal.
 - **Rates:** V1 5.73, V2 2.83, V3 2.62, V4 0.61; human maximum 1.83 (Oliphant).
 - **Earned:** for breathless or ritual sequence, used sparingly.
-- **Revision move:** subordinate the minor beats, cut the redundant ones, and vary the joins by weight.
 - **Example (invented):** He set down the lamp and wiped his spectacles and looked at the ledger and closed it and said nothing.
 
 ### 6. Emphasis padding and tautological tail tags
@@ -121,7 +116,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** the Claude rewrites (V2, V3) and the Gemini rewrite (V4); barely present in V1.
 - **Rates:** V1 0.32, V2 1.42, V3 1.17, V4 1.84; human maximum 0.15 (James).
 - **Earned:** in a character's own emphatic speech.
-- **Revision move:** lift the tail and check whether anything becomes less definite. Usually nothing does.
 - **Example (invented):** He had called on the rector once, and once only, and nothing whatever had come of it.
 
 ### 7. Contraction-free dialogue (dialogue levelling)
@@ -132,7 +126,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** the Claude rewrites (V2, V3) and the Gemini rewrite (V4).
 - **Rates:** V1 10.5, V2 0.0, V3 0.0, V4 2.5; human range 12.1 (Eliot) to 76.9 (James).
 - **Earned:** for a deliberately stiff or formal speaker, set against others who are not.
-- **Revision move:** restore contractions by speaker and class; keep formality as a character mark rather than a house style.
 - **Example (invented):** "I do not know what you are talking about," said the stable-boy. "It is not my place to say, and I will not say it."
 
 ### 8. Semicolon procession
@@ -145,7 +138,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
   - Sentences with 2+ semicolons: V1 0.00, V2 2.26, V3 2.62, V4 0.00; human maximum 0.33 (Trollope).
   - Raw semicolons: V2 16.1, V3 15.7; human range 2.0-8.2.
 - **Earned:** for genuinely balanced periodic sentences. Trollope and James use semicolons freely, but in argument, not stage business.
-- **Revision move:** split action sequences into sentences; keep the semicolon for balance between ideas.
 - **Example (invented):** The rain had stopped; the gardener came out; he looked at the roses, and shook his head; and the morning went on.
 
 ### 9. Fronted-adjunct and inversion saturation
@@ -157,7 +149,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Rates (% of narrative sentences):** V1 9.4%, V2 24.6%, V3 22.6%, V4 59.8%; human range 25.0% (Oliphant) to 41.1% (Eliot).
 - **Reverse signal:** the human-revised Claude draft sits far *below* the human range; its subject-first monotony is itself atypical (an AIC-1 variance signal).
 - **Earned:** for real emphasis or orientation; Eliot fronts often.
-- **Revision move:** restore subject-first order wherever the fronted element is incidental; keep fronting where it sets place or time the reader needs first.
 - **Example (invented):** Down the lane, past the smithy, went the doctor's gig. Of the vicar's opinion she had heard nothing. Slowly, with great care, the old woman lowered herself onto the bench.
 
 ### 10. "Only to" and "before -ing" tails
@@ -170,7 +161,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
   - "only to" / "before -ing": V4 1.84 (V1 0.32, V2 and V3 0.00); human maximum 0.15 (James).
   - Trailing participles: V4 7.36; human range 3.06-4.49 (marginal).
 - **Earned:** for a single deliberate reversal.
-- **Revision move:** give each event its own finite verb and let the sequence speak.
 - **Example (invented):** He climbed to the top of the hill, only to find the view hidden by mist, before turning at last toward home, leaving the dog to follow.
 
 ### 11. Shell-noun labels for speech acts
@@ -181,7 +171,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** the Gemini rewrite (V4), weakly one Claude rewrite (V2).
 - **Rates:** V1 0.00, V2 0.57, V3 0.00, V4 1.53; human maximum 0.15 (James).
 - **Earned:** when the label is a character's own judgment and the scene contests it.
-- **Revision move:** cut the label and let the listener's response interpret the line.
 - **Example (invented):** "You were always the cleverer of us," said her cousin. That compliment cost her more than any rebuke.
 
 ### 12. Paragraph fusion (flattened paragraph lengths)
@@ -192,7 +181,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** the Gemini rewrite (V4).
 - **Rates (CV):** V1 0.79, V2 0.75, V3 0.79, V4 0.49; human range 0.76-0.80.
 - **Earned:** in a deliberately even, chronicle-like stretch.
-- **Revision move:** re-break at decisions and at changes of time or place; let length follow weight.
 - **Example (invented):** a scene in which every paragraph runs to four or five sentences of similar length, with the decisive refusal buried as the third sentence of the fourth paragraph.
 
 ### 13. Refrain-breaking synonym variation
@@ -203,7 +191,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** the Gemini rewrite (V4) most; the Claude family is marginal.
 - **Rates (reader count):** V1 1.27, V2 1.13, V3 1.17, V4 1.84; human maximum 0.89 (James).
 - **Earned:** when the variation marks escalation or a change of meaning.
-- **Revision move:** restore the formula.
 - **Example (invented):** "I bless this house," she said at the door; at the kitchen, "I give my blessing to this room"; and at the stair, "Let this place be hallowed."
 
 ### 14. Generalising narrator aside (weak)
@@ -214,7 +201,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** one Claude rewrite (V2) only, 4 hits.
 - **Rates:** V2 1.13, all other versions 0; human 0 in these samples. Eliot and Trollope generalise elsewhere, so this needs a larger control before it means anything.
 - **Earned:** when the narrator has an established essayistic voice.
-- **Revision move:** cut it, or make it the character's thought.
 - **Example (invented):** He grew sullen, as clever men will when they are crossed in trifles.
 
 ### 15. "Found that she" filter (weak)
@@ -225,7 +211,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** the human-revised Claude draft (V1), 3 hits.
 - **Rates:** V1 0.96, V2 0.57, V3 0.29, V4 0.00; human maximum 0.17 (Oliphant).
 - **Earned:** for genuine self-surprise.
-- **Revision move:** report the feeling directly.
 - **Example (invented):** On the vestry stair the organist found himself whistling a hornpipe, and found, too, that he could not stop.
 
 ## Marginal
@@ -238,7 +223,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Produced by:** Claude family (V1-V3) and the Gemini rewrite (V4).
 - **Rates (reader count):** V1 1.91, V2 1.98, V3 1.46, V4 1.23; human maximum 1.18 (James; the others 0.99-1.00).
 - **Note:** Victorians gloss speech too, so the tell is density (about 1.7x human), not presence.
-- **Revision move:** cut glosses where the reply or action already carries the meaning.
 - **Example (invented):** "The roads will be very bad after the rain," said the squire. He meant that she ought not to go.
 
 ### 17. Generic-man simile
@@ -248,7 +232,6 @@ Treat every rate below as a pilot number. Before a tell becomes a flag, it needs
 - **Signature:** `(as|like) (a man|a woman|one) (who|that|does|is|might|would)`
 - **Produced by:** Claude family (V1-V3). The Gemini rewrite replaced these with "as if" clauses, which fail the control.
 - **Rates:** V1 0.64, V2 0.28, V3 0.29; human 0 in all four samples, but only 1-2 hits per version.
-- **Revision move:** cut the simile when the action already conveys the feeling.
 - **Example (invented):** He listened as a man listens to a sermon he has heard before.
 
 ## Fail the human control (period habits in this register)
@@ -275,21 +258,11 @@ These are proposals for review. `aic-flags.md` keeps its nine families until a s
 
 1. **NEW "Impossible Witness":** tell 2. Close-third POV reporting another mind, an absence or an unexecuted intention as perceived fact.
 2. **NEW "Period Costume":** register tokens deployed mechanically (tell 8, and possibly contraction stripping, tell 7). The register-pastiche cousin of AIC-7 Lexical Convergence.
-3. **NEW "De-tell Overcorrection":** signatures that appear when a revision pass is told to remove tells (tells 9, 10, 12, 13). Pair each with the tell it replaces, so an audit of a de-tell revision checks for substitution:
-
-   | Removed tell | Substituted tell |
-   |---|---|
-   | Subject-first monotony (AIC-1 variance) | Fronted-adjunct and inversion saturation (9) |
-   | Polysyndetic and-chains (5) | "Only to" / "before -ing" tails (10) |
-   | One-line paragraph beats (3) | Paragraph fusion (12) |
-   | Generic-man simile (17) | "as if" clauses (period habit, but watch density) |
-   | Spoken-line gloss (16) | Shell-noun labels (11) |
-   | Repetition flagged as Echo Stack (AIC-3) | Refrain-breaking synonym variation (13) |
-
+3. **NEW "De-tell Overcorrection":** signatures that appear when a revision pass is told to remove tells (tells 9, 10, 12, 13).
 4. **Register calibration:** em-dash, triad, "as if" and correctio thresholds need a register-matched baseline before firing on period pastiche.
 
 ## How to use this file
 
-- In a craft-restoration pass on pastiche or on a draft with a known model history, read this file after `aic-flags.md`. Use the produced-by column to decide which tells to look for first, and the substitution table when the draft is itself a de-tell revision.
+- Read this file after `aic-flags.md` when auditing pastiche or a draft with a known model history. Use the produced-by column to decide which tells to look for first.
 - Compare against a register-matched human baseline, not the general thresholds. The four public-domain samples above are one such baseline; a writer's own pre-AI work is better.
-- Source triage still adjudicates each instance (`source-triage.md`). A pilot rate above the human maximum says the device is spent too often; it does not say who wrote the passage.
+- A pilot rate above the human maximum says the device is spent too often; it does not say who wrote the passage.
