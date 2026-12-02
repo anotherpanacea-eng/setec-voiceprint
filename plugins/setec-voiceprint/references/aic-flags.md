@@ -1,6 +1,6 @@
 # AIC Flag Framework: Diagnosing AI Prose Patterns
 
-The pattern-resolution layer. Each flag catalogs a specific manifestation of the underlying mode collapse described in `distributional-diagnostics.md`. Each flag includes the distributional signature that predicts it, indicators, severity bands, and false-positive guardrails. For voice-attribution and earned/unearned triage, see `source-triage.md`.
+The pattern-resolution layer. Each flag catalogs a specific manifestation of the underlying mode collapse described in `distributional-diagnostics.md`. Each flag includes the distributional signature that predicts it, indicators, severity bands, and false-positive guardrails.
 
 ## The Meta-Category: Unearned Fluency
 
@@ -12,11 +12,11 @@ The nine flag families below are specific manifestations of unearned fluency, an
 
 ## The Variance-and-Frequency Reframing
 
-The framework's primary diagnostic for AIC patterns is the elevation of pattern frequency against a register-matched baseline. Where the pattern is lexical, the baseline must also be matched on period and venue (see *Baselines drift too* under AIC-7, Lexical Convergence). Earned-versus-unearned source triage (see `source-triage.md`) becomes a secondary contextual check rather than the primary adjudication. Any rhetorical device, used at sufficient frequency, becomes diagnostic regardless of whether each individual instance is doing analytical work. The aphorism that captures the move: every rhetorical device works in moderation, and AI prose spends them constantly.
+The framework's primary diagnostic for AIC patterns is the elevation of pattern frequency against a register-matched baseline. Where the pattern is lexical, the baseline must also be matched on period and venue (see *Baselines drift too* under AIC-7, Lexical Convergence). Whether an individual instance is earned becomes a secondary contextual check rather than the primary adjudication. Any rhetorical device, used at sufficient frequency, becomes diagnostic regardless of whether each individual instance is doing analytical work. The aphorism that captures the move: every rhetorical device works in moderation, and AI prose spends them constantly.
 
 The reframing has five advantages: it is measurable (frequency is a number rather than a judgment); it is baseline-relative (the writer's own baseline or the register-typical baseline establishes the operative range); it does not require subjective per-instance adjudication; it generalizes cleanly across all AIC named patterns; and it is consistent with the Layer A variance-compression framing scaled up to rhetorical-device frequency.
 
-Source triage continues to do important work as a secondary contextual check: when a reader wants to know whether a flagged elevation is artifact (register variation, intentional rhetorical move) or signature (AI-prose pattern), source triage explains the elevation. But the elevation itself is the diagnostic. Source triage no longer gatekeeps whether the elevation matters.
+Reading each instance in context still does important work as a secondary check: when a reader wants to know whether a flagged elevation is artifact (register variation, intentional rhetorical move) or signature (AI-prose pattern), that read explains the elevation. But the elevation itself is the diagnostic. The per-instance read no longer gatekeeps whether the elevation matters.
 
 ---
 
@@ -58,7 +58,7 @@ Scenes that proceed through dialogue and interiority without grounding the reade
 - The character's body doesn't exist between dialogue lines
 - Word choices never surprise: "She felt a wave of sadness" instead of anything a particular person in a particular moment would think
 
-**Named subtype: Indefinite-pronoun gesture.** "Something" + abstract qualifier. "Some X part" + adjective. "A kind of Y" without specifying Y. The prose outsources specificity to the reader's imagination. See `source-triage.md` for earned/unearned triage and revision moves.
+**Named subtype: Indefinite-pronoun gesture.** "Something" + abstract qualifier. "Some X part" + adjective. "A kind of Y" without specifying Y. The prose outsources specificity to the reader's imagination.
 
 **Distinguished from** minimalist staging (deliberate sparseness, as in Beckett or Carver). Minimalist staging chooses what to omit; Velvet Fog simply doesn't generate the physical world unless forced.
 
@@ -180,17 +180,17 @@ Prose in which characters, narrators, or the text itself organizes thought the w
 
 **Assistant Frame** — Direct assistant-register intrusions. Throat-clearing before points ("Here's the thing about grief..."). Resumptive parroting (a character restating what just happened before reacting). Sycophantic framing ("The remarkable thing was..."). Metacommentary on complexity ("It was a complicated feeling, one that resisted easy categorization").
 
-*Named subtype: Pseudo-aphorism.* "X as Y." "X is the Y of Z." "There is a kind of X in every Y." Aspires to maxim register without earning the standing of a maxim. Often has a real image right after that does the actual work. See `source-triage.md` for the cut rule.
+*Named subtype: Pseudo-aphorism.* "X as Y." "X is the Y of Z." "There is a kind of X in every Y." Aspires to maxim register without earning the standing of a maxim. Often has a real image right after that does the actual work.
 
 **Hedge Drift** — Epistemic hedging at densities suggesting LLM caution rather than narrative uncertainty. "In some ways," "to a certain extent," "it could be said that," "arguably," "there was a sense in which." The flag fires on accumulation: three hedges in a paragraph of genuine uncertainty is voice; three hedges per page across a chapter is drift.
 
-*Named subtype: Negation hedge.* "Not X." / "Not X, exactly." / "Not X. Not Y." Narrator pretends to make a careful discrimination. The next sentence does the work the negation pretended to. See `source-triage.md` for the cut rule and the source triage that distinguishes earned (cognitive sorting) from unearned (narrator pose).
+*Named subtype: Negation hedge.* "Not X." / "Not X, exactly." / "Not X. Not Y." Narrator pretends to make a careful discrimination. The next sentence does the work the negation pretended to. Earned when it records real cognitive sorting; unearned when it is narrator pose.
 
 **Template Loop** — Rhetorical figures deployed as structural tics rather than choices. Correctio is the most common. Also: cataphoric teasing ("Here's where it gets complicated"), synonym stacking ("robust, thorough, and comprehensive"), and the magic triple (grouping attributes in threes with mechanical regularity). The test: does the pattern do new work each time, or is it applied on schedule?
 
-*Named subtype: Disguised correctio.* "Not X, but Y" embedded in narration. "Did not X but Y." Same as Negation hedge but harder to spot because it's mid-sentence. Almost always cuts. See `source-triage.md`.
+*Named subtype: Disguised correctio.* "Not X, but Y" embedded in narration. "Did not X but Y." Same as Negation hedge but harder to spot because it's mid-sentence. Almost always unearned.
 
-*Named subtype: Manifesto cadence.* Three or four parallel sentences building to conclusion. Earned when each sentence escalates, restricts, or reveals. Unearned when parallel structure substitutes for actual development. See `source-triage.md`.
+*Named subtype: Manifesto cadence.* Three or four parallel sentences building to conclusion. Earned when each sentence escalates, restricts, or reveals. Unearned when parallel structure substitutes for actual development.
 
 **Lexical Convergence** — The model reaches for the same high-register word across semantically different contexts where a human voice would differentiate. A human writer might choose "structure," "layout," "pattern," "shape," or "logic" depending on context; an LLM has a favorite and uses it for all of them. The diagnostic question: does this manuscript reuse the same prestige term across unrelated contexts where more specific or more ordinary words would serve?
 
@@ -297,7 +297,6 @@ For testimony, briefs, op-eds, scholarly articles, and policy memos, the AI-pros
 | **Recommendation Template** | Provides advocacy appearance without specifying action. "DC must commit to..." | AIC-7 (Template Loop) for argument |
 | **Authority Laundering** | Borrows authority without taking responsibility. "Research has shown..." | AIC-7 (Assistant Frame) for argument |
 
-See `source-triage.md` for earned/unearned distinctions and revision moves for each nonfiction pattern.
 
 These patterns share the same distributional signature as AIC-7 in fiction: high connective density, low specificity in noun phrases, function-word distributions heavy on hedging. They differ in that argument-shaped nonfiction has higher natural tolerance for some patterns (qualifications are part of analytical work) and lower tolerance for others (recommendation templates that name no actor are uniquely costly to advocacy).
 
@@ -328,7 +327,7 @@ Each AIC flag fires at different thresholds in different genres. A pattern that 
 
 ¹ Institutional voice is the form. A consistent register is appropriate to formal advocacy; "voice singularity" reads as professionalism. The flag still fires on a generic non-institutional voice that fails to advance the argument's specifics.
 
-² AIC-2 in testimony is a mixed call. High tolerance for legal-category abstraction ("stakeholders," "youth-serving systems," "those impacted") that has institutional warrant. Low tolerance for actor-abstraction where naming the responsible actor is required by the advocacy form. Use source-triage on case-by-case basis; the nonfiction parallel "Abstraction Shielding" is the more specific lens.
+² AIC-2 in testimony is a mixed call. High tolerance for legal-category abstraction ("stakeholders," "youth-serving systems," "those impacted") that has institutional warrant. Low tolerance for actor-abstraction where naming the responsible actor is required by the advocacy form. Judge case by case; the nonfiction parallel "Abstraction Shielding" is the more specific lens.
 
 ³ AIC-7 in essay and testimony has high tolerance specifically for the Hedge Drift and connective-density subtypes, because epistemic care and explicit structural cohesion are structural to analytical writing and legal qualification. Tolerance is lower for the Assistant Frame and Template Loop subtypes, which import LLM presentation habits without analytical warrant. Source-triage adjudicates per subtype.
 
@@ -362,7 +361,7 @@ The load-bearing principles:
 
 A draft can read as "Heavily smoothed" against general human prose while sitting comfortably inside its genre's tolerance ranges. Institutional testimony, technical writing, and academic prose all run lower in burstiness and lexical diversity than literary fiction does. Always run with a register-matched personal baseline if available; the heuristic thresholds in `variance_audit.py` are general-prose calibrations, not genre-specific.
 
-A draft can also read as "Lightly smoothed" on Layer A while landing low-tolerance flags within its genre. A literary fiction draft with a foggy sensory layer reads "lightly smoothed" on the distributional metrics but flags AIC-2 on Layer B because the metrics it failed are not load-bearing for that genre. The Layer A band is necessary but not sufficient; Layer B and source triage adjudicate.
+A draft can also read as "Lightly smoothed" on Layer A while landing low-tolerance flags within its genre. A literary fiction draft with a foggy sensory layer reads "lightly smoothed" on the distributional metrics but flags AIC-2 on Layer B because the metrics it failed are not load-bearing for that genre. The Layer A band is necessary but not sufficient; Layer B and a per-instance read adjudicate.
 
 Genre tolerance is also writer-specific within a register. Some literary novelists tolerate high AIC-3 (Knausgaard's recursive paragraphs, Bernhard's spiraling repetitions) as a structural choice; some essayists tolerate high AIC-7 (Sebald's hedging) as voice. The table captures genre-typical tolerances; personal-baseline z-scores override them when the writer has a documented register.
 
