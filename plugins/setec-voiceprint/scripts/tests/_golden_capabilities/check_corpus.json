@@ -6,7 +6,6 @@
     "tier": "core"
   },
   "consumers": [
-    "restoration_packet",
     "task_surfaces",
     "validation_harness"
   ],

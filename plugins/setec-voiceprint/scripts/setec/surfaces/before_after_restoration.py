@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """before_after_restoration.py — Cathedral upgrade #7 v2.
 
-Automates the post-check loop that `restoration_packet.py` (v1)
-required users to run manually. Reads "before" and "after" diagnostic
-JSONs (variance audit, POS-bigram diff, voice distance, idiolect
-detector, AIC pattern audit) and the original restoration packet,
-and reports per-target verdicts:
+Automates the post-check after a revision pass. Reads "before" and
+"after" diagnostic JSONs (variance audit, POS-bigram diff, voice
+distance, idiolect detector, AIC pattern audit) and, optionally, a
+packet JSON naming the pre-registered targets, and reports per-target verdicts:
 
   improved   Signal moved in the intended direction by more than the
              noise threshold.
@@ -49,8 +48,7 @@ Usage:
         --out report.md \\
         --json-out report.json
 
-task_surface: craft_restoration. Mirrors restoration_packet.py's
-posture: never claims AI provenance, never claims the revision is
+task_surface: craft_restoration. Posture: never claims AI provenance, never claims the revision is
 "better" -- only that it moved (or didn't) the targeted signals
 in their intended directions, and whether the move came at the
 cost of neighboring signals or the idiolect preservation list.
@@ -126,7 +124,7 @@ def _usable_audit(audit: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _extract_variance_value(audit: dict[str, Any], signal_key: str) -> float | None:
     """Pull a scalar from a variance_audit JSON for the named signal
-    key. Mirrors restoration_packet._extract_signal_value."""
+    key."""
     paths = {
         "burstiness_B": ("tier1", "sentence_length", "burstiness_B"),
         "connective_density": ("tier1", "connective_density", "per_1000_tokens"),
@@ -995,7 +993,7 @@ def main(argv: list[str] | None = None) -> int:
             "original restoration packet; report per-target verdicts."
         )
     )
-    parser.add_argument("--packet-json", help="Original restoration_packet.py JSON output.")
+    parser.add_argument("--packet-json", help="Packet JSON naming the pre-registered targets (optional).")
     parser.add_argument("--before-variance-json")
     parser.add_argument("--after-variance-json")
     parser.add_argument("--before-bigram-json")

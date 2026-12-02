@@ -4,11 +4,9 @@ entries:
   surface: smoothing_diagnosis
   status: heuristic
   handoff: none
-  # consumers: also surfaced by skills: metric-targeted-restoration,
-  # smoothing-diagnosis.
+  # consumers: also surfaced by skill: smoothing-diagnosis.
   consumers:
   - manuscript_bigram_diff
-  - restoration_packet
   family: pos-bigram-diff
   purpose: Per-bigram POS-bigram diff of one target document against a cluster of
     comparator documents. Ranks the spaCy POS bigrams by their contribution to the
@@ -35,8 +33,7 @@ entries:
     schema_version: '1.0'
     artifacts:
     - Markdown table of top divergent POS bigrams with examples (stdout or --out)
-    - JSON envelope (--json); restoration_packet --bigram-json does not yet read
-      this envelope (it expects top-level diffs), so do not hand it over directly
+    - JSON envelope (--json)
   compute:
     tier: spacy
     cost_note: two spaCy tagging passes per target and comparator file (bigram
@@ -54,5 +51,4 @@ entries:
       comparators/ --top 20 --min-count 5
   references:
   - plugins/setec-voiceprint/skills/smoothing-diagnosis/SKILL.md
-  - plugins/setec-voiceprint/skills/metric-targeted-restoration/SKILL.md
   _seeded_at: '2026-05-28'

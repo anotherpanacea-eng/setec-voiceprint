@@ -350,7 +350,7 @@ def unwrap_envelope(doc: Any) -> Any:
     legacy bare payload.
 
     Producers nest their script-specific keys under ``results``, while
-    several consumers (``restoration_packet``, ``confounder_audit``,
+    several consumers (``confounder_audit``,
     ``evidentiary_conditions_gate``) read those keys at the top level.
     Handing them a ``--json`` envelope therefore dropped the payload
     without an error. This returns a shallow dict with the envelope's

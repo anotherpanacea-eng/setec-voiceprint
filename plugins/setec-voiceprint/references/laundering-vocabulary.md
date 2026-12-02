@@ -61,6 +61,5 @@ The diagnostic move that catches all four is the same: ask whether the surface f
 ## Related references
 
 - `aic-flags.md` — full AIC-8 entry (image laundering operationalized) plus AIC-9 (closure inflation as a related rhetorical-bankruptcy mode).
-- `source-triage.md` — per-instance refinement once the frequency-elevation flag has fired.
 - `internal/SPEC_aic_8_9_implementation.md` — the spec that operationalized aesthetic-authority laundering as detectable signals.
 - `scripts/image_conjunction.py`, `scripts/prestige_metaphor.py`, `scripts/aesthetic_authority_audit.py` — the detection apparatus.
