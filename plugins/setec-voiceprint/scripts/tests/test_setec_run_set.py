@@ -1137,3 +1137,28 @@ def test_post_check_handoff_prefills_variance_before_path(
     section = md.split("### Before/after post-check", 1)[1].split("###", 1)[0]
     assert f"--before-variance-json {out_m / 'envelopes' / 'variance_audit.json'}" in section
     assert "--after-variance-json <rerun>" in section
+
+
+def test_post_check_handoff_absent_for_an_idiolect_only_run(
+    monkeypatch, tmp_path, target,
+):
+    """before_after_restoration rejects an idiolect pair on its own (exit
+    1), so an idiolect-only run must not hand off a command that fails."""
+    idiolect = _member_envelope(
+        "idiolect_detector", "voice_coherence",
+        {"preservation_list": [{"phrase": "of a piece"}]},
+    )
+    attach = tmp_path / "idiolect.json"
+    attach.write_text(json.dumps(idiolect), encoding="utf-8")
+    rc, env = _run_json(
+        monkeypatch, _manifest(_entry("idiolect_detector", tmp_path / "unused.py")),
+        ["--surfaces", "idiolect_detector", "--target", str(target),
+         "--attach", f"idiolect_detector={attach}",
+         "--out-dir", str(tmp_path / "run")],
+    )
+    assert rc == 0
+    records = {
+        r["surface_id"]: r for r in env["results"]["run_set"]["member_records"]
+    }
+    assert records["idiolect_detector"]["available"] is True
+    assert env["results"]["next_action"]["post_check_handoff"] is None

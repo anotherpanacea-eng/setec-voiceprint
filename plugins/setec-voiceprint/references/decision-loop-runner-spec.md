@@ -458,7 +458,7 @@ envelope_path, envelope_sha256}`. Counts only; no aggregate numeric of any kind.
   `missing_dependency`, `unlock` is the install hint derived from the fragment's
   `dependencies.python` (mechanical); for `bad_input` (missing `--baseline-dir`,
   missing attach), the flag to add.
-- `post_check_handoff`: emitted **whenever ≥1 of variance/voice/idiolect
+- `post_check_handoff`: emitted **whenever ≥1 of variance/voice
   envelopes is available** (a set-membership condition, not a threshold): the
   `before_after_restoration.py` template with the `--before-*-json` flags prefilled
   from the run-folder paths (anchor #10) and `--after-*` left as `<rerun>`

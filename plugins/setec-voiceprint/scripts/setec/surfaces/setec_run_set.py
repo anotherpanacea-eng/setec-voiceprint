@@ -796,14 +796,14 @@ def _build_next_action(
     unavailable_members.extend(tripwires)
 
     # post-check handoff — a set-membership condition, not a threshold:
-    # emitted whenever >= 1 of the variance/voice/idiolect envelopes is
-    # available. before_after_restoration has --before/--after pairs for
-    # variance / bigram / voice / idiolect (no aic pair; verified against
-    # its argparse).
+    # emitted whenever >= 1 of the variance/voice envelopes is available.
+    # before_after_restoration's input check accepts only the variance,
+    # bigram and voice pairs (or a packet); an idiolect pair alone exits 1,
+    # and idiolect survival needs --original/--revised-text the runner does
+    # not have, so idiolect stays out of the template.
     ba_flags = {
         "variance_audit": "variance",
         "voice_distance": "voice",
-        "idiolect_detector": "idiolect",
     }
     available_ba = [
         rec for rec in records
