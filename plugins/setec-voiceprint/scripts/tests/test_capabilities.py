@@ -57,10 +57,9 @@ def test_filter_by_surface():
 
 def test_filter_by_handoff_stable():
     """v0.3.0: --handoff stable returns only the entries that have
-    been explicitly promoted for consumer pinning. Six entries are
-    currently stable per the Phase A curation (variance_audit,
-    voice_distance, idiolect_detector, aic_pattern_audit,
-    restoration_packet, validation_harness)."""
+    been explicitly promoted for consumer pinning. Five entries are
+    stable per the Phase A curation (variance_audit, voice_distance,
+    idiolect_detector, aic_pattern_audit, validation_harness)."""
     m = _manifest()
     out = cap.filter_entries(m["entries"], handoff="stable")
     ids = {e["id"] for e in out}
@@ -102,11 +101,11 @@ def test_filter_by_consumer_apodictic():
     m = _manifest()
     out = cap.filter_entries(m["entries"], consumer="apodictic")
     ids = {e["id"] for e in out}
-    # Phase A consumer-list: the 6 stable + narrative_decision_audit
+    # Phase A consumer-list: the 5 stable + narrative_decision_audit
     # (experimental) all name apodictic.
     expected_subset = {
         "variance_audit", "aic_pattern_audit", "voice_distance",
-        "idiolect_detector", "restoration_packet",
+        "idiolect_detector",
         "validation_harness", "narrative_decision_audit",
     }
     assert expected_subset.issubset(ids), (

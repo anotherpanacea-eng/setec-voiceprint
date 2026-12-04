@@ -477,8 +477,8 @@ def _claim_license(audit_block: dict[str, Any]) -> ClaimLicense:
             "appear in human prose under deadline, in well-edited "
             "journalism, and in deliberate stylistic performance "
             "alike. The compound rate elevates evidence, not "
-            "certainty; pair with the per-detector source-triage "
-            "calls before acting. The three thresholds (t1 "
+            "certainty; pair with a per-instance read "
+            "before acting. The three thresholds (t1 "
             "concreteness gap, t2 embedding similarity, t3 scatter "
             "entropy) are heuristic and pending corpus calibration."
         ),
@@ -502,7 +502,7 @@ def _claim_license(audit_block: dict[str, Any]) -> ClaimLicense:
             "Kicker detection counts paragraph-final sentences with "
             "≤ word_limit words and a kicker-shaped declarative "
             "form. Fiction or dialogue paragraphs may register as "
-            "kickers; the source-triage layer adjudicates.",
+            "kickers; a per-instance read adjudicates.",
         ],
     )
 

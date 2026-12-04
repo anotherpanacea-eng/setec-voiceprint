@@ -7,7 +7,7 @@ entries:
   consumers:
   - apodictic
   family: aic-7-discourse-leak
-  purpose: 'Layer B / Layer C named-pattern density audit. Counts the rhetorical patterns
+  purpose: 'Layer B named-pattern density audit. Counts the rhetorical patterns
     AI prose over-produces (correctio, pseudo-aphorism, manifesto cadence, triplet,
     professional- parallel stack, false balance, hedge-and-affirm, recommendation
     template, authority laundering) at per-thousand-word density, optionally vs. a
@@ -52,4 +52,3 @@ entries:
       baseline/ --pattern correctio
   references:
   - plugins/setec-voiceprint/references/aic-flags.md
-  - plugins/setec-voiceprint/references/source-triage.md

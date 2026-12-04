@@ -72,6 +72,5 @@ entries:
     cmd: python3 plugins/setec-voiceprint/scripts/setec_run_set.py --set smoothing_core
       --target draft.md --json
   references:
-  - plugins/setec-voiceprint/references/metric-targeted-restoration.md
   - plugins/setec-voiceprint/references/setec-normalized-entrypoint-spec.md
   - plugins/setec-voiceprint/references/decision-loop-runner-spec.md

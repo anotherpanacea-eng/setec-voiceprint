@@ -316,7 +316,7 @@ def render_report(
     lines.append(
         "Words with high over-representation but limited to one or two "
         "chapters. Often these are thematic anchors carrying scene "
-        "weight; verify in source-triage before treating them as repetition "
+        "weight; read them in context before treating them as repetition "
         "problems. Concentration alone does not mean the repetition is "
         "unearned."
     )

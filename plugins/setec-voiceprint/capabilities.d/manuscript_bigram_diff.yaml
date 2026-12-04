@@ -4,11 +4,8 @@ entries:
   surface: smoothing_diagnosis
   status: heuristic
   handoff: none
-  # consumers: restoration_packet's --bigram-json targets this surface's diffs (it does
-  # not yet unwrap the --json envelope). Also
-  # surfaced by skills: metric-targeted-restoration, smoothing-diagnosis.
-  consumers:
-  - restoration_packet
+  # consumers: surfaced by skill: smoothing-diagnosis.
+  consumers: []
   family: pos-bigram-diff
   purpose: Per-bigram POS-bigram diff between two corpora at the aggregate level
     (per-file mean, pooled, or both). Surfaces the syntactic templates that most
@@ -34,8 +31,7 @@ entries:
     schema_version: '1.0'
     artifacts:
     - Markdown table of top divergent POS bigrams with examples (stdout or --out)
-    - JSON envelope (--json); restoration_packet --bigram-json does not yet read
-      this envelope (it expects top-level diffs), so do not hand it over directly
+    - JSON envelope (--json)
   compute:
     tier: spacy
     cost_note: two spaCy tagging passes per file in both corpora (bigram counts,
@@ -54,5 +50,4 @@ entries:
       10
   references:
   - plugins/setec-voiceprint/skills/smoothing-diagnosis/SKILL.md
-  - plugins/setec-voiceprint/skills/metric-targeted-restoration/SKILL.md
   _seeded_at: '2026-05-28'

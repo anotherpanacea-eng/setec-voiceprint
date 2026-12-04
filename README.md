@@ -27,7 +27,7 @@ The measurements are organized into five task surfaces, the workflows you'd actu
 | Prose smoothing / compression | "Has this prose narrowed into a flat, template-heavy region?" | Who caused it; whether AI was involved |
 | Voice coherence | "How far is this draft from a writer, register, POV, or time-period baseline?" | Why it drifted |
 | Validation and calibration | "How well do these signals behave on this labeled corpus or fairness slice, under this comparator and (judge × generator) routing?" | Whether they generalize beyond that corpus |
-| Craft restoration | "Which measured drifts can become safe revision instructions, and did the revision preserve meaning?" | Whether the revision is artistically better |
+| Revision post-checks | "After a revision, which measured signals moved, and did it preserve meaning?" | Whether the revision is artistically better |
 | Discrimination evidence (uncalibrated by default) | "What evidence does a surprisal scan, a two-model perplexity comparison, or a multi-LLM continuation-distance comparison produce on this target?" | "Is this AI" as a binary verdict; per-corpus thresholds are operator-side |
 
 Each measurement carries a `claim_license` block in its JSON output: what the result entitles, what comparison set produced it, what it does not entitle. The discipline lives in those blocks. Tools and scripts that mix surfaces or collapse the licensure rules are explicit anti-goals.
@@ -106,7 +106,7 @@ python3 plugins/setec-voiceprint/scripts/variance_audit.py plugins/setec-voicepr
 # Expected: Moderately smoothed, burstiness_B flagged
 ```
 
-A fuller catalog of usage examples (cross-chapter dashboards, idiolect-phrase extraction, restoration-packet generation, validation harnesses, calibration pipeline, Surface 5 discrimination tools) lives in `plugins/setec-voiceprint/scripts/README.md`.
+A fuller catalog of usage examples (cross-chapter dashboards, idiolect-phrase extraction, validation harnesses, calibration pipeline, Surface 5 discrimination tools) lives in `plugins/setec-voiceprint/scripts/README.md`.
 
 ## Installation
 
@@ -228,8 +228,6 @@ The plugin exposes skills as workflows, not just commands.
 | `smoothing-diagnosis` | Auditing compression, variance loss, repetition, syntactic drift |
 | `voice-coherence` | Comparing a draft to a writer, register, POV, or time-period baseline |
 | `validation` | Validating manifests, checking corpus hygiene, running harnesses and calibration pipelines |
-| `craft-restoration` | Reading named patterns and deciding what is earned in context |
-| `metric-targeted-restoration` | Turning diagnostic JSON into bounded revision packets with post-checks |
 | `corpus-acquisition` | Building private baseline and impostor corpora from blogs, takeouts, PDFs |
 
 ## Privacy notice
@@ -285,7 +283,7 @@ setec-voiceprint/
 ├── plugins/setec-voiceprint/       plugin tree:
 │   ├── skills/                     seven workflow skills
 │   ├── references/                 Layer A math, AIC flag families, signals glossary, calibration findings, craft-pattern docs
-│   └── scripts/                    Python tools: variance + voice + manifest validation, calibration pipeline, Binoculars + external-mirror, restoration utilities
+│   └── scripts/                    Python tools: variance + voice + manifest validation, calibration pipeline, Binoculars + external-mirror, revision post-checks
 └── baselines/                      genre-binned scaffolding (private corpora live in a sibling private directory)
 ```
 
@@ -293,7 +291,7 @@ Full per-script catalog (Usage / Output / Notes per script) at [`plugins/setec-v
 
 ## Calibration costs
 
-Four of the five task surfaces have small footprints. Smoothing diagnosis and voice coherence run in seconds to minutes on a laptop. Validation against labeled fixtures runs in seconds. Craft restoration is local-text work. Surface 5's discrimination audits run two small LLMs in memory (default `tinyllama` + `gpt2`, ~1.5 GB combined) — laptop-feasible but noticeably heavier than the prose-only surfaces, and `external_mirror/` requires operator-side LLM access for the continuation step. Calibration (re-deriving thresholds from RAID, MAGE, or another large labeled corpus) is the one tier where the framework asks for non-trivial disk, time, and (optionally) GPU.
+Four of the five task surfaces have small footprints. Smoothing diagnosis and voice coherence run in seconds to minutes on a laptop. Validation against labeled fixtures runs in seconds. Revision post-checks are local-text work. Surface 5's discrimination audits run two small LLMs in memory (default `tinyllama` + `gpt2`, ~1.5 GB combined) — laptop-feasible but noticeably heavier than the prose-only surfaces, and `external_mirror/` requires operator-side LLM access for the continuation step. Calibration (re-deriving thresholds from RAID, MAGE, or another large labeled corpus) is the one tier where the framework asks for non-trivial disk, time, and (optionally) GPU.
 
 Headline figures from May 2026 RAID + MAGE runs on an M-series MacBook:
 
@@ -314,9 +312,9 @@ For the full calibration pipeline (bake-off matrix runner, length-stratified sub
 
 **Target discourse habits, not vocabulary.** Surface tells (specific AI words, em-dash frequency, the magic triple) decay as models change and writers learn to avoid them. The named patterns are structural habits: hedge-and-reversal moves, pseudo-aphoristic cadence, template rhythm, inflated parallelism, over-neat transitions, manifesto cadence, indefinite-pronoun gestures. They survive vocabulary changes because they are moves in prose, not magic words.
 
-**Keep the three layers distinct.** Layer A is mathematical (distributional diagnostics). Layer B is craft-pattern recognition (AIC flag families). Layer C is voice attribution (earned/unearned source-triage). The framework's value depends on not collapsing them.
+**Keep the layers distinct.** Layer A is mathematical (distributional diagnostics). Layer B is craft-pattern recognition (AIC flag families). The framework's value depends on not collapsing them.
 
-**Source triage is the hardest part to teach and the most valuable.** Most surface flags resolve on source triage as earned. The framework's authority comes from being honest about that — and from being honest that source-triage is judgment work, not algorithm, and gets cases wrong sometimes. The honest job is surfacing candidates with their measured evidence; converting that evidence into a verdict is what the framework refuses to do.
+**A flag is a candidate, not a verdict.** Many surface flags turn out to be earned in context, and deciding which is judgment work, not algorithm. The honest job is surfacing candidates with their measured evidence; converting that evidence into a verdict is what the framework refuses to do.
 
 **Genre tolerance varies meaningfully.** A pattern that signals trouble in literary fiction may be partially structural to testimony or blog. The genre-tolerance table at `plugins/setec-voiceprint/references/aic-flags.md` consolidates calibration notes.
 
@@ -339,4 +337,4 @@ Personal baseline corpora and generated voice profiles are not part of this repo
 
 ## Status
 
-Active research-grade toolkit. It began as an AI-prose detection skill. Its center of gravity is now broader: voice coherence, prose transformation, validation discipline, revision-safe restoration under explicit claim limits, and structured discrimination evidence under operator-side calibration.
+Active research-grade toolkit. It began as an AI-prose detection skill. Its center of gravity is now broader: voice coherence, prose transformation, validation discipline, and structured discrimination evidence under operator-side calibration.

@@ -15,7 +15,6 @@ import before_after_restoration as bar
 import bigram_diff
 import generate_voice_report as gvr
 import idiolect_detector
-import restoration_packet as rp
 import variance_audit
 import voice_distance
 import voice_drift_tracker as vdt
@@ -57,13 +56,27 @@ def _idiolect(body=None):
 
 
 def _packet(pid='variance_burstiness_B_direct', evidence=None):
-    return rp.Packet(pid, 'direct', 'burstiness_B', 'under_represented', 'moderate',
-                     evidence or {}, 'Synthetic diagnostic', [], [], [])
+    """One packet in the shape restoration packets carry (now built in voicewright)."""
+    return {
+        'id': pid, 'targetability': 'direct', 'signal': 'burstiness_B',
+        'direction': 'under_represented', 'severity': 'moderate',
+        'evidence': evidence or {}, 'plain_language_diagnosis': 'Synthetic diagnostic',
+        'revision_moves': [], 'guardrails': [], 'post_check': [],
+        'revision_risk': 'unspecified', 'revision_risk_rationale': '',
+    }
 
 
 def _packets(*packets):
-    return json.loads(rp.render_json(packets, {}, inputs={}, target_scope='whole document',
-                                     genre='essay', private=False))
+    """A schema 1.0 packet envelope, as before_after_restoration's --packet-json reads it."""
+    return {
+        'schema_version': '1.0', 'task_surface': 'craft_restoration',
+        'tool': 'restoration_packet', 'available': True,
+        'results': {
+            'inputs': {}, 'target_scope': 'whole document', 'genre': 'essay',
+            'private': False, 'n_packets': len(packets), 'packets': list(packets),
+            'prompt': {},
+        },
+    }
 
 
 def _unavailable(envelope, bare=False):
@@ -132,21 +145,21 @@ def test_before_after_final_reports_match_real_producer_payloads(tmp_path):
 
 @pytest.mark.parametrize('bare', [False, True])
 def test_unavailable_after_bigram_cannot_be_graded_as_improved(bare):
-    result = _evaluate(_packet('pos_bigram_DET_ADJ_over_represented').to_dict(),
+    result = _evaluate(_packet('pos_bigram_DET_ADJ_over_represented'),
                        before_bigram=_bigram()['results'], after_bigram=_unavailable(_bigram(0.01), bare))
     assert result.before == 0.3
     assert result.after is None
     assert result.verdict == 'not_measurable'
     assert result.signed_improvement is None
     # A usable audit with the particular row absent retains its zero-row convention.
-    available = _evaluate(_packet('pos_bigram_DET_ADJ_over_represented').to_dict(),
+    available = _evaluate(_packet('pos_bigram_DET_ADJ_over_represented'),
                           before_bigram=_bigram()['results'], after_bigram=_bigram(None)['results'])
     assert available.after == 0
     assert available.verdict == 'improved'
 
 
 def test_absent_after_audit_is_unmeasurable():
-    result = _evaluate(_packet('pos_bigram_DET_ADJ_over_represented').to_dict(),
+    result = _evaluate(_packet('pos_bigram_DET_ADJ_over_represented'),
                        before_bigram=_bigram()['results'])
     assert result.after is None
     assert result.verdict == 'not_measurable'
@@ -169,7 +182,7 @@ def test_unavailable_paired_evidence_is_not_a_numeric_diff(bare):
 def test_voice_distance_actual_field_and_legacy_numeric_precedence(before, after, expected):
     result = _diff(before_voice=before, after_voice=after)['voice']['overall_distance']
     assert (result['before'], result['after']) == expected
-    packet = _evaluate(_packet('voice_distance_aggregate').to_dict(), before_voice=before, after_voice=after)
+    packet = _evaluate(_packet('voice_distance_aggregate'), before_voice=before, after_voice=after)
     assert (packet.before, packet.after) == expected
     assert packet.verdict == 'not_measurable'  # aggregate never entitles an improvement claim
 

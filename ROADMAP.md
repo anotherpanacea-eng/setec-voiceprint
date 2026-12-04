@@ -268,7 +268,7 @@ A full pass over the 1.42 → 1.109 CHANGELOG and the shipped script catalog, re
 
 Each live goal below has a stable goal ID (`VP-G1` to `VP-G5`, under its heading). Fleet backlog cards name it in their `goal` field, so keep an ID when a heading is renamed and never reuse one. The status reconciliations above are history and carry no IDs.
 
-The framework ships a three-layer architecture (Layer A distributional diagnostics, Layer B AIC pattern flags, Layer C source triage), six task surfaces (smoothing diagnosis, voice coherence, validation + calibration, craft restoration, Surface 5 discrimination evidence shipped uncalibrated by default — Binoculars two-model perplexity + the SETEC external-mirror methodology + Tier-4 surprisal — and Surface 6 narrative decision audit), a full interpretation/trustworthiness layer (confounder audit, register conditioning, evidentiary-conditions gate, surface-disagreement resolver, negative/positive controls, ablation, calibration-drift monitor, fairness guardrails) plus a capabilities discoverability layer, a script catalog spanning all surfaces (full per-script catalog at `plugins/setec-voiceprint/scripts/README.md`), and a reference-documentation tree under `plugins/setec-voiceprint/references/` (signals glossary + per-layer math + per-corpus calibration findings + craft-pattern references).
+The framework ships a two-layer architecture (Layer A distributional diagnostics, Layer B AIC pattern flags), six task surfaces (smoothing diagnosis, voice coherence, validation + calibration, revision post-checks, Surface 5 discrimination evidence shipped uncalibrated by default — Binoculars two-model perplexity + the SETEC external-mirror methodology + Tier-4 surprisal — and Surface 6 narrative decision audit), a full interpretation/trustworthiness layer (confounder audit, register conditioning, evidentiary-conditions gate, surface-disagreement resolver, negative/positive controls, ablation, calibration-drift monitor, fairness guardrails) plus a capabilities discoverability layer, a script catalog spanning all surfaces (full per-script catalog at `plugins/setec-voiceprint/scripts/README.md`), and a reference-documentation tree under `plugins/setec-voiceprint/references/` (signals glossary + per-layer math + per-corpus calibration findings + craft-pattern references).
 
 What is shipped:
 
@@ -304,7 +304,7 @@ The substantive design moves the roadmap is organized around:
 
 6. **Voice profile expansion.** Add idiolectic phrase extraction, collocations, sentence-shape distributions, readability spread, MTLD/MATTR/Yule ranges, time drift, POV-specific profiles, and a "do not normalize these phrases" preservation list. Status: core profile shipped in `voice_profile.py` with function-word, character-n-gram, punctuation cadence, paragraph/dialogue, and pronoun-modal-negation features. Idiolect extraction shipped as `idiolect_detector.py`. Time-drift tracking (`voice_drift_tracker.py`) and POV-specific profiles (`pov_voice_profile.py`) **both shipped.** Status: **shipped.**
 
-7. **Before/after restoration loop.** Run a draft, revise, rerun, and compare whether the changes restored voice or just gamed the metrics. Without this loop, the tool eventually teaches metric-chasing. Status: **shipped.** `before_after_restoration.py` runs the loop with a metric-gaming heuristic; `restoration_packet.py` translates diagnostic outputs into revision-safe prompt targets with a targetability taxonomy and a required SETEC post-check.
+7. **Before/after restoration loop.** Run a draft, revise, rerun, and compare whether the changes restored voice or just gamed the metrics. Without this loop, the tool eventually teaches metric-chasing. Status: **shipped.** `before_after_restoration.py` runs the loop with a metric-gaming heuristic.
 
 8. **Privacy and packaging guards.** The system refuses to export private baselines, voice profiles, and idiolect preservation lists into publishable plugin folders. Status: `voice_profile.py` and `idiolect_detector.py` refuse output paths outside `ai-prose-baselines-private/` unless `--allow-public-output` is passed; `manifest_validator.py` enforces a privacy ratchet on `voice_profile`- and `idiolect`-tagged entries.
 
@@ -421,21 +421,6 @@ Beyond the basic known-AI / AI-edited / mixed split, the harness will evaluate a
 - **Humanizer tools.** Commercial humanization services (StealthGPT, UndetectableAI, Quillbot) are pre-baked smoothing-reversal pipelines that target distributional signals directly. Pangram retrains continuously against this class; SETEC's calibrated thresholds will need similar attention.
 
 Each adversarial class is a labeled `use: validation` slice with explicit `notes` provenance. The harness refuses to mix scores across classes and reports per-class TPR independently.
-
-### Metric-targeted restoration packets
-
-The before/after restoration loop needs a translation layer between "the diagnostic signal moved" and "revise this passage." Some signals are direct craft targets; some are only promptable after translation; some are poor direct targets and should trigger a deeper causal read.
-
-Planned artifact: a separate `metric-targeted-restoration` skill under the `craft_restoration` task surface, plus `references/metric-targeted-restoration.md` and a packet-generator script (`scripts/restoration_packet.py`). The packet generator will consume existing JSON outputs from `variance_audit.py`, `bigram_diff.py`, `voice_distance.py`, `idiolect_detector.py`, and `aic_pattern_audit.py`, then emit bounded revision packets with a claim license, targetability class, local evidence, plain-language translation, allowed moves, guardrails, and post-check commands.
-
-Targetability classes:
-
-- **Direct targets.** Connective density, sentence-length variance, FKGL spread, adjacent-cosine tidiness, repeated generic vocabulary, idiolect preservation lists, and named AIC pattern density.
-- **Translated targets.** POS bigrams/trigrams, selected dependency n-grams, function-word clusters, and voice-distance contributors. Raw tags such as `DET+ADJ+NOUN` become prose instructions such as "replace generic descriptor packages with concrete actors, objects, or verbs."
-- **Investigate-first targets.** MATTR, MTLD, Yule's K, Shannon entropy, and some function-word/dependency drift. These ask "what local cause produced the signal?" before any revision.
-- **Avoid direct targeting.** Overall KL/JSD, Burrows Delta, cosine distance, char n-grams, and validation metrics. These are evidence summaries, not writing goals.
-
-Status: scoped. The first version should not rewrite prose; it should produce prompt packets and require a before/after SETEC post-check so the writer can see whether the revision restored the intended signal without damaging neighboring signals or idiolect.
 
 ### Phase 7+ horizon: local LLM cross-perplexity
 

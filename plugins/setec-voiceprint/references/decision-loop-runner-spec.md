@@ -78,11 +78,9 @@ Every anchor below was opened/grepped before being asserted (AGENTS.md mode-1 ru
    `do_not_use_when`; `handoff: stable` additionally requires non-empty `references`.
    The resolver fragment completion must satisfy the first; we stay `handoff: none` so
    the second doesn't bind.
-10. **`restoration_packet.py:1295-1326`** consumes `--variance-json --bigram-json
-    --voice-json --idiolect-json --aic-json` (+ `--genre`, `--target-scope`,
-    `--json-out`). **`before_after_restoration.py:991-1013`** consumes paired
-    `--before-*/--after-*` JSONs. Both are file-path CLIs — the next-action block can
-    prefill their commands from run-folder paths verbatim (§6.3).
+10. **`before_after_restoration.py:991-1013`** consumes paired
+    `--before-*/--after-*` JSONs. It is a file-path CLI — the next-action block can
+    prefill its command from run-folder paths verbatim (§6.3).
 11. **Neither skill references the resolver or any multi-surface path** (grepped
     `skills/setec/SKILL.md` and `skills/smoothing-diagnosis/SKILL.md` for
     `setec_run|setec run|surface_disagreement` — zero hits). The wiring in §8 is new.
@@ -117,8 +115,8 @@ exist at all.
   (`capabilities.py:524-525, 538-539`) — the router literally cannot suggest it.
 - `capabilities.py recommend --situation` exists (`cmd_recommend`,
   `capabilities.py:710`) — the "which surfaces" half of the loop is shipped.
-- `restoration_packet.py` + `before_after_restoration.py` exist — the "what next" half
-  is shipped (anchor #10).
+- `before_after_restoration.py` exists — the post-check half is shipped
+  (anchor #10).
 
 The operator today hand-chains 3–6 scripts, carries JSON between them, and does the
 cross-surface read by eye. Every diagnostic session.
@@ -144,8 +142,8 @@ an extension of `setec_run.py`.** Argued:
 - The runner's exit semantics differ (partial success is *normal* — a set member
   abstaining on `missing_dependency` must not fail the run), so grafting it onto the
   dispatcher would fork `_CATEGORY_DEFAULT_EXIT` behavior inside one tool.
-- Precedent: `capabilities.py`, `restoration_packet.py`, `before_after_restoration.py`
-  are all operator-side siblings, not dispatcher modes.
+- Precedent: `capabilities.py` and `before_after_restoration.py`
+  are both operator-side siblings, not dispatcher modes.
 
 The `setec run-set` *spelling* can arrive in M2 if/when the runner is promoted to a
 consumer surface (§7). M1 invocation:
@@ -460,12 +458,11 @@ envelope_path, envelope_sha256}`. Counts only; no aggregate numeric of any kind.
   `missing_dependency`, `unlock` is the install hint derived from the fragment's
   `dependencies.python` (mechanical); for `bad_input` (missing `--baseline-dir`,
   missing attach), the flag to add.
-- `restoration_handoff`: emitted **whenever ≥1 of variance/voice/idiolect/aic
+- `post_check_handoff`: emitted **whenever ≥1 of variance/voice
   envelopes is available** (a set-membership condition, not a threshold): the
-  prefilled `restoration_packet.py` command using the run-folder paths
-  (`--variance-json <out-dir>/envelopes/variance_audit.json …`, anchor #10), plus the
-  matching `before_after_restoration.py` template with the `--before-*-json` flags
-  prefilled and `--after-*` left as `<rerun>` placeholders.
+  `before_after_restoration.py` template with the `--before-*-json` flags prefilled
+  from the run-folder paths (anchor #10) and `--after-*` left as `<rerun>`
+  placeholders.
 - `rerun`: the exact `setec_run_set.py` command line to reproduce/extend this run
   (with `--resume` and the suggested `--attach` slots).
 
@@ -662,7 +659,7 @@ edits, regenerated readiness matrix. **No edits to `setec_run.py`,
   patterns; any calibration of the pattern catalog.
 - Parallel member execution (members are seconds-to-minutes; sequential + checkpoint
   is simpler and satisfies belt/suspenders/buttons).
-- Auto-invoking `restoration_packet.py` / `before_after_restoration.py` (the
+- Auto-invoking `before_after_restoration.py` (the
   next-action block emits commands; the operator runs them — same posture as the
   router skill, `skills/setec/SKILL.md:43-51`).
 - Preset registry as a drop-in dir (`run_sets.d/`) — revisit only if presets become a

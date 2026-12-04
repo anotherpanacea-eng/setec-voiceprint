@@ -5,9 +5,7 @@
     "length_floor_words": null,
     "tier": "spacy"
   },
-  "consumers": [
-    "restoration_packet"
-  ],
+  "consumers": [],
   "dependencies": {
     "python": [
       "spacy"
@@ -40,14 +38,13 @@
   "outputs": {
     "artifacts": [
       "Markdown table of top divergent POS bigrams with examples (stdout or --out)",
-      "JSON envelope (--json); restoration_packet --bigram-json does not yet read this envelope (it expects top-level diffs), so do not hand it over directly"
+      "JSON envelope (--json)"
     ],
     "schema_version": "1.0"
   },
   "purpose": "Per-bigram POS-bigram diff between two corpora at the aggregate level (per-file mean, pooled, or both). Surfaces the syntactic templates that most separate corpus A from corpus B, for register-level questions such as how an AI-collaborated cohort differs from a pre-AI archive.",
   "references": [
-    "plugins/setec-voiceprint/skills/smoothing-diagnosis/SKILL.md",
-    "plugins/setec-voiceprint/skills/metric-targeted-restoration/SKILL.md"
+    "plugins/setec-voiceprint/skills/smoothing-diagnosis/SKILL.md"
   ],
   "registers": [
     "all_fiction",

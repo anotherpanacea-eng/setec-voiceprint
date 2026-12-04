@@ -6,7 +6,6 @@ entries:
   handoff: none
   # consumers: also surfaced by skill: validation.
   consumers:
-  - restoration_packet
   - task_surfaces
   - validation_harness
   family: corpus-hygiene

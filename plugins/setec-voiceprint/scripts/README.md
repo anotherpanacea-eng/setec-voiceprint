@@ -70,19 +70,16 @@ hygiene screens, or measure SETEC signals against labeled corpora.
 | `nonprose_sweep.py` | B2 descriptor + referenced UTF-8 documents | Surface fixed VTT, speaker-label, disfluency, and short-line indicators for operator review without dispositioning documents |
 | `validation_harness.py` | Labeled validation entries | Measure performance by register, length, AI status, and language status |
 
-### Surface 4: Craft restoration
+### Surface 4: Revision post-checks
 
-This surface is primarily a reference-prose surface (the Layer B/C named-pattern taxonomy and source-triage methodology live in `references/aic-flags.md`, `references/source-triage.md`, and `references/rhetorical-countermoves.md`), with one quantitative pre-pass script that surfaces candidate instances for the writer's source-triage adjudication.
+Two measurement scripts sit on the revision side of the diagnostic surfaces: a named-pattern density count (the AIC flag families in `references/aic-flags.md`) and a before/after comparison of diagnostic JSON. Both measure; neither recommends a rewrite.
 
 | Script | Scope | Use when |
 |---|---|---|
-| `aic_pattern_audit.py` | Single document, named-pattern level (Layer B/C) | Counting named rhetorical patterns (correctio, pseudo-aphorism, manifesto cadence, triplet, professional-parallel stack, plus four nonfiction parallel patterns) at per-thousand-word density, optionally vs. baseline corpus |
-| `restoration_packet.py` | Translates Surface 1/2 diagnostic JSON into bounded revision-safe prompt packets | Turning variance audit / bigram diff / voice distance / idiolect / AIC outputs into a packet that classifies each signal as direct / translated / investigate-first / avoid-direct. Sibling to the `craft-restoration` skill, which reads prose and AIC flags; this script reads diagnostic JSON and emits revision instructions with named guardrails and required post-check commands. See `references/metric-targeted-restoration.md` for the targetability taxonomy. |
-| `before_after_restoration.py` | Closes the post-check loop: compare diagnostics before vs. after a revision pass | Reading "before" and "after" diagnostic JSONs (and the original `restoration_packet.py` packet) to report per-target verdicts: improved / no_change / degraded / gamed / not_measurable. Direction-aware (uses each signal's registry direction to know which way is improvement). Metric-gaming heuristic flags any actionable target whose improvement coincides with a worsening avoid-direct aggregate (the failure mode the targetability taxonomy is designed to resist). Optional preservation-list survival check when `--original-text` and `--revised-text` are supplied: case-insensitive substring search confirms idiolectic phrases survived the revision. |
+| `aic_pattern_audit.py` | Single document, named-pattern level (Layer B) | Counting named rhetorical patterns (correctio, pseudo-aphorism, manifesto cadence, triplet, professional-parallel stack, plus four nonfiction parallel patterns) at per-thousand-word density, optionally vs. baseline corpus |
+| `before_after_restoration.py` | Closes the post-check loop: compare diagnostics before vs. after a revision pass | Reading "before" and "after" diagnostic JSONs to report per-target verdicts: improved / no_change / degraded / gamed / not_measurable. Direction-aware (uses each signal's registry direction to know which way is improvement). Metric-gaming heuristic flags any actionable target whose improvement coincides with a worsening avoid-direct aggregate (the failure mode the targetability taxonomy is designed to resist). Optional preservation-list survival check when `--original-text` and `--revised-text` are supplied: case-insensitive substring search confirms idiolectic phrases survived the revision. |
 
-What `aic_pattern_audit.py` cannot answer: the earned/unearned verdict on any individual instance. That is a Layer C source-triage call the writer has to make in context. The script reports density and surfaces flagged sentences; the writer adjudicates per instance using `references/source-triage.md`.
-
-What `restoration_packet.py` does NOT do: rewrite prose, claim AI provenance, or optimize metrics directly. The framework's metric-gaming resistance lives in the four-class targetability taxonomy: aggregate divergence and overall distances are explicitly `avoid_direct` and never become prompt instructions. v1 produces target packets and prompt text; the actual revision is a human- or LLM-in-the-loop pass with required SETEC post-checks.
+What `aic_pattern_audit.py` cannot answer: whether any individual instance is earned in context. The script reports density and surfaces flagged sentences; the writer judges each instance.
 
 ### Surface 5: Discrimination evidence (uncalibrated by default)
 
@@ -121,7 +118,7 @@ Most user-facing scripts declare a `TASK_SURFACE` module constant and carry the 
 | `validation` | `manifest_validator.py`, `check_corpus.py`, `nonprose_sweep.py`, `validation_harness.py`, `adversarial_robustness_card.py`, `calibration_drift_monitor.py`, `draft_history_analysis.py` | 3 |
 | `smoothing_diagnosis_calibration` | `calibration/calibration_survey.py` (per-corpus threshold derivation across the Tier 1-4 signal stack) | 3 |
 | `calibration` | `binoculars_calibrate.py` (Surface 5 threshold derivation), `calibration/shard_runner.py` (sharded calibration worker) | 3 |
-| `craft_restoration` | `aic_pattern_audit.py` (named-pattern density pre-pass), `restoration_packet.py` (metric-targeted revision packets), `before_after_restoration.py` (post-check loop); the rest of the surface lives in the reference prose at `references/aic-flags.md`, `references/source-triage.md`, `references/rhetorical-countermoves.md`, and `references/metric-targeted-restoration.md` | 4 |
+| `craft_restoration` | `aic_pattern_audit.py` (named-pattern density count) and `before_after_restoration.py` (before/after post-check); the flag families live in `references/aic-flags.md` | 4 |
 | `binoculars_discrimination` | `binoculars_audit.py` | 5 |
 | `external_mirror_discrimination` | `external_mirror/compose_evidence_pack.py` (Phase B emitter; the rest of `external_mirror/` chains into this via `workflow.py`) | 5 |
 | `narrative_decision_audit` | `narrative_decision_audit.py` (the 30 core narrative-decision features from Russell et al. 2026 / StoryScope) | 6 |
@@ -147,7 +144,7 @@ not reuse `check_corpus` defaults or disposition documents.
 against labeled validation entries. These tools report properties of the
 supplied corpus or validation run, not claims about the world.
 
-A fourth surface — craft restoration advice — lives primarily in the skill's reference docs (`references/aic-flags.md`, `references/source-triage.md`, `references/rhetorical-countermoves.md`). It diagnoses prose patterns that humans can read, decides whether each instance is earned in context, and recommends revision moves. The earned/unearned verdict is irreducibly a writer's call. `aic_pattern_audit.py` provides a quantitative pre-pass that counts named-pattern density and surfaces candidate instances for that adjudication; the rest of the surface stays in prose.
+A fourth surface — revision post-checks — measures named AIC pattern density (`aic_pattern_audit.py`, against the families in `references/aic-flags.md`) and compares diagnostics before and after a revision (`before_after_restoration.py`). Whether any flagged instance is earned in context stays the writer's call.
 
 A fifth surface — discrimination evidence — sits deliberately separate from the first four. It runs the methods that get closest to a binary "is this AI" call (Binoculars two-model perplexity per Hans et al. 2024, and the SETEC external-mirror multi-LLM continuation-distance methodology) but ships them uncalibrated by default. `binoculars_audit.py` and `external_mirror/` both follow the framework's per-corpus-calibration discipline: `DEFAULT_THRESHOLD_LOW = DEFAULT_THRESHOLD_HIGH = None`, verdict bands read `uncalibrated`, and operator-side calibration through `binoculars_calibrate.py` is the path to thresholded claims. Hans et al. report ~95% AUC under matched conditions on the Binoculars detector; the framework still refuses to ship per-corpus thresholds as defaults because those conditions don't generalize without operator data. Surface 5's outputs are evidence packs, not verdicts — same separation discipline as the first four, applied to a tighter signal.
 
@@ -430,7 +427,7 @@ The script catches three patterns:
 - **Thematic anchor** (high ratio AND high cluster, but the word IS the chapter's argument). Repetition is doing structural work. Examples: `lock`, `refusal`, `handle` in a chapter about containment failure. Don't vary these.
 - **Local cluster** (lower ratio, high cluster_max). The word is varied across the document but recurs within a single passage. Often a good local-revision target.
 
-The diagnostic question is the same as the source-triage layer: is this repetition earning its weight, or is the writer reaching for the same word in slots that would benefit from variation?
+The diagnostic question is the same one the AIC flags ask: is this repetition earning its weight, or is the writer reaching for the same word in slots that would benefit from variation?
 
 ---
 
@@ -458,7 +455,7 @@ python3 manuscript_repetition_audit.py NOVEL.md \
 A markdown dashboard with three sections:
 
 1. **Dispersed habit vocabulary.** Words flagged as over-represented in at least `min_dispersed_chapters` of `n_chapters` chapters. Default threshold is `max(3, n_chapters // 3)`. Columns show the chapter spread, total count, mean and median ratio across chapters, peak ratio, and the chapter where the peak occurs.
-2. **Concentrated repetition (1-2 chapters).** Words with high over-representation but limited to one or two chapters. Often thematic anchors carrying scene weight. Verify in source-triage before treating as repetition problems.
+2. **Concentrated repetition (1-2 chapters).** Words with high over-representation but limited to one or two chapters. Often thematic anchors carrying scene weight. Read them in context before treating them as repetition problems.
 3. **Per-chapter top over-representations.** Top-N words per chapter by ratio. A compact view of which chapters carry the strongest local lexical signature.
 
 The dispersed-vs-concentrated distinction is the load-bearing one. A high-ratio word that recurs in nine of fifteen chapters is habit; the same word at the same ratio in one chapter is more often anchor.
@@ -477,7 +474,7 @@ Unreadable baseline files (permission errors, missing files mid-run, encoding fa
 
 ### Reading the output
 
-Treat the dispersed list as the priority candidates for a manuscript-wide variation pass. Words that show up in the per-chapter view but not the dispersed list are usually local issues; words in the dispersed list are habit signatures that need to be addressed across the manuscript or accepted as voice. Concentrated repetition is the section to read with `aic-flags.md` Layer C source-triage in hand: high cluster_max plus thematic relevance is often earned.
+Treat the dispersed list as the priority candidates for a manuscript-wide variation pass. Words that show up in the per-chapter view but not the dispersed list are usually local issues; words in the dispersed list are habit signatures that need to be addressed across the manuscript or accepted as voice. Concentrated repetition is the section to read in context: high cluster_max plus thematic relevance is often earned.
 
 ---
 
@@ -552,9 +549,9 @@ The variance audit and `bigram_diff.py` operate at the document level. `manuscri
 
 ## aic_pattern_audit.py
 
-The framework's first scriptable Layer B/C tool. Counts named rhetorical patterns from `references/aic-flags.md` and `references/source-triage.md` in a target document, reports per-thousand-word density, and (with `--baseline-dir`) compares against a baseline corpus to flag patterns whose density exceeds the writer's voice envelope.
+The framework's first scriptable Layer B tool. Counts named rhetorical patterns from `references/aic-flags.md` in a target document, reports per-thousand-word density, and (with `--baseline-dir`) compares against a baseline corpus to flag patterns whose density exceeds the writer's voice envelope.
 
-The variance audit and bigram diffs operate at Layer A distributional signals. This script operates one level up at the rhetorical-figure level: it counts the same kinds of patterns the source-triage skill catches manually. Layer C source triage (earned vs. unearned per instance) still requires the writer's judgment; the script's role is to surface candidates and quantitative density signals so the writer can adjudicate efficiently.
+The variance audit and bigram diffs operate at Layer A distributional signals. This script operates one level up at the rhetorical-figure level: it counts the named AIC patterns. Whether a given instance is earned still requires the writer's judgment; the script's role is to surface candidates and quantitative density signals.
 
 ### Usage
 
@@ -567,7 +564,7 @@ python3 aic_pattern_audit.py target.md --baseline-dir personal_pre_ai/ --json
 
 ### Patterns detected (v1)
 
-Fiction patterns (per `source-triage.md`):
+Fiction patterns (per `aic-flags.md`):
 
 - **negation_hedge**: `Not X.` followed by an affirming sentence. Earned when the writer is actively sorting; unearned when the negation is narrator pose.
 - **correctio**: inline `not X, but Y` plus the `It is not X. It is Y` frame. Cuts on the payoff test if the affirm sentence repeats the negate.
@@ -579,7 +576,7 @@ Structural / craft patterns:
 - **triplet**: 3- or 4-item comma-and lists. Classical figure but at high density reads as rhythmic fill.
 - **professional_parallel_stack**: 3+ adjacent paragraphs with the same opening clause structure (`A X may use them`, `A Z may use them`).
 
-Nonfiction parallel patterns (per `source-triage.md`):
+Nonfiction parallel patterns (per `aic-flags.md`):
 
 - **false_balance**: `while reasonable people may disagree`, both-sidesing without specifying the disagreement.
 - **hedge_and_affirm**: `while X is generally true, in some cases Y` performs caution while saying nothing definite.
@@ -590,9 +587,9 @@ Nonfiction parallel patterns (per `source-triage.md`):
 
 Markdown by default. Header reports target word count, total pattern hits, and (with baseline) the loaded baseline file count. Summary table shows per-pattern hit count, target density per 1k words, baseline density per 1k words (if supplied), Δ per 1k, and a heuristic severity flag (above 2× baseline, +5/k above baseline, or absent in baseline).
 
-For each pattern with one or more hits, the report renders the flagged instances with sentence indexes, full sentence text, and the regex-matched substring. The writer reviews these for Layer C source-triage adjudication.
+For each pattern with one or more hits, the report renders the flagged instances with sentence indexes, full sentence text, and the regex-matched substring. The writer reviews these in context.
 
-`--json` switches to machine-readable output preserving the same structure with `task_surface: craft_restoration`. Useful for piping into a revision pass: a downstream tool can read the JSON, extract flagged sentences, and ask an LLM for revision suggestions on those specific sentences.
+`--json` switches to machine-readable output preserving the same structure with `task_surface: craft_restoration`.
 
 ### Markdown blockquote handling
 
@@ -602,11 +599,11 @@ By default the script strips lines starting with `>` (markdown blockquote lines)
 
 The disguised-correctio detector matches only the explicit `not X, but Y` inline form and the `It is not X. It is Y` frame. Subtler multi-sentence correctios (`Detection measures X. What it cannot do is Y` and similar non-pronominal-subject pivots) are not captured. v2 will add a sentence-pair detector that looks for negation-then-affirmation patterns across two adjacent sentences with semantic overlap.
 
-Two patterns from the source-triage taxonomy are deferred to v2 because they require richer analysis: **abstraction shielding** (needs named-entity recognition + abstractness scoring to distinguish "stakeholders, communities of color" gestures from earned class-noun usage) and **indefinite-pronoun gesture** (needs context analysis to distinguish narrator-tic from cognitively-loaded indefinite reference).
+Two patterns from the AIC taxonomy are deferred to v2 because they require richer analysis: **abstraction shielding** (needs named-entity recognition + abstractness scoring to distinguish "stakeholders, communities of color" gestures from earned class-noun usage) and **indefinite-pronoun gesture** (needs context analysis to distinguish narrator-tic from cognitively-loaded indefinite reference).
 
-### Layer C verdict still belongs to the writer
+### The verdict still belongs to the writer
 
-The script reports candidate instances. It does not tell the writer which instances are earned. The framework's deepest principle is that source triage is the writer's call per instance; the script is a diagnostic that surfaces patterns to triage, not an automated triage verdict.
+The script reports candidate instances. It does not tell the writer which instances are earned. Each instance is the writer's call; the script surfaces patterns, it does not rule on them.
 
 ---
 
