@@ -470,7 +470,7 @@ CURATED_ROUTES: list[tuple[list[str], list[str]]] = [
         ],
         [
             "voice_distance", "idiolect_detector",
-            "restoration_packet", "aic_pattern_audit",
+            "aic_pattern_audit",
         ],
     ),
     (

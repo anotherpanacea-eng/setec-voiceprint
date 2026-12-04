@@ -106,7 +106,7 @@ for direct presentation. Optionally augment with:
     knows what they're spending.
   * **Reference docs** are already in each entry's `references:`
     list; promote the top one ("see `references/aic-flags.md` for
-    the source-triage discipline") rather than dumping the full
+    the flag families and genre tolerances") rather than dumping the full
     list.
 
 ## Step 5: Hand off
@@ -174,10 +174,9 @@ without always shelling out.
     the next-action commands. `general_imposters` /
     `idiolect_detector` join via `--attach` (see Step 5).
 
-  * **"What's safe to ask an LLM editor to change?"** →
-    `restoration_packet` (turns diagnostic JSON into bounded
-    revision instructions), then `before_after_restoration` on the
-    revised draft.
+  * **"I revised a draft; which signals moved?"** →
+    `before_after_restoration` on the before and after diagnostic
+    JSON.
 
   * **"I'm calibrating thresholds against a labeled corpus."** →
     `manifest_validator` (validate the manifest), then

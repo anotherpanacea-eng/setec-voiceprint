@@ -51,5 +51,5 @@ entries:
     cmd: python3 plugins/setec-voiceprint/scripts/semantic_preservation_check.py --before original.md
       --after revised.md --json --out report.json
   references:
-  - plugins/setec-voiceprint/skills/craft-restoration/SKILL.md
+  - plugins/setec-voiceprint/references/signals-glossary.md
   _seeded_at: '2026-05-28'

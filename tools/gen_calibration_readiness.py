@@ -121,7 +121,6 @@ DISPLAY_ORDER = [
     "voice_distance",
     "idiolect_detector",
     "aic_pattern_audit",
-    "restoration_packet",
     "binoculars_audit",
     "narrative_decision_audit",
     "validation_harness",
@@ -343,7 +342,7 @@ def derive(entry: dict[str, Any]) -> dict[str, Any]:
         if "baseline" in label and size_hint:
             label += f" ({size_hint})"
         supplies.append(f"{label} (optional)")
-    # Diagnostic-JSON workflow inputs (restoration_packet).
+    # Diagnostic-JSON workflow inputs.
     if not supplies and "diagnostic" in target.lower():
         supplies.append("diagnostic JSON from prior Surface 1/2 runs (required)")
     # api_llm tier always implies an LLM key.

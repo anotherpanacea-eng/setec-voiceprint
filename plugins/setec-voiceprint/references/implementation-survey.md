@@ -23,7 +23,7 @@ Use an external dependency when all of these are true:
 
 Use an external project as an oracle or design reference when the method is established but importing the runtime would make the CLI heavier, less portable, or harder for writers to install.
 
-Keep code local when the task is SETEC-specific: task-surface routing, privacy guards, claim-license text, craft-restoration framing, source triage, report language, or anything whose value depends on this framework's epistemic boundaries.
+Keep code local when the task is SETEC-specific: task-surface routing, privacy guards, claim-license text, report language, or anything whose value depends on this framework's epistemic boundaries.
 
 ## Adopt As Dependencies
 

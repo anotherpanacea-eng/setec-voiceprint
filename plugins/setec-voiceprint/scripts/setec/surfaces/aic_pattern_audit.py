@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
 """
 aic_pattern_audit.py
-Layer B / Layer C named-pattern density audit.
+Layer B named-pattern density audit.
 
-Counts the named rhetorical patterns from references/aic-flags.md and
-references/source-triage.md in a target document, reports density per
+Counts the named rhetorical patterns from references/aic-flags.md in a
+target document, reports density per
 thousand words, and (optionally) compares against a baseline corpus to
 flag patterns whose density exceeds the writer's voice envelope.
 
-This is the framework's first scriptable Layer B/C tool. The earlier
+This is the framework's first scriptable Layer B tool. The earlier
 scripts (variance_audit.py, voice_distance.py, etc.) operate at Layer A
-distributional signals or Layer C voice-distance comparison; this
-script identifies specific rhetorical figures and reports per-pattern
-density. Layer C source triage (earned vs. unearned per instance) still
-requires the writer's judgment; the script's role is to surface
-candidate instances and quantitative density signals so the writer
-can adjudicate efficiently.
+distributional signals or voice-distance comparison; this script
+identifies specific rhetorical figures and reports per-pattern
+density. Whether an instance is earned still requires the writer's
+judgment; the script's role is to surface candidate instances and
+quantitative density signals.
 
 Patterns detected (v1):
 
-Fiction patterns (per source-triage.md):
+Fiction patterns (per aic-flags.md):
   - Negation Hedge:   "Not X. Not Y." sentence-initial structures
   - Disguised Correctio: "not X(,/.) (but/yet) Y" inline + "Not X. (next sentence)"
   - Pseudo-Aphorism: gnomic frames ("X as Y", "X is the Y of Z", "There is a kind of X")
   - Manifesto Cadence: 3+ consecutive sentences with anaphoric heads
 
-Nonfiction parallel patterns (per aic-flags.md / source-triage.md):
+Nonfiction parallel patterns (per aic-flags.md):
   - False-Balance Construction: "while reasonable people may disagree" + variants
   - Hedge-and-Affirm: "while X, it is also true that Y" + variants
   - Recommendation Template: "DC must commit to" / "We urge X to" + actor+modal+verb
@@ -39,7 +38,7 @@ Patterns deferred to v2 (require NER / context analysis):
   - Abstraction Shielding (needs named-entity + abstractness)
   - Indefinite-Pronoun Gesture (needs context analysis)
 
-Layer C source triage is the writer's call per instance. The script
+Each instance is the writer's call. The script
 reports candidates and density; "earned" vs. "unearned" verdicts live
 with the writer.
 
@@ -134,7 +133,7 @@ PSEUDO_APHORISM_FRAMES = [
     re.compile(r"\b\S+\s+as\s+\S+,\s+(?:the|a)\s+\S+\s+as\s+\S", re.IGNORECASE),
 ]
 
-# Nonfiction parallel patterns (per source-triage.md)
+# Nonfiction parallel patterns (per aic-flags.md)
 
 FALSE_BALANCE_FRAMES = [
     re.compile(r"\bwhile\s+reasonable\s+people\s+(?:may\s+)?disagree", re.IGNORECASE),
@@ -183,7 +182,7 @@ def detect_negation_hedge_pairs(sentences: list[str]) -> list[PatternHit]:
 
     Sentence i starts with 'Not' and is short (a discrimination); sentence
     i+1 carries the affirming claim. This is the named pattern from
-    source-triage.md.
+    aic-flags.md.
     """
     hits: list[PatternHit] = []
     for i, s in enumerate(sentences[:-1]):
@@ -703,11 +702,11 @@ def _claim_license(
             "the report names per-1000-word density in the target "
             "and (when a baseline is supplied) the density in the "
             "baseline plus the per-1000-word delta. Per-instance "
-            "hits are surfaced for source triage."
+            "hits are surfaced for the writer to read in context."
         ),
         does_not_license=(
             "An authorship verdict. Pattern density is voice-"
-            "coherence evidence and Layer B/C source-triage input, "
+            "coherence evidence and Layer B input, "
             "not authorship certification. Each detector is a "
             "regex / structural heuristic with known false-positive "
             "modes (the script's docstring lists the v1 "
@@ -735,7 +734,6 @@ def _claim_license(
         ],
         references=[
             "references/aic-flags.md",
-            "references/source-triage.md",
         ],
     )
 

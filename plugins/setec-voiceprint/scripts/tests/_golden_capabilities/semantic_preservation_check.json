@@ -46,7 +46,7 @@
   },
   "purpose": "Semantic guardrails over a before/after revision pair. Compares claim inventory, named entities, citations and authorities, stance markers, modal verbs, causal claims and hedges between the two texts and reports per category what was dropped, added and shared, with a verdict (preserved, shifted_dropped, shifted_added, shifted_changed). shifted_added flags restoration edits that make the prose more forceful than the writer was.",
   "references": [
-    "plugins/setec-voiceprint/skills/craft-restoration/SKILL.md"
+    "plugins/setec-voiceprint/references/signals-glossary.md"
   ],
   "registers": [
     "all_fiction",

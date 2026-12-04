@@ -795,47 +795,31 @@ def _build_next_action(
     # envelope is the record of truth — stderr only mirrors these.
     unavailable_members.extend(tripwires)
 
-    # restoration handoff — a set-membership condition, not a threshold:
-    # emitted whenever >= 1 of variance/voice/idiolect/aic envelopes is
-    # available.
-    resto_flags = {
-        "variance_audit": "--variance-json",
-        "voice_distance": "--voice-json",
-        "idiolect_detector": "--idiolect-json",
-        "aic_pattern_audit": "--aic-json",
+    # post-check handoff — a set-membership condition, not a threshold:
+    # emitted whenever >= 1 of the variance/voice envelopes is available.
+    # before_after_restoration's input check accepts only the variance,
+    # bigram and voice pairs (or a packet); an idiolect pair alone exits 1,
+    # and idiolect survival needs --original/--revised-text the runner does
+    # not have, so idiolect stays out of the template.
+    ba_flags = {
+        "variance_audit": "variance",
+        "voice_distance": "voice",
     }
-    available_resto = [
+    available_ba = [
         rec for rec in records
-        if rec.available and rec.surface_id in resto_flags
+        if rec.available and rec.surface_id in ba_flags
     ]
-    restoration_handoff: dict[str, Any] | None = None
-    if available_resto:
-        packet_parts = [f"python3 {_SCRIPTS_REL}/restoration_packet.py"]
-        for rec in available_resto:
-            packet_parts.append(
-                f"{resto_flags[rec.surface_id]} "
-                f"{out_dir / 'envelopes' / (rec.surface_id + '.json')}"
-            )
-        # before_after_restoration has --before/--after pairs for
-        # variance / bigram / voice / idiolect (NO aic pair — verified
-        # against its argparse), so aic feeds the packet only.
-        ba_flags = {
-            "variance_audit": "variance",
-            "voice_distance": "voice",
-            "idiolect_detector": "idiolect",
-        }
+    post_check_handoff: dict[str, Any] | None = None
+    if available_ba:
         ba_parts = [f"python3 {_SCRIPTS_REL}/before_after_restoration.py"]
-        for rec in available_resto:
-            stem = ba_flags.get(rec.surface_id)
-            if stem is None:
-                continue
+        for rec in available_ba:
+            stem = ba_flags[rec.surface_id]
             ba_parts.append(
                 f"--before-{stem}-json "
                 f"{out_dir / 'envelopes' / (rec.surface_id + '.json')}"
             )
             ba_parts.append(f"--after-{stem}-json <rerun>")
-        restoration_handoff = {
-            "restoration_packet": " ".join(packet_parts),
+        post_check_handoff = {
             "before_after_restoration": " ".join(ba_parts),
         }
 
@@ -861,7 +845,7 @@ def _build_next_action(
     return {
         "unknown_readings": unknown_readings,
         "unavailable_members": unavailable_members,
-        "restoration_handoff": restoration_handoff,
+        "post_check_handoff": post_check_handoff,
         "rerun": " ".join(rerun_parts),
     }
 
@@ -918,11 +902,10 @@ def _render_report_md(
                 f"- `{u['surface_id']}` ({u['reason_category']}): {unlock}"
             )
         lines.append("")
-    if next_action["restoration_handoff"]:
-        lines.append("### Restoration handoff")
+    if next_action["post_check_handoff"]:
+        lines.append("### Before/after post-check")
         lines.append("")
-        rh = next_action["restoration_handoff"]
-        lines.append(f"- `{rh['restoration_packet']}`")
+        rh = next_action["post_check_handoff"]
         lines.append(f"- `{rh['before_after_restoration']}`")
         lines.append("")
     lines.append("### Rerun")

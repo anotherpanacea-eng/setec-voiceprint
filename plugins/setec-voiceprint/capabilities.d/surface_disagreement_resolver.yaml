@@ -66,7 +66,6 @@ entries:
     cmd: python3 plugins/setec-voiceprint/scripts/surface_disagreement_resolver.py
       --variance-json variance.json --voice-distance-json voice.json --json
   references:
-  - plugins/setec-voiceprint/references/metric-targeted-restoration.md
   - plugins/setec-voiceprint/references/signals-glossary.md
   - plugins/setec-voiceprint/references/decision-loop-runner-spec.md
   _seeded_at: '2026-05-28'

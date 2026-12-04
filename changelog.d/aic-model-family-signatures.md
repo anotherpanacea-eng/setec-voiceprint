@@ -1,0 +1,3 @@
+### Added
+
+- `references/aic-model-family-signatures.md`: a candidate catalogue of AI-prose tells keyed to the model family or revision pass that produces them, from a three-vendor reader round robin on one Victorian-pastiche chapter checked against four public-domain Victorian authors. Each tell gives its mechanism, a quote-free signature (a regex where one works), rates against the human maximum, when it is earned and an invented example. It lists the popular tells (em-dash, triad, "as if", correctio, explicitation) that are period habits in that register. `aic-flags.md` gains a pointer section and a Victorian-pastiche calibration note. The nine AIC families are unchanged.

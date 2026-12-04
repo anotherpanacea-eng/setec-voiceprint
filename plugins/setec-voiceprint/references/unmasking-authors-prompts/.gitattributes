@@ -1,0 +1,4 @@
+# The surface hashes these templates (results.prompt.sha256 and rendered_sha256).
+# Keep their bytes LF on every checkout, so core.autocrlf=true on Windows does
+# not change the hashes.
+* text eol=lf

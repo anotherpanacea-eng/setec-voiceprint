@@ -44,10 +44,9 @@
     ],
     "schema_version": "1.0"
   },
-  "purpose": "Layer B / Layer C named-pattern density audit. Counts the rhetorical patterns AI prose over-produces (correctio, pseudo-aphorism, manifesto cadence, triplet, professional- parallel stack, false balance, hedge-and-affirm, recommendation template, authority laundering) at per-thousand-word density, optionally vs. a baseline corpus.\n",
+  "purpose": "Layer B named-pattern density audit. Counts the rhetorical patterns AI prose over-produces (correctio, pseudo-aphorism, manifesto cadence, triplet, professional- parallel stack, false balance, hedge-and-affirm, recommendation template, authority laundering) at per-thousand-word density, optionally vs. a baseline corpus.\n",
   "references": [
-    "plugins/setec-voiceprint/references/aic-flags.md",
-    "plugins/setec-voiceprint/references/source-triage.md"
+    "plugins/setec-voiceprint/references/aic-flags.md"
   ],
   "registers": [
     "blog_essay",

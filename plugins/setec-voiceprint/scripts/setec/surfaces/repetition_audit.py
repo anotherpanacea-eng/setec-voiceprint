@@ -83,8 +83,8 @@ DEFAULT_FUNCTION_WORDS = {
 
 
 # See variance_audit.TASK_SURFACE for the contract. Vocabulary
-# repetition is a lexical-compression diagnostic; its findings feed the
-# craft-restoration pass but the audit itself is diagnosis, not advice.
+# repetition is a lexical-compression diagnostic; its findings can inform
+# revision but the audit itself is diagnosis, not advice.
 TASK_SURFACE = "smoothing_diagnosis"
 TOOL_NAME = "repetition_audit"
 SCRIPT_VERSION = "1.0"

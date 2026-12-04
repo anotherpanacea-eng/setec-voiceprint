@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Consumers accept the producers' schema 1.0 ``--json`` envelope.
 
-Producers nest their payload under ``results``. ``restoration_packet``
-(``--bigram-json`` reads ``diffs``), ``confounder_audit``
+Producers nest their payload under ``results``. ``confounder_audit``
 (``--agency-json`` reads ``densities_per_1k``) and
 ``evidentiary_conditions_gate`` (reads ``compression`` /
 ``ranked_confounders``) read those keys at the top level, so feeding
@@ -18,17 +17,13 @@ import json
 from pathlib import Path
 
 import agency_abstraction_audit as agency_mod  # type: ignore
-import bigram_diff  # type: ignore
 import confounder_audit as ca  # type: ignore
 import evidentiary_conditions_gate as ecg  # type: ignore
 import paragraph_audit  # type: ignore
-import restoration_packet as rp  # type: ignore
 import variance_audit  # type: ignore
 from output_schema import unwrap_envelope  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[1]
-_FIXTURES = ROOT / "test_data" / "restoration_packet"
-
 # Institutional, agentless prose so the agency densities are nonzero.
 _TEXT = (
     "It was determined that the implementation of the policy would be "
@@ -47,44 +42,6 @@ _TEXT = (
     "accepted. Implementation of the changes was scheduled for the "
     "following quarter by the administration."
 )
-
-
-def _bigram_envelope(bare: dict) -> dict:
-    return bigram_diff.build_audit_payload(
-        target_path="synthetic_target.txt",
-        target_counts={"DET-ADJ-NOUN": bare["target_bigrams"]},
-        cluster_loaded=[Path("cluster_a.txt")],
-        cluster_skipped=[],
-        pooled_diff=bare["diffs"]["pooled"]["rows"],
-        mean_diff=None,
-        top=len(bare["diffs"]["pooled"]["rows"]),
-        alpha=bare["smoothing_alpha"],
-        min_count=bare["min_count"],
-    )
-
-
-def _packet_keys(packets) -> list[tuple]:
-    return [
-        (p.id, p.signal, p.targetability, json.dumps(p.evidence, sort_keys=True))
-        for p in packets
-    ]
-
-
-def test_restoration_packet_reads_bigram_diffs_from_envelope():
-    bare = json.loads(
-        (_FIXTURES / "synthetic_bigram_diff.json").read_text("utf-8")
-    )
-    env = _bigram_envelope(bare)
-    assert "diffs" not in env  # the shape that used to be dropped
-
-    kwargs = dict(
-        variance=None, voice=None, idiolect=None, aic=None,
-        max_targets=5, targetability_filter=None,
-    )
-    from_bare = rp.build_packets(bigram=bare, **kwargs)
-    from_env = rp.build_packets(bigram=env, **kwargs)
-    assert from_bare, "fixture should yield bigram packets"
-    assert _packet_keys(from_env) == _packet_keys(from_bare)
 
 
 def test_confounder_audit_reads_agency_densities_from_envelope():
@@ -176,52 +133,9 @@ def test_unavailable_envelope_stays_unusable():
 
 
 def test_legacy_bare_payload_passes_through_unchanged():
-    bare = json.loads(
-        (_FIXTURES / "synthetic_variance.json").read_text("utf-8")
-    )
+    bare = {"compression": {"band": "light"}, "signals": {"burstiness_B": -0.2}}
     assert unwrap_envelope(bare) is bare
     assert unwrap_envelope(None) is None
-
-
-# ---------- Explicitly unavailable audits yield no advice ----------
-
-
-def _restoration_inputs() -> dict[str, dict]:
-    def load(name: str) -> dict:
-        return json.loads((_FIXTURES / name).read_text("utf-8"))
-
-    return {
-        "variance": load("synthetic_variance.json"),
-        "bigram": load("synthetic_bigram_diff.json"),
-        "voice": {"overall_distance": 1.4, "band": "far"},
-        "idiolect": load("synthetic_idiolect.json"),
-        "aic": {"patterns": [
-            {"name": "negation_hedge", "flagged": True, "density": 3.2},
-        ]},
-    }
-
-
-def _build_one(name: str, payload: dict) -> list:
-    kwargs = {k: None for k in ("variance", "bigram", "voice",
-                                "idiolect", "aic")}
-    kwargs[name] = payload
-    return rp.build_packets(
-        **kwargs, max_targets=5, targetability_filter=None,
-    )
-
-
-def test_restoration_packet_skips_unavailable_inputs():
-    """Codex on #717: after unwrapping, an envelope marked
-    ``available: false`` that still carries partial results must not
-    produce revision advice, on any of the five input paths."""
-    for name, bare in _restoration_inputs().items():
-        assert _build_one(name, bare), f"{name} fixture yields packets"
-        envelope = {
-            "schema_version": "1.0", "available": False,
-            "results": bare,
-        }
-        assert _build_one(name, envelope) == [], name
-        assert _build_one(name, dict(bare, available=False)) == [], name
 
 
 def test_evidentiary_gate_ignores_unavailable_word_count_and_pool():

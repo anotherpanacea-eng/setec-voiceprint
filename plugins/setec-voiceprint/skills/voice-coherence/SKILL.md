@@ -90,4 +90,4 @@ pip install -r "${CLAUDE_PLUGIN_ROOT}/requirements.txt"
 python -m spacy download en_core_web_sm
 ```
 
-Reference docs live at `${CLAUDE_PLUGIN_ROOT}/references/distributional-diagnostics.md` (signal math) and `${CLAUDE_PLUGIN_ROOT}/references/source-triage.md` (Layer C voice-attribution methodology, including the multi-register-narrator and "earned by frame" cases).
+Reference docs live at `${CLAUDE_PLUGIN_ROOT}/references/distributional-diagnostics.md` (signal math).

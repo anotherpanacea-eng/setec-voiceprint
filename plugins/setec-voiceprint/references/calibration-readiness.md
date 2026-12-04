@@ -92,7 +92,6 @@ _Generated from `capabilities.d/` (schema 0.4.0) by `tools/gen_calibration_readi
 | `voice_distance` | Empirical (provisional) | No | register-matched personal baseline corpus (≥20K words) (required) | stdlib; opt: spacy | CPU / stdlib (+ optional spaCy model) | 2000 |
 | `idiolect_detector` | Empirical (provisional) | No | register-matched personal baseline (or a reference manifest) (≥50K words) (required) | req: scipy; opt: nltk | CPU / stdlib (+ optional spaCy model) | 20000 |
 | `aic_pattern_audit` | Heuristic (uncalibrated) | Yes | register-matched personal baseline corpus (optional) | stdlib; opt: spacy | CPU / stdlib (+ optional spaCy model) | 400 |
-| `restoration_packet` | Heuristic (uncalibrated) | Yes | diagnostic JSON from prior Surface 1/2 runs (required) | stdlib | CPU / stdlib (+ optional spaCy model) | — |
 | `binoculars_audit` | Literature-anchored | Yes | nothing required to run; add a baseline / labeled corpus to calibrate | req: transformers, torch | CPU works (slow); GPU recommended; ~0.6–2 GB model weights on disk | 50 |
 | `narrative_decision_audit` | Literature-anchored | Yes | pre-computed judge feature manifest (optional); LLM API access (key + per-call cost) (required) | stdlib | No local GPU; LLM API access (network + key + per-call cost) | 2000 |
 | `aesthetic_authority_audit` | Heuristic (uncalibrated) | Yes | input (required); optional flags --register, --kicker-baseline, --ic-baseline, --pm-baseline, --t1, --t2, --t3, --word-limit, --no-wordnet, --out (see --help) (optional) | req: spacy; opt: nltk | CPU + spaCy model | — |
@@ -182,6 +181,7 @@ _Generated from `capabilities.d/` (schema 0.4.0) by `tools/gen_calibration_readi
 | `warrant_probe` | Literature-anchored | Yes | --judge (required); pre-computed judge feature manifest (optional); LLM API access (key + per-call cost) (required) | stdlib | No local GPU; LLM API access (network + key + per-call cost) | 120 |
 | `watermark_probe` | Literature-anchored | Yes | nothing required to run; add a baseline / labeled corpus to calibrate | stdlib | CPU / stdlib (+ optional spaCy model) | — |
 | `within_doc_segmentation` | Heuristic (uncalibrated) | Yes | nothing required to run; add a baseline / labeled corpus to calibrate | stdlib | CPU / stdlib (+ optional spaCy model) | 30 |
+| `zero_shot_provenance_read` | Heuristic (uncalibrated) | Yes | LLM API access (key + per-call cost) (required) | stdlib | No local GPU; LLM API access (network + key + per-call cost) | 25 |
 
 ### Runway & calibration tooling
 

@@ -6,8 +6,7 @@
     "tier": "spacy"
   },
   "consumers": [
-    "manuscript_bigram_diff",
-    "restoration_packet"
+    "manuscript_bigram_diff"
   ],
   "dependencies": {
     "python": [
@@ -41,14 +40,13 @@
   "outputs": {
     "artifacts": [
       "Markdown table of top divergent POS bigrams with examples (stdout or --out)",
-      "JSON envelope (--json); restoration_packet --bigram-json does not yet read this envelope (it expects top-level diffs), so do not hand it over directly"
+      "JSON envelope (--json)"
     ],
     "schema_version": "1.0"
   },
   "purpose": "Per-bigram POS-bigram diff of one target document against a cluster of comparator documents. Ranks the spaCy POS bigrams by their contribution to the divergence (cluster mean, pooled, or both), with example token pairs, so a variance_audit POS-bigram KL elevation can be traced to the specific syntactic templates driving it.",
   "references": [
-    "plugins/setec-voiceprint/skills/smoothing-diagnosis/SKILL.md",
-    "plugins/setec-voiceprint/skills/metric-targeted-restoration/SKILL.md"
+    "plugins/setec-voiceprint/skills/smoothing-diagnosis/SKILL.md"
   ],
   "registers": [
     "all_fiction",

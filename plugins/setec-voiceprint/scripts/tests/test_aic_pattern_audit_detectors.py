@@ -3,7 +3,7 @@
 
 The surface previously had only schema-shape coverage (now consolidated in
 `test_schema_envelopes.py`);
-the detector LOGIC — the named AIC patterns from `references/source-triage.md` —
+the detector LOGIC — the named AIC patterns from `references/aic-flags.md` —
 was untested. These pin each pure detector against hand-constructed positive and
 negative inputs so a regression in the matching logic is caught (not just the
 envelope shape). See issue #197.
