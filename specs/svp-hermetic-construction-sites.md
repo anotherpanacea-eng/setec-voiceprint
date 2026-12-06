@@ -86,13 +86,16 @@ With the mode off, behavior is unchanged.
 All sites found on main by two searches of `plugins/setec-voiceprint/scripts/`, tests
 excluded:
 
-1. **Constructions.** `from_pretrained(`, `SentenceTransformer(`, provider client
-   construction (`anthropic.Anthropic()`, `OpenAI()`, `genai.Client(`), and subprocess
-   calls to a model CLI.
+1. **Constructions and calls.** `from_pretrained(`, `SentenceTransformer(`, provider
+   client construction (`anthropic.Anthropic()`, `OpenAI()`, `genai.Client(`), every
+   `subprocess`, `os.system` and `shutil.which` call (to find launches of a model CLI or
+   of an operator-supplied command), and every `requests`, `httpx`, `aiohttp`,
+   `http.client` and `urllib.request` call (to find HTTP calls to a model API).
 2. **Model-library imports.** Every `import` or `from ... import` of `torch`,
    `transformers`, `sentence_transformers`, `anthropic`, `openai`, `google.genai` and
    `mutual_implication_score`, at any indentation, plus `__import__(`,
-   `importlib.import_module(` and `find_spec(` calls whose argument can name one of them.
+   `importlib.import_module(` and `find_spec(` calls whose argument can name one of them,
+   including a module name taken from the environment or the command line.
    A bare install probe (`import torch` with nothing used) counts. A wider sweep for other
    model or provider libraries (`tensorflow`, `keras`, `onnxruntime`, `ctranslate2`,
    `llama_cpp`, `vllm`, `ollama`, `mlx`, `google.generativeai`, `vertexai`, `cohere`,
@@ -116,7 +119,7 @@ Rows marked *new* were not in the amendment's §2.
 | S7 | `plugins/setec-voiceprint/scripts/setec/calibration/storyscope_atlas.py:707` `cmd_submit`, `:727` `cmd_collect` | Anthropic batch clients `:713`, `:736` | R | Raise `AtlasError` before the SDK import. `main` already reports it as `refused:` and exits 2. |
 | S8 | `plugins/setec-voiceprint/scripts/setec/calibration/storyscope_atlas.py:888` `cmd_headless` (*new*) | a `claude` CLI subprocess (`:901` version probe, `:949` per request) | R | Raise `AtlasError` before resolving or running the executable. |
 | S9 | `plugins/setec-voiceprint/scripts/replication/stages/a1_prompt_extraction.py:111` `_build_api_call` | Anthropic `:125`, OpenAI `:154`, Gemini `:184` (Gemini is *new*) | R | Raise the module's `JudgeError` before any SDK import. `main` builds the judge at `:246`, outside the per-story handler; the unit makes the refusal exit non-zero with one message naming the mode, before any story is read. The `mock` judge still runs. |
-| S10 | the `import torch` install probe in `main` of three surprisal launchers (*new*): `plugins/setec-voiceprint/scripts/setec/surfaces/fast_detect_curvature.py:674`, `plugins/setec-voiceprint/scripts/setec/surfaces/specdetect_audit.py:874`, `plugins/setec-voiceprint/scripts/setec/surfaces/structural_shuffle_audit.py:703` | an import of `torch`, before `SurprisalBackend` is built (`:690`, `:897`, `:730`); none has `json_delivery`, so a direct launch never meets the dispatcher refusal | R | Check `stub_active()` immediately before each probe. Under the mode, `main` refuses through its existing `SurprisalBackendError` handler (`backend construction failed`, `:697`, `:905`, `:737`, exit 3), with the message `SurprisalBackend._load` raises. The text is defined once in `surprisal_backend` and used by `_load` and the three launchers, so all four surprisal launchers name the mode the same way. Today the three exit 2 with the missing-tier hint on a machine without torch and import torch on a machine with it. `structural_shuffle_audit` keeps its torch-free scorer validation first, so an invalid scorer still exits 3 with its own message. |
+| S10 | the `import torch` install probe in `main` of three surprisal launchers (*new*): `plugins/setec-voiceprint/scripts/setec/surfaces/fast_detect_curvature.py:674`, `plugins/setec-voiceprint/scripts/setec/surfaces/specdetect_audit.py:874`, `plugins/setec-voiceprint/scripts/setec/surfaces/structural_shuffle_audit.py:703` | an import of `torch`, before `SurprisalBackend` is built (`:690`, `:898`, `:730`); none has `json_delivery`, so a direct launch never meets the dispatcher refusal | R | Check `stub_active()` immediately before each probe. Under the mode, `main` refuses through its existing `SurprisalBackendError` handler (`backend construction failed`, `:697`, `:905`, `:737`, exit 3), with the message `SurprisalBackend._load` raises. The text is defined once in `surprisal_backend` and used by `_load` and the three launchers, so all four surprisal launchers name the mode the same way. Today the three exit 2 with the missing-tier hint on a machine without torch and import torch on a machine with it. `structural_shuffle_audit` keeps its torch-free scorer validation first, so an invalid scorer still exits 3 with its own message. |
 | S11 | `plugins/setec-voiceprint/scripts/setec/surfaces/dependency_check.py:557` `check_python_dep` (*new*) | `importlib.import_module` at `:560` of each dependency, among them `transformers` (`:400`, `:487`), `torch` (`:423`) and `sentence_transformers` (`:438`) | A | Under the mode, a dependency whose `import_name` is in `MODEL_MODULES` is reported exactly as a missing one (`installed: false`, `version: null`), before the import, with `error` naming the mode. This matches the dispatcher, which already treats those modules as absent under the mode. Other dependencies are probed as today. |
 
 Out of the table on purpose:
@@ -149,6 +152,7 @@ Every search-2 hit in production code, and where it is covered:
 | `plugins/setec-voiceprint/scripts/setec/core/surprisal_backend.py:226` (`_resolve_dtype`), `:336` (`_select_device`), `:368`, `:497`, `:531`, `:671`, `:771` | the mode check at `:362` in `_load`: `_resolve_dtype` and `_select_device` are called only from `_load` (`:402`, `:395`) in production, and the scoring methods call `_load` first. `calibrate_thresholds.py:1291` also calls `_resolve_dtype` (out of the table, above). |
 | `plugins/setec-voiceprint/scripts/setec/core/embedding_backend.py:123` (`_resolve_dtype`), `:255`, `:334` | the mode check at `:249` in `_load`; `_resolve_dtype` is called only from `_load` (`:280`). |
 | `plugins/setec-voiceprint/scripts/setec/core/judge_backends.py:264`, `:296`, `:327` | the mode check at `:219` in `make_api_judge`, the only caller of `_provider_setup` |
+| `plugins/setec-voiceprint/scripts/setec/core/judge_backends.py:160` (`SETEC_HOST_JUDGE`, an `import_module` of an operator-named module), `:175` (`SETEC_HOST_JUDGE_CMD`, an operator command run as a subprocess, typically a model CLI) | the same mode check at `:219`: both are in `_resolve_host_judge`, whose only production caller is the `agent_host` branch of `_provider_setup` (`:365`) |
 | `plugins/setec-voiceprint/scripts/setec/surfaces/period_lm_contrast.py:212`/`:213`, `plugins/setec-voiceprint/scripts/setec/surfaces/meaning_preservation.py:147` | their existing local checks (§1.1) |
 | `plugins/setec-voiceprint/scripts/setec/surfaces/voice_fingerprint.py:209`/`:210`, `:277`, `:333`/`:334`, `:425`/`:426`, `:501`/`:502`, `:569`, `:587` | S1 (the encoder `_load`s run only after `_load_encoder`; `:569` and `:587` are in it) |
 | `plugins/setec-voiceprint/scripts/setec/surfaces/variance_audit.py:105`, `:501` | S2 |
@@ -162,8 +166,25 @@ Every search-2 hit in production code, and where it is covered:
 | `plugins/setec-voiceprint/scripts/setec/surfaces/dependency_check.py:560` | S11 |
 | `plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py:708`, `:782`; `plugins/setec-voiceprint/scripts/calibration/_bakeoff_provenance.py:115`; `plugins/setec-voiceprint/scripts/calibration/train_edit_magnitude.py:194`/`:195` | out of the table (above) |
 
-`plugins/setec-voiceprint/scripts/setec/contract/capabilities.py:206` calls `find_spec` on top-level names, which locates
-a package without importing it; it is not a hit.
+Not hits:
+
+- `plugins/setec-voiceprint/scripts/setec/contract/capabilities.py:206` calls `find_spec`
+  on top-level names, which locates a package without importing it.
+- `plugins/setec-voiceprint/scripts/setec/core/textprims.py:189` imports an owner module
+  from its fixed `PRIMITIVES` table, none of which is a model library.
+- Every HTTP call in production code fetches data, not a model response: the
+  `storyscope_atlas fetch` Gutenberg download
+  (`plugins/setec-voiceprint/scripts/setec/calibration/storyscope_atlas.py:244`) and the
+  corpus fetchers and acquirers listed above. No production module names a model API host.
+- The other subprocess calls run `git`, `icacls` or `curl`, or launch a SETEC script as a
+  child: the dispatcher (`plugins/setec-voiceprint/scripts/setec_run.py:196`), the consumer
+  client (`plugins/setec-voiceprint/scripts/setec/consumer_client.py:574`), the replication
+  driver (`plugins/setec-voiceprint/scripts/replication/pipeline.py:174`, which launches
+  S9's `a1_prompt_extraction`), the external-mirror workflow
+  (`plugins/setec-voiceprint/scripts/setec/external_mirror/workflow.py:49`) and the Gmail
+  author pipeline
+  (`plugins/setec-voiceprint/scripts/setec/surfaces/gmail_author_pipeline.py:216`). None
+  passes `env=`, so the child inherits the mode and the child's own site applies it.
 
 ### What each route reaches
 
