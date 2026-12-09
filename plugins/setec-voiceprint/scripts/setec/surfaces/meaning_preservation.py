@@ -25,13 +25,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import statistics
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.hermetic import stub_active  # noqa: E402
 
 TASK_SURFACE = "craft_restoration"
 TOOL_NAME = "meaning_preservation"
@@ -152,7 +152,7 @@ class _MisPackageScorer:
 
 
 def _load_mis(device: str | None) -> MisScorer | None:
-    if os.environ.get("setec_hermetic_backend") == "stub":
+    if stub_active():
         return None
     try:
         return _MisPackageScorer(device)
