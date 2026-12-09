@@ -9,6 +9,8 @@ plain-language report that states its limits.
     python3 vp_offline_prototype.py BASELINE_DIR DRAFT --out-dir DIR \\
         [--device cuda:0] [--skip-fingerprint]
 
+DIR must not exist yet; the run creates it, so it holds only this run.
+
 Tools run, unchanged, one subprocess at a time through their own launchers:
 
   * voice_fingerprint.py          LuAR style embedding (rrivera1849/LUAR-MUD)
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -69,8 +72,8 @@ FIXED_LIMITS = [
     "voice-distance spreads unstable, and a register or genre change "
     "between baseline and draft moves every measure on its own.",
     "**Near-copies are not detected.** An exact copy of the draft in the "
-    "baseline is refused, but an edited version of the draft in the "
-    "baseline would inflate the similarity.",
+    "baseline is refused. An edited version of the draft left in the "
+    "baseline is not detected and can bias every comparison.",
     "**Offline loading only.** Hugging Face offline mode was forced for "
     "every tool; that is not proof that nothing left the machine.",
 ]
@@ -115,10 +118,23 @@ def validate_inputs(baseline: Path, draft: Path, out_dir: Path) -> list[Path]:
                 f"baseline file {p.name} has the same text as the draft. "
                 "Remove it from the baseline folder."
             )
-    if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+    if out_dir.exists():
         raise InputError(
-            f"--out-dir must be a new or empty folder: {out_dir}"
+            f"--out-dir must not exist yet (each run gets a new folder): {out_dir}"
         )
+    return files
+
+
+def prepare(baseline: Path, draft: Path, out_dir: Path) -> list[Path]:
+    """Validate inputs and reserve a NEW output folder. Raises InputError,
+    including for filesystem errors, so nothing runs on bad input."""
+    try:
+        files = validate_inputs(baseline, draft, out_dir)
+        # exist_ok=False makes the folder this run's own: a second run
+        # racing for the same folder fails here instead of mixing outputs.
+        out_dir.mkdir(parents=True, exist_ok=False)
+    except OSError as exc:
+        raise InputError(f"cannot use these paths: {exc}") from exc
     return files
 
 
@@ -128,7 +144,7 @@ def validate_inputs(baseline: Path, draft: Path, out_dir: Path) -> list[Path]:
 def child_env() -> dict[str, str]:
     env = dict(os.environ)
     env.update(OFFLINE_ENV)  # forced, overriding any caller value
-    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env["PYTHONIOENCODING"] = "utf-8"  # we decode child output as UTF-8
     return env
 
 
@@ -166,40 +182,53 @@ def tool_argv(tool: str, draft: Path, baseline: Path, out_path: Path,
     return argv
 
 
-def load_envelope(path: Path) -> dict[str, Any] | None:
+def load_envelope(path: Path) -> tuple[dict[str, Any] | None, str]:
+    """(envelope, problem). A bad file is kept on disk for diagnosis."""
     if not path.is_file():
-        return None
+        return None, "no envelope was written"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+    except (OSError, ValueError) as exc:
+        return None, f"the envelope could not be read as JSON ({type(exc).__name__}); file kept"
+    if not isinstance(data, dict):
+        return None, "the envelope is not a JSON object; file kept"
+    return data, ""
 
 
-def comparison_status(tool: str, env: dict[str, Any] | None) -> tuple[bool, str]:
+def _d(x: Any) -> dict[str, Any]:
+    return x if isinstance(x, dict) else {}
+
+
+def _is_number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def comparison_status(tool: str, env: dict[str, Any]) -> tuple[bool, str]:
     """Whether the envelope actually compares the draft with the baseline.
 
     Returns (available, reason). Reads fields only; computes nothing."""
-    if env is None:
-        return False, "no envelope was written"
-    if env.get("available") is False:
-        return False, str(env.get("reason") or env.get("error") or "tool reported unavailable")
-    res = env.get("results") or {}
+    if env.get("available") is not True:
+        return False, str(env.get("reason") or env.get("error")
+                           or "the tool did not report the run as available")
+    res = env.get("results")
+    if not isinstance(res, dict):
+        return False, "the envelope's results are malformed"
     if tool == FINGERPRINT:
-        dist = res.get("cosine_distribution") or {}
+        dist = _d(res.get("cosine_distribution"))
         if res.get("mode") != "two_corpus":
             return False, f"ran in mode {res.get('mode')!r}, not two_corpus"
-        if not dist or not dist.get("n"):
+        n = dist.get("n")
+        if not (isinstance(n, int) and not isinstance(n, bool) and n > 0
+                and _is_number(dist.get("mean"))):
             return False, "no cosine distribution against the baseline"
         return True, ""
     if tool == DISTANCE:
-        wd = (res.get("overall") or {}).get("weighted_delta")
-        if not isinstance(wd, (int, float)):
+        if not _is_number(_d(res.get("overall")).get("weighted_delta")):
             return False, "no weighted distance against the baseline"
         return True, ""
     if tool == CADENCE:
-        bc = res.get("baseline_comparison") or {}
-        if not bc.get("available"):
+        bc = _d(res.get("baseline_comparison"))
+        if bc.get("available") is not True:
             return False, str(bc.get("reason") or "no baseline comparison")
         return True, ""
     return False, "unknown tool"
@@ -217,14 +246,14 @@ def _fmt(v: Any) -> str:
 
 
 def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
-    res = env.get("results") or {}
+    res = _d(env.get("results"))
     out: list[str] = []
     if tool == FINGERPRINT:
-        d = res.get("cosine_distribution") or {}
+        d = _d(res.get("cosine_distribution"))
         out.append(f"- Model: `{res.get('model_id')}`, mode `{res.get('mode')}`, "
                    f"{res.get('n_windows')} draft windows against "
                    f"{res.get('n_baseline_windows')} baseline windows "
-                   f"({(res.get('windowing') or {}).get('strategy')} windows).")
+                   f"({_d(res.get('windowing')).get('strategy')} windows).")
         out.append("- Cosine similarity of each draft window to the baseline "
                    "voice centroid (1.0 = same direction in the model's style space):")
         out.append("")
@@ -233,28 +262,32 @@ def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
         out.append("  | " + " | ".join(_fmt(d.get(k)) for k in
                    ("n", "mean", "sd", "min", "p10", "p50", "p90")) + " |")
     elif tool == DISTANCE:
-        ov = res.get("overall") or {}
+        ov = _d(res.get("overall"))
         out.append(f"- Weighted distance from the baseline: "
-                   f"{_fmt(ov.get('weighted_delta'))} (a weighted Burrows delta: the "
-                   "average absolute z-score of the draft's features against "
-                   "the baseline files; larger is farther).")
-        if ov.get("band"):
-            out.append(f"- The tool's own provisional label: \"{ov.get('band')}\".")
-        fams = res.get("families") or {}
+                   f"{_fmt(ov.get('weighted_delta'))} (the tool's weighted "
+                   "combination of the per-family Burrows deltas below; "
+                   "larger is farther).")
+        band, note = ov.get("band"), ov.get("threshold_note")
+        if band:
+            label = f"- The tool's own provisional label: \"{band}\""
+            if note and str(note) not in str(band):
+                label += f" ({note})"
+            out.append(label + ".")
+        fams = _d(res.get("families"))
         if fams:
             out.append("- Per feature family (families absent here were not computed):")
             out.append("")
             out.append("  | family | features | Burrows delta | cosine distance to baseline centroid |")
             out.append("  |---|---|---|---|")
             for name in sorted(fams):
-                f = fams[name] or {}
+                f = _d(fams[name])
                 out.append(f"  | {name} | {_fmt(f.get('n_features'))} | "
                            f"{_fmt(f.get('burrows_delta'))} | "
                            f"{_fmt(f.get('cosine_distance_to_centroid'))} |")
     elif tool == CADENCE:
-        dens = res.get("densities_per_1k") or {}
-        bc = res.get("baseline_comparison") or {}
-        zd = bc.get("z_density") or {}
+        dens = _d(res.get("densities_per_1k"))
+        bc = _d(res.get("baseline_comparison"))
+        zd = _d(bc.get("z_density"))
         out.append(f"- Punctuation distribution distance from the baseline: "
                    f"{_fmt(bc.get('punctuation_distribution_distance'))}.")
         out.append("- Draft densities per 1,000 words, with the tool's z value "
@@ -267,7 +300,7 @@ def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
             z = zd.get(k)
             out.append(f"  | {k.replace('_per_1k', '')} | {_fmt(dens[k])} | "
                        f"{'' if z is None else _fmt(z)} |")
-        zi = bc.get("z_interruption") or {}
+        zi = _d(bc.get("z_interruption"))
         if zi:
             out.append("- Interruption grammar z values: " + ", ".join(
                 f"{k.replace('_per_1k', '')} {'n/a' if v is None else _fmt(v)}"
@@ -326,16 +359,22 @@ def render_report(baseline: Path, draft: Path, n_baseline: int,
         L.append("### Warnings")
         L.append("")
         warns = env.get("warnings") or []
+        if not isinstance(warns, list):
+            warns = [warns]
         L.extend([f"- {w}" for w in warns] or ["- (none reported)"])
-        cl = env.get("claim_license") or {}
+        cl = _d(env.get("claim_license"))
         L.append("")
         L.append("### What this measure can and cannot say")
         L.append("")
         L.append(f"- **It reports:** {cl.get('licenses', '(no claim license)')}")
         L.append(f"- **It does not report:** {cl.get('does_not_license', '(no claim license)')}")
-        for c in cl.get("additional_caveats") or []:
+        caveats = cl.get("additional_caveats") or []
+        for c in caveats if isinstance(caveats, list) else [caveats]:
             L.append(f"- Caveat: {c}")
-        if r.get("explain_text"):
+        if r.get("explain_problem"):
+            L.append("")
+            L.append(f"The plain-language explanation is missing: {r['explain_problem']}.")
+        elif r.get("explain_text"):
             L.append("")
             L.append("### Plain-language explanation (explain.py)")
             L.append("")
@@ -363,7 +402,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("baseline_dir", help="folder of earlier writing (.txt/.md, non-recursive)")
     p.add_argument("draft", help="the draft to check (.txt/.md)")
-    p.add_argument("--out-dir", required=True, help="new or empty folder for the outputs")
+    p.add_argument("--out-dir", required=True, help="output folder; must not exist yet")
     p.add_argument("--device", default=None,
                    help="device for the LuAR encoder, e.g. cuda:0 (default: backend picks)")
     p.add_argument("--skip-fingerprint", action="store_true",
@@ -377,11 +416,12 @@ def main(argv: list[str] | None = None) -> int:
     draft = Path(args.draft).expanduser()
     out_dir = Path(args.out_dir).expanduser()
     try:
-        files = validate_inputs(baseline, draft, out_dir)
+        files = prepare(baseline, draft, out_dir)
     except InputError as exc:
         sys.stderr.write(f"vp_offline_prototype: {exc}\n")
         return 2
-    out_dir.mkdir(parents=True, exist_ok=True)
+    # absolute paths, so no path can be read as a child option
+    baseline, draft, out_dir = baseline.resolve(), draft.resolve(), out_dir.resolve()
 
     env = child_env()
     skipped = [FINGERPRINT] if args.skip_fingerprint else []
@@ -392,18 +432,26 @@ def main(argv: list[str] | None = None) -> int:
         out_path = out_dir / f"{tool}.json"
         sys.stderr.write(f"vp_offline_prototype: running {tool} ...\n")
         rec = run_tool(tool_argv(tool, draft, baseline, out_path, args.device), env)
-        envelope = load_envelope(out_path)
+        envelope, problem = load_envelope(out_path)
         rec["envelope"] = envelope
-        rec["available"], rec["reason"] = comparison_status(tool, envelope)
+        if envelope is None:
+            rec["available"], rec["reason"] = False, problem
+        else:
+            rec["available"], rec["reason"] = comparison_status(tool, envelope)
         if rec["exit_code"] != 0 and rec["available"]:
             rec["available"], rec["reason"] = False, f"tool exited {rec['exit_code']}"
         if envelope is not None:
             txt = out_dir / f"{tool}.explain.txt"
             ex = run_tool([sys.executable, str(scripts_dir() / "explain.py"),
                            str(out_path), "--out", str(txt)], env)
-            rec["explain"] = {k: ex[k] for k in ("exit_code", "stderr_tail")}
-            if ex["exit_code"] == 0 and txt.is_file():
-                rec["explain_text"] = txt.read_text(encoding="utf-8")
+            rec["explain"] = ex
+            if ex["exit_code"] != 0:
+                rec["explain_problem"] = f"explain.py exited {ex['exit_code']}"
+            else:
+                try:
+                    rec["explain_text"] = txt.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    rec["explain_problem"] = "explain.py wrote no text"
         records[tool] = rec
 
     report = render_report(baseline, draft, len(files), records, skipped)

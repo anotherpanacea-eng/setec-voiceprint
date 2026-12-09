@@ -113,7 +113,9 @@ class FakeRun:
         if tool in self.fail:
             return subprocess.CompletedProcess(argv, 3, "", f"{tool}: canned failure")
         if tool in self.overrides:
-            _out_path(argv).write_text(json.dumps(self.overrides[tool]), encoding="utf-8")
+            value = self.overrides[tool]
+            text = value if isinstance(value, str) else json.dumps(value)
+            _out_path(argv).write_text(text, encoding="utf-8")
             return subprocess.CompletedProcess(argv, 0, "", "")
         if tool == "voice_fingerprint":
             _out_path(argv).write_text(json.dumps(canned_fingerprint()), encoding="utf-8")
@@ -248,9 +250,73 @@ def test_exit_zero_without_comparison_is_reported_unavailable(monkeypatch, corpu
     assert "not two_corpus" in report
 
 
+def _broken(kind: str):
+    if kind == "truncated_json":
+        return "voice_distance", json.dumps(canned_distance())[:40]
+    if kind == "results_not_object":
+        env = canned_distance()
+        env["results"] = ["not", "an", "object"]
+        return "voice_distance", env
+    if kind == "nan_distance":
+        env = canned_distance()
+        env["results"]["overall"]["weighted_delta"] = float("nan")
+        return "voice_distance", env
+    if kind == "bool_distance":
+        env = canned_distance()
+        env["results"]["overall"]["weighted_delta"] = True
+        return "voice_distance", env
+    if kind == "negative_window_count":
+        env = canned_fingerprint()
+        env["results"]["cosine_distribution"]["n"] = -1
+        return "voice_fingerprint", env
+    if kind == "cadence_comparison_unavailable":
+        env = _envelope("punctuation_cadence_audit", "smoothing_diagnosis", {
+            "densities_per_1k": {"comma_per_1k": 50.0},
+            "baseline_comparison": {"available": False, "reason": "CANNED-baseline empty"},
+        }, "PC")
+        return "punctuation_cadence_audit", env
+    if kind == "cadence_available_string":
+        env = _envelope("punctuation_cadence_audit", "smoothing_diagnosis", {
+            "baseline_comparison": {"available": "false"},
+        }, "PC")
+        return "punctuation_cadence_audit", env
+    raise AssertionError(kind)
+
+
+@pytest.mark.parametrize("kind", [
+    "truncated_json", "results_not_object", "nan_distance", "bool_distance",
+    "negative_window_count", "cadence_comparison_unavailable",
+    "cadence_available_string",
+])
+def test_malformed_or_incomplete_envelope_is_absent_not_fatal(monkeypatch, corpus, kind):
+    base, draft, out = corpus
+    tool, payload = _broken(kind)
+    fake = FakeRun(overrides={tool: payload})
+    rc = _run(monkeypatch, fake, base, draft, "--out-dir", out)
+    assert rc == 1
+    run = json.loads((out / "run.json").read_text(encoding="utf-8"))
+    assert run["tools"][tool]["available"] is False
+    assert sum(t["available"] for t in run["tools"].values()) == 2
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "**absent**" in report
+    assert (out / f"{tool}.json").is_file()  # kept for diagnosis
+    if kind == "cadence_comparison_unavailable":
+        assert "CANNED-baseline empty" in report
+
+
+def test_explain_failure_is_reported_and_measure_stays(monkeypatch, corpus):
+    base, draft, out = corpus
+    fake = FakeRun(fail={"explain"})
+    rc = _run(monkeypatch, fake, base, draft, "--out-dir", out)
+    assert rc == 0
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert report.count("The plain-language explanation is missing: explain.py exited 3") == 3
+    assert "0.812" in report
+
+
 @pytest.mark.parametrize("case", [
     "missing_baseline", "empty_baseline", "missing_draft",
-    "draft_in_baseline", "duplicate_text", "nonempty_out",
+    "draft_in_baseline", "duplicate_text", "existing_out", "out_under_file",
 ])
 def test_input_errors_exit_2_before_any_tool(monkeypatch, corpus, case):
     base, draft, out = corpus
@@ -266,9 +332,12 @@ def test_input_errors_exit_2_before_any_tool(monkeypatch, corpus, case):
         draft = base / "a.txt"
     elif case == "duplicate_text":
         (base / "copy.md").write_text("  " + _DRAFT.replace(" ", "\n", 3), encoding="utf-8")
-    elif case == "nonempty_out":
-        out.mkdir()
-        (out / "old.json").write_text("{}", encoding="utf-8")
+    elif case == "existing_out":
+        out.mkdir()  # even an empty existing folder is refused
+    elif case == "out_under_file":
+        blocker = out.parent / "a_file"
+        blocker.write_text("x", encoding="utf-8")
+        out = blocker / "out"
     fake = FakeRun()
     assert _run(monkeypatch, fake, base, draft, "--out-dir", out) == 2
     assert fake.calls == []
