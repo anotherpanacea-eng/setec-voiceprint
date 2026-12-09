@@ -217,9 +217,12 @@ def test_voice_fingerprint_mode_off_still_reaches_the_import(harness):
     assert vf._TRANSFORMERS_INSTALL_HINT.strip() in proc.stderr
 
 
-def _cosine(harness, mode):
-    proc = harness("cosine_explanation.py", "target.txt", "--comparison", "comparison.txt",
-                   "--json", mode=mode)
+PAIR_LAUNCHERS = ("cosine_explanation.py", "embedding_attribution.py")
+
+
+def _pair(harness, launcher, mode):
+    proc = harness(launcher, "target.txt", "--comparison", "comparison.txt", "--json",
+                   mode=mode)
     return proc, json.loads(proc.stdout)
 
 
@@ -227,15 +230,17 @@ def _reason(env: dict) -> str:
     return json.dumps(env.get("error") or env, sort_keys=True)
 
 
-def test_cosine_explanation_reports_missing_dependency_without_import(harness):
-    proc, env = _cosine(harness, "stub")
+@pytest.mark.parametrize("launcher", PAIR_LAUNCHERS)
+def test_pair_launcher_reports_missing_dependency_without_import(harness, launcher):
+    proc, env = _pair(harness, launcher, "stub")
     assert "missing_dependency" in json.dumps(env), env
     assert f"{MODE}=stub" in _reason(env)
     assert harness.markers() == []
 
 
-def test_cosine_explanation_mode_off_still_reaches_the_import(harness):
-    proc, env = _cosine(harness, None)
+@pytest.mark.parametrize("launcher", PAIR_LAUNCHERS)
+def test_pair_launcher_mode_off_still_reaches_the_import(harness, launcher):
+    proc, env = _pair(harness, launcher, None)
     assert "missing_dependency" in json.dumps(env), env
     assert MODE not in _reason(env)
     assert "transformers" in harness.markers()
