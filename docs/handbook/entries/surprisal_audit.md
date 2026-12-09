@@ -40,7 +40,9 @@ python3 plugins/setec-voiceprint/scripts/surprisal_audit.py draft.txt --sliding-
 
 - **Text:** the first sentence of *Pride and Prejudice* (Jane Austen, 1813; Project Gutenberg eBook #1342, public domain):
 
-  > It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.
+  > It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife.
+
+  The punctuation follows the Gutenberg text; some editions put a comma after "fortune".
 
 - **What was run:** `docs/handbook/examples/surprisal_illustrative.py`. It passes **22 hand-written values**, one per word after the first, to the real `audit_surprisal` code through its `score_fn` hook. The real backend also gives the first unit no value, because nothing comes before it.
 - **The values are invented.** They show one possible pattern: a model may find a famous sentence predictable after its first few words, if the sentence was in its training data. They show nothing about what TinyLlama or any other model does with this sentence.
@@ -78,9 +80,9 @@ The audit summarizes the series of those values:
 
 From the card's `do_not_use_when`, the license caveats and known confounds:
 
-- **Memorization.** Text in the scoring model's training data reads as low-surprise (card). Famous, quoted or widely copied text is predictable to the model whoever wrote it.
+- **Memorization.** Text in the scoring model's training data can read as low-surprise (card: "memorization lowers surprisal"). Famous, quoted or widely copied text is the likeliest to be in that data, whoever wrote it. That a given text was in a given model's training data is usually unknown.
 - **Register and genre.** The license names AI-edited prose, institutional-voice prose and formulaic genres as producing comparable patterns. Legal boilerplate, technical instructions and house style are predictable by design.
-- **Topic.** A niche subject the model saw little of reads as high-surprise; a much-discussed one reads as low.
+- **Topic.** How familiar a subject is to the model can move the numbers: a niche subject may read as higher-surprise, and a much-discussed one as lower.
 - **Model, revision and tokenizer.** Values depend on all three, and comparisons across runs need the same model and revision (license). The model's training data may also contain AI-generated text (license).
 - **Short text.** Below 30 scored values, autocorrelation is undefined, and every statistic is unstable on short inputs.
 - **Comparator direction.** This repo's own 2026-05-18 polarity audit on the public MAGE 5K benchmark found the AI texts there ran **higher** surprisal mean and SD, and lower lag-1 autocorrelation, than its curated human texts. That is the reverse of the smoothing direction. The Tier 4 threshold registry keeps that finding as a per-comparator override (`compression_thresholds.py`). Which way the numbers point depends on what they are compared against.
@@ -111,7 +113,7 @@ From the illustrative envelope (`examples/surprisal_illustrative_austen.json`). 
 ## 9. See also
 
 - **Related tools:** `variance_audit` (its `--tier4` run computes the same three signals), `binoculars_audit` (a two-model discrimination surface with its own calibration step), `sliding_window_heatmap`.
-- **Video:** VP-VID-1 V2, the surprisal explainer (pilot made 2026-12-09, not yet bundled), with its transcript.
+- **Video:** VP-VID-1 V2, the surprisal explainer: a pilot made 2026-12-09, not yet bundled or published. Its transcript, captions and claims ledger ship with the video. This line becomes a link to the bundled transcript when the app packages the video.
 - **CLI:** scripts catalog, `plugins/setec-voiceprint/scripts/README.md`, section `surprisal_audit.py`.
 - **Signals:** glossary, `plugins/setec-voiceprint/references/signals-glossary.md`, section "Tier 4: Surprisal signals".
 

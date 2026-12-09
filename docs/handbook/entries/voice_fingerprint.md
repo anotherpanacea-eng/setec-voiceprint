@@ -60,7 +60,7 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
 | Hamilton No. 70 | 22 | 0.904 | 0.058 | 0.741 | 0.846 | 0.919 | 0.959 |
 | Madison No. 10 | 22 | 0.881 | 0.086 | 0.656 | 0.769 | 0.916 | 0.962 |
 
-**What this shows.** Hamilton's own paper sits slightly closer on the mean, by 0.023. The medians differ by only 0.003, and Madison's p90 is the higher one. The two distributions overlap almost entirely. These are two men writing the same kind of essay, in the same project and year, on related subjects, and the encoder sees them as close. That is the honest result, and it is why the tool reports a distribution and no verdict. One pair, no calibration and no repeat sampling: this example shows how to read the output. It isn't evidence of accuracy.
+**What this shows.** Hamilton's own paper sits slightly closer on the mean, by 0.023. The medians differ by only 0.003, and Madison's p90 is the higher one. The ranges overlap heavily: Madison's windows run from 0.656 to 0.962, and Hamilton's from 0.741 to 0.959. These are two men writing the same kind of essay, for the same series, within months of each other (No. 10 in November 1787, No. 70 in March 1788), and the encoder sees them as close. That is the honest result, and it is why the tool reports a distribution and no verdict. One pair, no calibration and no repeat sampling: this example shows how to read the output. It isn't evidence of accuracy.
 
 ## 5. Reading the output
 
@@ -68,7 +68,10 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
   - Cosine runs from -1 to 1, and higher means closer on this model's style space.
   - In `two_corpus` mode each value compares one target window with the baseline centroid.
   - Read the whole distribution. A wide spread, or a long low tail, says some passages sit far from the baseline. That is worth reading by hand, but it doesn't make the passage suspect.
-- **`results.per_window`:** the per-window values, in text order, for finding which passages sit far from the baseline.
+- **Per-window values,** for finding which passages sit far from the baseline. Where they sit depends on the mode:
+  - In `two_corpus` mode, `results.per_window` has one value per target window, in text order.
+  - In `single` mode, `results.per_window` has one value per **pair** of windows, so it doesn't map onto passages one-to-one.
+  - In `n_way` mode, the target's series is `results.target_vs_candidate.per_window`.
 - **`results.model_id`:** the encoder. Only compare cosines from the same `model_id`.
 - **`n_way` mode** adds `target_vs_candidate` and `target_vs_impostors` (pooled and per impostor). Compare where the candidate distribution sits against the impostors'. It gives no win/loss proportion; use `general_imposters` for that.
 - **Signals:** the glossary has no signal row for this cosine yet. It is mentioned only in the `embedding_attribution` note. `cosine_explanation` puts the cosine beside named, inspectable features.
@@ -77,7 +80,7 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
 
 From the card's `do_not_use_when`, the license caveats and known confounds:
 
-- **Register and topic.** LuAR was trained on Reddit and social-media authorship data, so its style space carries register skew: two registers can read as divergent for reasons of register or topic, not authorship (license). In the VP-APP-1 runs, a Hamilton essay scored 0.798 against an Oliphant fiction baseline, above a Mayne Reid novel at 0.704. A register gap moved the number as much as an author gap did.
+- **Register and topic.** LuAR was trained on Reddit and social-media authorship data, so its style space carries register skew: two registers can read as divergent for reasons of register or topic, not authorship (license). One VP-APP-1 probe shows why the numbers need care. Against an Oliphant fiction baseline, a Hamilton essay scored 0.798, above a Mayne Reid novel at 0.704. That probe changes author, register and document at once, so it can't separate their effects. It does show that a cross-register comparison is no simple reading of authorship.
 - **Short windows.** Style embeddings are unstable under about 100 tokens (card, license). Read the distribution, not single windows.
 - **Different encoders.** Cosines from LuAR, Wegmann, StyleDistance, mUAR or any two models aren't comparable (license).
 - **Wrong question.** It gives no identity verdict and no AI-vs-human call, and `n_way` is no general-imposters replacement (card).
@@ -91,7 +94,9 @@ From the card's `do_not_use_when`, the license caveats and known confounds:
 
 ## 8. What it does not license
 
-Quoted verbatim from the worked-example run's envelope (`examples/voice_fingerprint_federalist_hamilton70.json`; model `rrivera1849/LUAR-MUD`, mode `two_corpus`). Other modes and encoders change the `mode` field and the content-control caveat; the refusals are the same for every encoder.
+Quoted verbatim from the worked-example run's envelope (`examples/voice_fingerprint_federalist_hamilton70.json`; model `rrivera1849/LUAR-MUD`, mode `two_corpus`). The comparison-context and references parts of the block are left out here; the envelope has them in full.
+
+This covers `two_corpus` mode only. In the license builder at this commit, `single` and `n_way` change only the `mode` field, and other encoders change the content-control caveat. The template asks for a quoted run per documented mode, so `single` and `n_way` stay open until real runs of them exist.
 
 > **Reports:** These passages are stylistically consistent / divergent at the reported cosine distance D under model `rrivera1849/LUAR-MUD`'s learned style manifold. Reports the cosine-similarity DISTRIBUTION (mean, sd, min, p10, p50, p90) across windows — internal consistency (single), consistency with a baseline voice centroid (two-corpus), or where the target's candidate-similarity falls relative to an impostor pool (n-way, descriptive only).
 >
@@ -116,4 +121,5 @@ Quoted verbatim from the worked-example run's envelope (`examples/voice_fingerpr
 - The glossary has no signal row for the LuAR cosine.
 - The scripts catalog has no `voice_fingerprint.py` section.
 - The card doesn't record that `--impostor-dir` needs `--baseline-dir`, and its footprint range is wider than the measured LuAR weights.
+- Section 8 quotes a real run in `two_corpus` mode only; `single` and `n_way` runs are owed.
 - Sections 3, 6 and 7 are hand-quoted from the card at `029bc444`. The planning spec's generator would render them.

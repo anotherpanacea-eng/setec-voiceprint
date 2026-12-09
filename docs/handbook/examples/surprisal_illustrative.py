@@ -30,10 +30,10 @@ sys.path.insert(0, str(REPO / "plugins" / "setec-voiceprint" / "scripts"))
 import surprisal_audit as sa  # noqa: E402
 
 # Jane Austen, Pride and Prejudice (1813), opening sentence.
-# Project Gutenberg eBook #1342, public domain.
+# Project Gutenberg eBook #1342 (public domain), punctuation as in that text.
 TEXT = (
     "It is a truth universally acknowledged, that a single man in "
-    "possession of a good fortune, must be in want of a wife."
+    "possession of a good fortune must be in want of a wife."
 )
 
 # One hand-written value (bits) per word after the first. ILLUSTRATIVE ONLY.
@@ -44,7 +44,7 @@ ILLUSTRATIVE_BITS = [
     ("universally", 5.2), ("acknowledged,", 0.9), ("that", 1.1),
     ("a", 0.8), ("single", 1.4), ("man", 0.6), ("in", 0.5),
     ("possession", 0.7), ("of", 0.2), ("a", 0.3), ("good", 0.4),
-    ("fortune,", 0.2), ("must", 0.6), ("be", 0.2), ("in", 0.3),
+    ("fortune", 0.2), ("must", 0.6), ("be", 0.2), ("in", 0.3),
     ("want", 0.3), ("of", 0.1), ("a", 0.1), ("wife.", 0.2),
 ]
 assert [w for w, _ in ILLUSTRATIVE_BITS] == TEXT.split()[1:]
