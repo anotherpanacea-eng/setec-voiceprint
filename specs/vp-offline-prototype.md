@@ -61,7 +61,7 @@ The real-model behavior is shown by the recorded run below, not by tests. Build 
 
 ## The recorded run (public domain only)
 
-Planned roster; results are summarized after the run. On Code-PC (RX 7900 XT, ROCm), `HF_HUB_OFFLINE=1`, LuAR on `cuda:0`:
+Run 2026-12-09 on Code-PC (RX 7900 XT, ROCm), `HF_HUB_OFFLINE=1`, LuAR on `cuda:0`:
 
 | Set | Baseline | Same-author held-out draft | Other-author drafts |
 |---|---|---|---|
@@ -71,6 +71,21 @@ Planned roster; results are summarized after the run. On Code-PC (RX 7900 XT, RO
 | Register probe | the Oliphant baseline | Hamilton No. 70 (an essay against a fiction baseline) | |
 
 Sources: Project Gutenberg eBook #18 and a local Gutenberg plain-text mirror. Disputed and joint Federalist papers (18 to 20, 49 to 58, 62, 63) are excluded. Every draft is held out from its baseline at the document level: a different paper, or a different novel by the same author. The fixtures stay on the run machine; only the results write-up is shared.
+
+**Results** (all 8 runs exited 0 with all three measures available; `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` recorded in each `run.json`; LuAR about 18 to 21 s per run on `cuda:0`, voice distance 26 to 35 s, cadence under 3 s). LuAR is the mean (median) cosine of draft windows to the baseline centroid, higher is closer; voice distance is `overall.weighted_delta`, lower is closer; cadence is `punctuation_distribution_distance`, lower is closer.
+
+| Baseline | Draft | LuAR mean (p50) | Voice distance | Cadence distance |
+|---|---|---|---|---|
+| Hamilton | Hamilton No. 70 (same) | 0.904 (0.919) | 0.933 | 0.065 |
+| Hamilton | Madison No. 10 | 0.881 (0.916) | 0.947 | 0.103 |
+| Madison | Madison No. 44 (same) | 0.935 (0.932) | 0.926 | 0.085 |
+| Madison | Hamilton No. 70 | 0.908 (0.934) | 0.942 | 0.101 |
+| Oliphant | Oliphant, *The Lady's Walk* (same) | 0.833 (0.875) | 0.775 | 0.237 |
+| Oliphant | Brame, *A Mad Love* | 0.776 (0.777) | 1.137 | 0.414 |
+| Oliphant | Reid, *The Maroon* | 0.704 (0.695) | 1.552 | 0.521 |
+| Oliphant | Hamilton No. 70 (register probe) | 0.798 (0.801) | 1.458 | 0.681 |
+
+Reading, with its limits: in the fiction set every measure puts the same-author draft closest. In the Federalist sets the same-author draft comes out closer on the LuAR mean, voice distance and cadence in both directions, but the gaps are small: voice distance differs by less than 0.02, and the LuAR medians are nearly equal (in the Madison set Hamilton's median is slightly higher). That is expected for Hamilton and Madison writing the same genre on the same subject. The register probe shows why the numbers are not an authorship scale: LuAR puts the Hamilton essay closer to the Oliphant baseline than Reid's novel, while voice distance and cadence put it far away. One draft per condition, no calibration and no repeat sampling: this is a demonstration that the offline flow runs and produces readable contrasts, not evidence of accuracy.
 
 ## Relation to CB-13
 
