@@ -6,10 +6,10 @@ The Markdown sources for the stylometry handbook planned in `specs/vp-offline-ha
 
 | Entry | Capability | Worked example |
 |---|---|---|
-| [Surprisal](entries/surprisal_audit.md) | `surprisal_audit` | Illustrative: hand-written values run through the real summary code. A real run is owed. |
-| [Style embeddings (LuAR)](entries/voice_fingerprint.md) | `voice_fingerprint` | Real LuAR run on *The Federalist Papers* (public domain) |
+| [Surprisal](entries/surprisal_audit.md) | `surprisal_audit` | Real TinyLlama runs on the Austen opening sentence and *Federalist* No. 10. The earlier illustrative version is kept, marked superseded. |
+| [Style embeddings (LuAR)](entries/voice_fingerprint.md) | `voice_fingerprint` | Real LuAR runs on *The Federalist Papers* (public domain), in all three modes |
 
-`examples/` holds the worked-example envelopes and the script that makes the illustrative one:
+`examples/` holds the worked-example envelopes, and the script that makes the superseded illustrative one:
 
 ```bash
 python3 docs/handbook/examples/surprisal_illustrative.py

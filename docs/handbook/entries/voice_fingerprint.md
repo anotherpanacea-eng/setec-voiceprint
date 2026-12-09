@@ -1,7 +1,7 @@
 <a id="voice_fingerprint"></a>
 # Style embeddings: LuAR (`voice_fingerprint`)
 
-> **Draft entry (VP-HBK-1).** Checked against setec-voiceprint `029bc444` (plugin 1.133.0). The worked example is a real LuAR run on public-domain text, made on 2026-12-09.
+> **Draft entry (VP-HBK-1).** Checked against setec-voiceprint `029bc444` (plugin 1.133.0). The worked examples are real LuAR runs on public-domain text, made on 2026-12-09, one for each mode.
 
 ## 1. Question it answers
 
@@ -43,7 +43,9 @@ Does this text read like the same writer as a baseline, on one learned model of 
 python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseline-dir prior_work/ --json --out fp.json
 ```
 
-## 4. Worked example (real run)
+## 4. Worked examples (real runs)
+
+### 4a. Two-corpus mode
 
 - **Run:** VP-APP-1 offline prototype, 2026-12-09, on Code-PC.
   - Code: base commit `029bc444` (`voice_fingerprint` unchanged on the prototype branch).
@@ -60,7 +62,32 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
 | Hamilton No. 70 | 22 | 0.904 | 0.058 | 0.741 | 0.846 | 0.919 | 0.959 |
 | Madison No. 10 | 22 | 0.881 | 0.086 | 0.656 | 0.769 | 0.916 | 0.962 |
 
-**What this shows.** Hamilton's own paper sits slightly closer on the mean, by 0.023. The medians differ by only 0.003, and Madison's p90 is the higher one. The ranges overlap heavily: Madison's windows run from 0.656 to 0.962, and Hamilton's from 0.741 to 0.959. These are two men writing the same kind of essay, for the same series, within months of each other (No. 10 in November 1787, No. 70 in March 1788), and the encoder sees them as close. That is the honest result, and it is why the tool reports a distribution and no verdict. One pair, no calibration and no repeat sampling: this example shows how to read the output. It isn't evidence of accuracy.
+**What this shows.** Hamilton's own paper sits slightly closer on the mean, by 0.023. The medians differ by only 0.003, and Madison's p90 is the higher one. The ranges overlap heavily: Madison's windows run from 0.656 to 0.965, and Hamilton's from 0.741 to 0.968 (from `per_window`). These are two men writing the same kind of essay, for the same series, within months of each other (No. 10 in November 1787, No. 70 in March 1788), and the encoder sees them as close. That is the honest result, and it is why the tool reports a distribution and no verdict. One pair, no calibration and no repeat sampling: this example shows how to read the output. It isn't evidence of accuracy.
+
+### 4b. Single-text mode and three-way mode
+
+**The runs** were made 2026-12-09 for this entry:
+- Code at `029bc444`, model `rrivera1849/LUAR-MUD`, paragraph windows, `--device cuda:0`, `HF_HUB_OFFLINE=1`.
+- The texts are the same Federalist fixtures as 4a.
+- The envelopes are shipped unedited as `examples/voice_fingerprint_federalist_hamilton70_single.json` and `..._nway.json`.
+
+**Single-text mode,** Hamilton No. 70 alone:
+- 22 windows give 231 pairwise cosines (every pair of windows).
+- Results: mean 0.836, sd 0.074, min 0.616, p10 0.725, p50 0.848, p90 0.925.
+- The mean and percentiles sit lower than the two-corpus ones in 4a, and the spread is wider (sd 0.074 against 0.058). Each value compares two single passages, while 4a compares each passage with an average over 99 baseline windows. The two modes' numbers aren't on the same footing, so don't compare them.
+
+**Three-way mode:**
+- Hamilton No. 70 is the target. The eight Hamilton papers from 4a are the candidate, and the eight Madison papers (Nos. 14 and 37 to 43, 23,609 words) are the impostors.
+
+| Comparison | n | mean | p50 |
+|---|---|---|---|
+| Target vs Hamilton (candidate) | 22 | 0.904 | 0.919 |
+| Target vs all Madison papers (pooled) | 176 | 0.891 | 0.909 |
+| Target vs Madison No. 37 | 22 | 0.905 | 0.912 |
+| Target vs Madison No. 38 | 22 | 0.904 | 0.929 |
+| Target vs Madison No. 43 (lowest) | 22 | 0.869 | 0.884 |
+
+Each per-paper row pairs the target's 22 windows with one centroid (the Hamilton baseline's, or one Madison paper's). The pooled row gathers all 176 Madison values. The candidate distribution matches the 4a two-corpus run exactly, as it should with the same inputs. The candidate comes out slightly above the pooled impostors, but single Madison papers match or beat it: Nos. 37 and 38 on the mean (0.905 and 0.9044 against 0.9038), and Nos. 38 and 41 on the median (0.929 and 0.924 against 0.919). On this model, one Hamilton paper reads about as close to some of Madison's papers as to Hamilton's own. That is why three-way mode reports distributions and gives no win/loss call. Read where the candidate sits among the impostors, not whether it "won".
 
 ## 5. Reading the output
 
@@ -96,7 +123,7 @@ From the card's `do_not_use_when`, the license caveats and known confounds:
 
 Quoted verbatim from the worked-example run's envelope (`examples/voice_fingerprint_federalist_hamilton70.json`; model `rrivera1849/LUAR-MUD`, mode `two_corpus`). The comparison-context and references parts of the block are left out here; the envelope has them in full.
 
-This covers `two_corpus` mode only. In the license builder at this commit, `single` and `n_way` change only the `mode` field, and other encoders change the content-control caveat. The template asks for a quoted run per documented mode, so `single` and `n_way` stay open until real runs of them exist.
+This block is the `two_corpus` run's. The real `single` and `n_way` runs (4b) produced the same reports, refusals and caveats word for word; only the comparison context's `mode` field differs (`single`, `n_way`). Their envelopes are in `examples/`. Other encoders change the content-control caveat.
 
 > **Reports:** These passages are stylistically consistent / divergent at the reported cosine distance D under model `rrivera1849/LUAR-MUD`'s learned style manifold. Reports the cosine-similarity DISTRIBUTION (mean, sd, min, p10, p50, p90) across windows — internal consistency (single), consistency with a baseline voice centroid (two-corpus), or where the target's candidate-similarity falls relative to an impostor pool (n-way, descriptive only).
 >
@@ -121,5 +148,4 @@ This covers `two_corpus` mode only. In the license builder at this commit, `sing
 - The glossary has no signal row for the LuAR cosine.
 - The scripts catalog has no `voice_fingerprint.py` section.
 - The card doesn't record that `--impostor-dir` needs `--baseline-dir`, and its footprint range is wider than the measured LuAR weights.
-- Section 8 quotes a real run in `two_corpus` mode only; `single` and `n_way` runs are owed.
 - Sections 3, 6 and 7 are hand-quoted from the card at `029bc444`. The planning spec's generator would render them.

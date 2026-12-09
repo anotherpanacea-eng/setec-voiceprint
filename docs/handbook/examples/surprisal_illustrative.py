@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Run the real surprisal_audit summary code on an ILLUSTRATIVE series.
 
+SUPERSEDED for the handbook's worked example by the real TinyLlama run
+(surprisal_tinyllama_austen_opening.json); kept so the entry's record of
+the illustrative-to-real change can be reproduced.
+
 This loads no language model. The per-word surprisal values below were
 written by hand to show one possible pattern (a famous sentence that a
 model may have met in training reads as predictable after its first few
@@ -37,8 +41,9 @@ TEXT = (
 )
 
 # One hand-written value (bits) per word after the first. ILLUSTRATIVE ONLY.
-# Like the real backend, the first unit gets no value: it has no left
-# context to be predicted from, so a 23-word sentence yields 22 values.
+# SUPERSEDED: this guessed that the first word goes unscored. The real
+# TinyLlama run (surprisal_tinyllama_austen_opening.json) prepends a start
+# token, scores "It" at 17.1 bits, and scores 27 tokens, not 23 words.
 ILLUSTRATIVE_BITS = [
     ("is", 2.3), ("a", 2.0), ("truth", 7.4),
     ("universally", 5.2), ("acknowledged,", 0.9), ("that", 1.1),
