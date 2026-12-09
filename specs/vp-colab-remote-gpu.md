@@ -15,23 +15,26 @@
 
 | Mode | How it is selected | Network | What it is for |
 |---|---|---|---|
-| **Offline** (default) | Nothing to select | None at run time. Models load from the local store. | Every user, the offline app, the alpha acceptance bar |
+| **Offline** | VP-APP-1's offline runtime (models from the app's local store, networking off) | None at run time | The offline app and its alpha acceptance bar |
 | **Hermetic** | `setec_hermetic_backend=stub` | None, and no model import | Tests and CI. Model backends refuse; nothing is substituted. |
-| **Remote** (this spec) | An explicit `setec remote ...` command, then a user action in a browser | The user uploads a job bundle and downloads results | Heavier surprisal jobs on a GPU the user controls |
+| **Remote** (this spec) | The separate `setec remote ...` commands, then a user action in a browser | The user uploads a job bundle and downloads results | Heavier surprisal jobs on a GPU the user controls |
 
-Rules that keep them apart:
+Ordinary CLI use today is none of these: `SurprisalBackend._load` calls `from_pretrained` without `local_files_only`, so a first run may download weights from Hugging Face. That download is outside this card. The local-store guarantee belongs to VP-APP-1's offline runtime, and this spec does not widen or narrow it.
 
-1. **No local scoring path ever goes remote.** `surprisal_audit`, `binoculars_audit` and the other surprisal-tier tools never contact a remote host. Remote work is a separate pair of commands (`setec remote pack`, `setec remote import`) around a notebook the user runs. A local run that fails for lack of a GPU fails as it does today. It never offers or falls back to remote.
-2. **Remote output is labeled.** Every imported envelope carries an `execution` block (section 6) saying it ran remotely, on what hardware, at what versions. No envelope without that block can claim remote execution, and an envelope with it cannot be mistaken for an offline run.
-3. **The offline app and its acceptance bar are unchanged.** VP-APP-1's disconnected acceptance never exercises remote mode, and an offline build may leave the remote commands out entirely. The remote notebook and commands are not alpha requirements.
-4. **Hermetic mode keeps its meaning.** `pack` and `import` are stdlib file operations with no model import, so tests run them on synthetic input under the stub mode. The notebook never runs under the stub mode; it is the remote side and loads real models. The stub mode's guarantee ("no model, no provider") is untouched because pack and import call neither.
+Rules that keep the modes apart:
+
+1. **No local scoring path ever goes remote.** `surprisal_audit`, `binoculars_audit` and the other surprisal-tier tools never upload text or contact a remote compute host. Remote work is a separate pair of commands (`setec remote pack`, `setec remote import`) around a notebook the user runs. A local run that fails for lack of a GPU fails as it does today. It never offers or falls back to remote.
+2. **`pack` and `import` make no network call and launch no browser.** They read and write local files only. The user moves files to and from Colab by hand.
+3. **Remote output is labeled** (section 6), so an imported result cannot be mistaken for a local run.
+4. **The offline app and its acceptance bar are unchanged.** VP-APP-1's disconnected acceptance never runs the remote commands or uses imported results, and an offline build may leave the remote commands out entirely. Nothing remote is an alpha requirement.
+5. **Hermetic mode keeps its meaning.** `pack` and `import` are stdlib file operations with no model import and no network, so tests run them on synthetic input under the stub mode. The notebook is the remote side and loads real models; it never runs under the stub mode.
 
 ## 2. Routes compared
 
 | Route | What it is | Unattended? | Account and billing | Fit for v1 |
 |---|---|---|---|---|
 | **A. User-started Colab notebook** | The user opens a notebook from this repo in Colab, picks a GPU, uploads a bundle, runs the cells, downloads a results zip | No. The user is present. | The user's own Google account; free tier or their compute units | **Chosen for v1.** Interactive notebook use is what Colab is built for. |
-| **B. Google Colab CLI** (`google-colab-cli`) | Google's CLI: `colab new --gpu ...`, `colab exec -f`, `colab upload` / `download`, `colab stop`; OAuth or ADC login. Its README describes headless automation and agent use and says the Colab Terms of Service apply. Linux and macOS only. | Yes | Same consumer account and compute units | **Follow-up.** It is supported, and the fleet has used it from WSL on Code-PC. Long runs need a supervisor (fleet experience below). Windows users need WSL. |
+| **B. Google Colab CLI** (`google-colab-cli`) | Google's CLI: `colab new --gpu ...`, `colab exec -f`, `colab upload` / `download`, `colab stop`; OAuth or ADC login. Its README describes headless automation and agent use and says the Colab Terms of Service apply. Linux and macOS only. | Yes | Same consumer account and compute units | **Follow-up.** Google documents it for headless use, so it is the natural unattended route. Windows users need WSL. |
 | **C. Colab Enterprise** (`gcloud colab executions create`) | A managed notebook execution on a Google Cloud project: a notebook source (`--gcs-notebook-uri` or `--direct-content`), `--gcs-output-uri`, a runtime template and a service account or user email | Yes | A Google Cloud project with billing; data lands in a Cloud Storage bucket | **Follow-up**, for users who already run Google Cloud. Heavy setup for a writer. |
 | **D. Other GPU hosts** (RunPod pod or serverless, a user's own GPU box) | The same job bundle run by a small runner script | Varies | The host's account | **Follow-up.** The bundle format (section 4) is host-neutral so these can reuse it. |
 
@@ -40,10 +43,10 @@ Colab's own FAQ shapes route A:
 - Disallowed on all managed runtimes: "file hosting, media serving, or other web service offerings not related to interactive compute with Colab". Also listed: "connecting to remote proxies", and on free runtimes remote control such as SSH shells.
 - So route A runs the job inside the notebook kernel and moves files through the notebook's own upload and download. It does not run a server, a tunnel or an SSH session, and it adds no anti-idle tricks.
 
-Fleet experience (Code-PC, 2026-10 to 2026-12) that shapes the follow-ups:
+Fleet experience (Code-PC, 2026-10 to 2026-12), which informs the follow-ups but is not a product requirement:
 - A background subprocess in the kernel does not count as activity; with no polling, Colab reclaimed the VM about 1.5 h into a run. A scheduled supervisor that polled `colab exec` kept a 12-hour run alive. The session ended near 12 h 50 m.
 - Large GPUs (A100, H100, G4) are often unavailable. On 2026-12-08, 26 tries over a day got none, while T4 and CPU allocated at once. An A100 cost 5.30 compute units per hour on the owner's account.
-- So v1 targets T4 and L4, which suffice for the jobs in section 3, and treats a big GPU as a bonus.
+- So v1 targets T4 and L4 (examples of commonly available GPUs) and treats a larger GPU as a bonus.
 
 ## 3. Which jobs benefit
 
@@ -61,87 +64,98 @@ The surprisal tier does one teacher-forced forward pass per chunk (`SurprisalBac
 **Local stays preferable** whenever any of these holds:
 - a local GPU or Apple-silicon accelerator can run the job;
 - the local estimate is under roughly 15 minutes (upload, setup and model download on Colab usually take longer than that; this threshold is a proposal, unmeasured);
-- the input is private and the user has not given the consent in section 5;
+- the input is private (v1 refuses private inputs; section 5);
 - the result must be compared with local calibration thresholds that have not been checked for remote parity (section 6);
 - the user is offline, or does not want a Google account in the loop.
 
-v1 covers `surprisal_audit` and `binoculars_audit` only. The others follow once v1's parity check passes.
+v1 covers `surprisal_audit`, then `binoculars_audit` once its own parity run passes (M3). The others follow later.
 
 ## 4. The job bundle and handoff
 
-**Account handoff.** There is none in software. The user signs in to Colab in their own browser and opens the notebook. Voiceprint never sees, stores or asks for Google credentials. A gated model (Llama 3.2) needs a Hugging Face token on the VM; the notebook reads it from Colab's Secrets panel, never from the bundle, and v1's default models are ungated.
+**Account handoff.** There is none in software. The user signs in to Colab in their own browser and opens the notebook. Voiceprint never sees, stores or asks for Google credentials. A gated model (Llama 3.2) needs a Hugging Face token on the VM; v1 allows ungated models only, so no token is needed (decision 2).
 
-**Bundle.** `setec remote pack` (stdlib) writes one ordinary zip the user can open and read:
+**The notebook is pinned first.** One notebook lives in the repo, `notebooks/vp_remote_surprisal.ipynb`. The user opens it from a tagged Voiceprint release on GitHub. The notebook's first cell names that release's commit as its supported Voiceprint commit. Every bundle carries the commit `pack` ran from, and the notebook refuses a bundle whose commit differs, with a message naming the release to open instead. So the notebook knows what to install before it reads any bundle.
+
+**Bundle.** `setec remote pack` (stdlib) writes one ordinary zip the user can open and read. Pack names it `vp-remote-<job_id>.zip`; `job_id` is random and holds no user data.
 
 ```
 vp-remote-<job_id>.zip
-  job.json        what to run, pinned versions, the consent record
-  inputs/         exactly the text files listed in job.json, nothing else
+  job.json        the pinned run configuration and the consent record
+  inputs/         the listed text files, renamed input-001.txt, input-002.txt, ...
   README.txt      plain-language: what is inside, where it goes, how to delete it
 ```
 
-`job.json` fields:
-- `job_id` (random, no user data), `created_utc`, `setec_version` and `setec_commit` (the git commit the notebook installs);
-- `tool` (`surprisal_audit` or `binoculars_audit`) and its arguments, using the same flags as the local CLI;
-- `models`: for each model, `id`, `revision` (a Hugging Face commit SHA, **required** in remote mode; pack refuses `null`), `dtype` (explicit, default `fp32`), and the expected `tokenizer_identity.vocab_sha256` when the model is already cached locally;
-- `inputs`: each file's name, word count and byte size, and the user's provenance label (`public_domain`, `synthetic` or `own_private`);
+`job.json` is the single authority for the run. Its fields:
+- `job_id`, `created_utc`, `setec_commit`;
+- `tool`: `surprisal_audit` or `binoculars_audit`;
+- `models`: for `surprisal_audit`, one entry `{id, revision}`; for `binoculars_audit`, a `scorer` and an `observer` entry, each `{id, revision}`. `revision` is a Hugging Face commit SHA and is **required**; pack refuses a missing one. Both tools already accept these (`--model`/`--revision`; `--scorer`/`--observer` with `--scorer-revision`/`--observer-revision`);
+- `dtype`: one value for the whole job (Binoculars uses one `--surprisal-dtype` for both models), explicit, default `fp32`;
+- `params`: an allowlist only. `surprisal_audit`: `sliding_window`, `window_size`, `stride`, `top_k`. `binoculars_audit`: none in v1. No output paths, no threshold flags, no claim-license text overrides. The runner owns every path;
+- `inputs`: for each file, its bundle name, word count, byte size and the user's provenance label (`public_domain`, `synthetic` or `own_private`). Labels are the user's attestation, recorded as such. Original file names and paths are not included;
 - `consent`: the record from section 5.
 
-The bundle holds no absolute paths, user names, baseline folders, records caches or anything not listed. Pack prints the file list and total size before it writes the zip.
+The bundle holds nothing else: no absolute paths, user names, baseline folders, records caches or caller-supplied text other than the inputs.
 
-**Notebook.** One notebook in the repo, `notebooks/vp_remote_surprisal.ipynb`, opened in Colab from GitHub. Its cells, in order:
-1. Show the GPU (`nvidia-smi`) and stop if none, with a message to pick a T4 or L4 runtime.
-2. Install Voiceprint at `setec_commit` with the surprisal requirements. Keep Colab's preinstalled torch if its version is in the supported range, and record whatever version is used.
-3. Upload the bundle with Colab's file upload, or read it from a Drive path the user types. Drive is optional and off by default.
-4. Check the bundle: `job.json` parses, the files match the list, the tool is one v1 supports.
-5. Run the tool once per input, writing each result as soon as it finishes (section 7).
-6. Zip `results/` and offer it with Colab's download. Print how to delete the VM's copy (Runtime, then Disconnect and delete runtime).
+**Notebook cells**, in order:
+1. Show the GPU and stop if none, asking for a T4 or L4 runtime.
+2. Upload the bundle with the notebook's file upload. Check it with stdlib code: `job.json` parses, the commit matches the notebook's, the tool and params are allowed, the files match the list.
+3. Install Voiceprint at that commit with the surprisal requirements. Keep Colab's preinstalled torch if its version is in the supported range; record whichever version is used.
+4. Build the backends from `job.json` and record, per model role, `identifier_block()` and `tokenizer_identity()` before scoring. Loading the tokenizer this way also loads the model, which the next cell needs anyway; the same backend instances do the scoring.
+5. Run the tool once per input with the runner's own output path. Each finished envelope is written to a temporary name and renamed when complete, and `results/result.json` gains one entry for it (section 6).
+6. Zip `results/` and offer it for download. A "download partial results" cell does the same at any point. Print how to delete the VM's copy (Runtime, then Disconnect and delete runtime).
 
-The notebook is the only remote code. It reuses the shipped tool code; it adds no scoring logic.
+The notebook adds no scoring logic; it calls the shipped tools.
 
 ## 5. Consent before files leave the machine
 
 The shared model in section 9 applies. For Voiceprint:
-- **Pack is the consent point.** Nothing leaves the machine at pack time; the user moves the zip themselves. So pack shows, before writing: each file, its word count, its provenance label, the destination ("a Google Colab VM under your Google account; Google Drive too if you choose it"), what Google's terms say about it, and that the VM copy lasts until the runtime is deleted or reclaimed.
-- **The user confirms per bundle.** Interactive: a typed `yes`. Scripted: `--i-consent-to-upload` plus the job id printed by a dry run (`--dry-run` lists without writing). The confirmation and its time go into `job.json`.
-- **v1 accepts only `public_domain` and `synthetic` inputs.** `own_private` is refused until the owner decides otherwise (decision 3). Pack never reads a protected corpus path or a baseline folder unless it is listed as an input, and the protected-corpus rules for the owner's private material stay absolute.
-- **Results come back to the machine only by the user's download**, and import checks them (section 6).
+- **Pack is the consent point.** Nothing leaves the machine at pack time; the user uploads the zip themselves in the browser. Before writing, pack shows each file, its word count and provenance label, the total size, the destination ("a Google Colab VM under your Google account, by your own upload"), that Google's Colab terms govern it there, and that the VM copy lasts until the runtime is deleted or reclaimed.
+- **The user confirms per bundle by typing the job id** pack shows. There is no scripted consent flag in v1. The confirmation and its time go into `job.json`. `--dry-run` shows the same listing and writes nothing.
+- **v1 accepts only `public_domain` and `synthetic` inputs.** `own_private` is refused until the owner decides otherwise (decision 3).
+- **Protected material is refused outright**, whether listed or relabeled. Pack refuses any input under a path on the user's protected list (a plain text file of folder paths, one per line, in the Voiceprint config folder). On Code-PC that list names the owner's private corpora, whose existing rule keeps them local.
+- **Drive is out of v1.** Uploads and downloads go through the browser only. A Drive channel would be a separate decision with its own consent for destination, copies, retention and deletion.
+- **Results come back only by the user's download**, and import checks them (section 6).
 
 ## 6. Reproducibility and result return
 
-**Pins.** A remote result is reproducible from `job.json` alone: Voiceprint commit, model id and revision SHA, dtype, deterministic mode, tool arguments. Pinning a revision is required here because a Colab VM always downloads fresh, while a local run reuses a cache.
+**What is pinned.** `job.json` is the pinned run configuration: Voiceprint commit, model ids and revisions, dtype, deterministic mode (the backend default) and params. With the bundle and the recorded runtime versions, a run can be replayed. A revision pin matters more remotely, since a Colab VM always downloads fresh while a local run reuses a cache.
 
-**Tokenizer.** The notebook records `tokenizer_identity()` (class, vocab size, `vocab_sha256`, which the backend already computes). If `job.json` carries an expected `vocab_sha256` and it differs, the notebook stops before scoring. Binoculars keeps its existing two-tokenizer check.
+**Tokenizers.** Each model role's `tokenizer_identity()` (class, vocab size, `vocab_sha256`) is recorded. That hash checks the token-to-id table. Binoculars additionally checks that both models produce the same token sequence for the input, as it does locally. v1 does no local fingerprint lookup at pack time; comparing two remote runs, or a remote and a local run, is done by comparing the recorded identities.
 
-**Dtype.** The local CLI's `auto` picks fp32 on CPU, fp16 on a T4 and bf16 on Ampere and newer. Remote mode replaces `auto` with an explicit value, default `fp32`, so a remote result can be compared with a local CPU run. A user may choose `fp16` or `bf16` for speed; the choice is recorded, and section 6's parity status then reads `not_checked`.
+**Dtype.** The local CLI's `auto` resolves fp32 on CPU and MPS, bf16 on CUDA when PyTorch reports bf16 support, and fp16 on other CUDA devices. Remote mode replaces `auto` with an explicit value, default `fp32`, so a remote result can be compared with a local CPU run. Choosing `fp16` or `bf16` is recorded, and parity for that run reads `not_checked`.
 
-**The `execution` block.** Import adds this to each envelope's provenance, beside the backend's existing `identifier_block()`:
+**Result manifest.** The notebook writes `results/result.json`:
 
 ```json
-"execution": {
-  "mode": "remote_colab_notebook",
-  "job_id": "...",
-  "gpu": "Tesla T4",
-  "torch": "...", "transformers": "...", "setec_commit": "...",
-  "dtype_loaded": "fp32",
-  "tokenizer_vocab_sha256": "...",
-  "parity": "checked_within_tolerance | not_checked"
+{
+  "job_id": "...", "setec_commit": "...", "tool": "surprisal_audit",
+  "execution": {"mode": "remote_colab_notebook", "gpu": "Tesla T4",
+                "torch": "...", "transformers": "...", "dtype": "fp32",
+                "models": {"<role>": {"identifier_block": {...}, "tokenizer_identity": {...}}},
+                "parity": "not_checked"},
+  "inputs": [{"name": "input-001.txt", "status": "complete", "envelope": "input-001.json"}]
 }
 ```
 
-**Import.** `setec remote import <results.zip>` (stdlib) checks that the zip's `job_id` matches a bundle packed on this machine, that every envelope passes the existing schema check, that model ids, revisions and the Voiceprint commit match `job.json`, and that no unexpected files are present. It writes envelopes to the user's chosen folder. A mismatch fails with a plain message and imports nothing.
+Envelopes stay exactly as the tool produced them. Today's surfaces have no shared provenance field to extend, so the execution record lives in the manifest.
 
-**Parity.** GPU results will not match a CPU run bit for bit. Before v1 ships, an authorized run scores one public-domain fixture (a Project Gutenberg text of about 5,000 words) with `gpt2` and `tinyllama` both locally on CPU in fp32 and in the notebook on a T4 in fp32, and records the largest per-token difference and the difference in document-level statistics. The spec's proposed tolerance is 1e-3 bits on document means; the measured numbers set the final value (decision 4). Until a tool and dtype pair passes, its remote envelopes say `parity: not_checked`, and any calibrated threshold from local runs is shown as not validated for that result.
+**Import.** `setec remote import <results.zip> --bundle <the original bundle zip>` (stdlib). The original bundle is the job record; there is no local job registry. Import checks that the job ids match, that the manifest's commit, models, revisions and dtype equal `job.json`, that every entry marked `complete` has an envelope passing the existing schema check, and that no unexpected files are present. It writes a folder named `remote-<job_id>/` holding the envelopes, `result.json` and a `README.txt` saying they were computed remotely. It adds one string to each envelope's existing `warnings` list: "Computed remotely on Google Colab; see result.json." A mismatch fails with a plain message and imports nothing. A partial results zip imports its complete entries and lists the rest as not run.
+
+**Parity (M2).** GPU results will not match CPU bit for bit. The authorized run compares one pinned configuration at a time and reports parity only for that configuration:
+- **Surprisal:** one public-domain text of about 5,000 words (a Project Gutenberg work), `gpt2` and `tinyllama` at pinned revisions, fp32, local CPU against a Colab T4. `surprisal_audit --top-k 0 --json` on both sides; compare the envelope's document-level statistics, and for per-token differences use `SurprisalBackend.score_text` directly on the same input in the same session. Report the largest per-token and per-statistic differences. The proposed tolerance is 1e-3 bits on document means; the measured numbers set the final value (decision 4).
+- **Binoculars (M3):** its own pinned scorer/observer pair, a short input sized so both models' full distributions fit in host RAM (the full-distribution path keeps vocab-sized lists for every position), no threshold flags, comparing the ratio and its two components.
+
+Until a configuration passes, its manifest says `parity: not_checked`, and no calibrated threshold from local runs is applied to it.
 
 ## 7. Disconnects, retries, cost
 
-**Disconnects.** The notebook writes each input's envelope to `results/` the moment it finishes. If Drive is opted in, it also copies there. Re-running cell 5 skips inputs whose envelope exists. If the VM is gone, the user starts a new runtime, uploads the same bundle and the partial results zip, and continues. No keepalive scripts, no background subprocesses, no automatic relaunch: v1 is attended.
+**Disconnects.** Each envelope is complete when renamed into `results/` and listed `complete` in `result.json`; a half-written file is never listed. The user can download partial results at any time. Re-running the scoring cell skips complete entries. If the VM is gone, the user starts a new runtime, uploads the same bundle and, if they have one, the partial results zip; the notebook restores the complete entries and runs the rest. If the VM vanished before any download, the bundle runs again from the start. No keepalive scripts, no background subprocesses, no automatic relaunch: v1 is attended.
 
-**Sizing.** The notebook prints an estimate before cell 5 (inputs, tokens, model) and warns when a job looks longer than about one hour, suggesting a split into several bundles. The estimate's numbers come from the parity run's timings; until then it prints token counts only.
+**Sizing.** Before scoring, the notebook prints the input count, token counts and model, and warns when a job looks longer than about one hour, suggesting several smaller bundles. Timing estimates come from the M2 run; until then it prints token counts only.
 
-**Cost.** Voiceprint never spends money and never starts a runtime. The user picks the runtime type in Colab. The notebook prints the GPU type and reminds the user that paid runtimes use compute units and that the free tier has no guarantees. The README states that Colab's compute-unit rates change and that the user's Colab page shows their balance.
+**Cost.** Voiceprint never spends money and never starts a runtime. The user picks the runtime type in Colab. The notebook prints the GPU type, says that paid runtimes use compute units at rates Colab shows on the user's own Colab page, that the free tier has no guarantees, and how to end the runtime. For the M2 run, the operator reads the current rate before starting, counts setup and model download in the budget, and deletes the runtime as soon as the results zip is downloaded.
 
-**Failures that must be visible:** no GPU, out of memory (suggest a smaller model, `fp16` with its parity note, or a shorter input), gated model without a token, revision not found, tokenizer mismatch, schema failure on import. Each stops with a message; none falls back to another model, dtype or host.
+**Failures that must be visible:** no GPU, commit mismatch, disallowed param, out of memory (suggest a smaller model or shorter input; `fp16` only with its parity note), revision not found, tokenizer mismatch between Binoculars models, schema failure on import. Each stops with a message; none falls back to another model, dtype or host.
 
 ## 8. Milestones
 
@@ -149,11 +163,11 @@ The shared model in section 9 applies. For Voiceprint:
 |---|---|---|
 | M0 | This spec, reviewed | Done when merged |
 | M1 | `setec remote pack` / `import` (stdlib, tests on synthetic input under the stub mode), the notebook for `surprisal_audit`, README | A build card |
-| M2 | Parity run on a public-domain fixture, T4 fp32 vs local CPU fp32; set the tolerance | Owner go for one Colab session (decision 4) |
-| M3 | `binoculars_audit` in the notebook | M2 passes |
-| Follow-ups | Route B (Colab CLI, attended or supervised), route C (Colab Enterprise), route D (RunPod or the user's own GPU box) reusing the bundle; batch calibration jobs; private inputs | Separate cards and owner decisions |
+| M2 | Surprisal parity run on a public-domain text, T4 fp32 against local CPU fp32; set the tolerance | Owner go for one Colab session (decision 4) |
+| M3 | `binoculars_audit` in the notebook, with its own parity run | M2 passes; owner go |
+| Follow-ups | Route B (the Colab CLI's headless commands), route C (Colab Enterprise), route D (RunPod or the user's own GPU box) reusing the bundle; Drive; batch calibration jobs; private inputs | Separate cards and owner decisions |
 
-**Test contract for M1** (`plugins/setec-voiceprint/scripts/tests/test_remote_bundle.py`): pack refuses a null revision, an `auto` dtype left unresolved, an `own_private` input, and a path outside the listed inputs; pack's dry run writes nothing; the zip holds exactly the listed files and no absolute paths; import refuses a job id it did not pack, a changed model revision and an envelope that fails the schema; an imported envelope carries the `execution` block; none of this imports torch or transformers (checked under `setec_hermetic_backend=stub`).
+**Test contract for M1** (`plugins/setec-voiceprint/scripts/tests/test_remote_bundle.py`): pack refuses a missing revision, a disallowed param (an output path, a threshold, license text), an `own_private` input, and an input under a protected path even when relabeled; pack's dry run writes nothing; the zip holds exactly `job.json`, `README.txt` and the renamed inputs, with no absolute paths or original names; import requires the original bundle and refuses a different job id, a changed revision or dtype, an envelope failing the schema, and an unexpected file; a partial results zip imports only complete entries; imported envelopes gain exactly one warning string; pack and import make no network call (socket creation patched to fail) and import no torch or transformers (checked under `setec_hermetic_backend=stub`).
 
 ## 9. Shared remote-compute model (Voiceprint and APODICTIC)
 
@@ -178,10 +192,10 @@ Building anything; running models; starting Colab, RunPod or any paid compute; u
 | # | Decision | Recommendation |
 |---|---|---|
 | 1 | v1 route | A, the user-started notebook. B (Colab CLI) as the first follow-up. |
-| 2 | v1 tools | `surprisal_audit`, then `binoculars_audit` after parity |
-| 3 | Private inputs remote | Refuse in v1. Revisit after M2 with a per-file confirmation. |
+| 2 | v1 tools and models | `surprisal_audit`, then `binoculars_audit` after its own parity run; ungated models only (no Hugging Face token on the VM) |
+| 3 | Private inputs remote | Refuse in v1. Revisit after M2 with a per-file confirmation. Protected corpora stay refused regardless. |
 | 4 | Authorize the parity run (one Colab T4 session, public-domain text, free tier or under 2 compute units) | Yes, after M1 is built and reviewed |
-| 5 | Drive as an optional channel | Allow, off by default |
+| 5 | Drive as a channel | Leave out of v1; browser upload and download only |
 | 6 | Remote dtype default | `fp32`, for parity with local CPU |
 
 ## Sources (read 2026-12-09)
