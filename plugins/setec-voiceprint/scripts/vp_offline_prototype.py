@@ -200,7 +200,12 @@ def _d(x: Any) -> dict[str, Any]:
 
 
 def _is_number(x: Any) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    if not isinstance(x, (int, float)) or isinstance(x, bool):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:  # a JSON integer too large for a float
+        return False
 
 
 def comparison_status(tool: str, env: dict[str, Any]) -> tuple[bool, str]:
@@ -230,6 +235,8 @@ def comparison_status(tool: str, env: dict[str, Any]) -> tuple[bool, str]:
         bc = _d(res.get("baseline_comparison"))
         if bc.get("available") is not True:
             return False, str(bc.get("reason") or "no baseline comparison")
+        if not _is_number(bc.get("punctuation_distribution_distance")):
+            return False, "no punctuation distribution distance against the baseline"
         return True, ""
     return False, "unknown tool"
 

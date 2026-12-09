@@ -280,13 +280,22 @@ def _broken(kind: str):
             "baseline_comparison": {"available": "false"},
         }, "PC")
         return "punctuation_cadence_audit", env
+    if kind == "huge_integer_distance":
+        env = canned_distance()
+        env["results"]["overall"]["weighted_delta"] = 10 ** 309
+        return "voice_distance", env
+    if kind == "cadence_without_distance":
+        env = _envelope("punctuation_cadence_audit", "smoothing_diagnosis", {
+            "baseline_comparison": {"available": True},
+        }, "PC")
+        return "punctuation_cadence_audit", env
     raise AssertionError(kind)
 
 
 @pytest.mark.parametrize("kind", [
     "truncated_json", "results_not_object", "nan_distance", "bool_distance",
     "negative_window_count", "cadence_comparison_unavailable",
-    "cadence_available_string",
+    "cadence_available_string", "huge_integer_distance", "cadence_without_distance",
 ])
 def test_malformed_or_incomplete_envelope_is_absent_not_fatal(monkeypatch, corpus, kind):
     base, draft, out = corpus
