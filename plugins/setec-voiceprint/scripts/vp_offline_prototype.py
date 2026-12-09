@@ -1,0 +1,439 @@
+#!/usr/bin/env python3
+"""vp_offline_prototype.py -- VP-APP-1 prototype of the offline first workflow.
+
+"Does this draft still sound like the baseline?"  Pick a baseline folder of
+earlier writing and a draft; this runs the existing first-workflow tools on
+the local machine, with Hugging Face forced into offline mode, and writes a
+plain-language report that states its limits.
+
+    python3 vp_offline_prototype.py BASELINE_DIR DRAFT --out-dir DIR \\
+        [--device cuda:0] [--skip-fingerprint]
+
+Tools run, unchanged, one subprocess at a time through their own launchers:
+
+  * voice_fingerprint.py          LuAR style embedding (rrivera1849/LUAR-MUD)
+  * voice_distance.py             core-tier stylometric distance
+  * punctuation_cadence_audit.py  core-tier punctuation profile
+  * explain.py                    plain-language renderer for each envelope
+
+Outputs in DIR: each tool's JSON envelope, ``<tool>.explain.txt``,
+``run.json`` (argv, exit codes, timings, effective offline variables) and
+``report.md``.
+
+Exit status: 0 every requested measure available; 1 some available;
+3 none available; 2 input error (nothing was run).
+
+This is a PROTOTYPE, not the app and not alpha acceptance. It computes no
+measurement and no combined score; it only reads the tools' envelopes.
+Surprisal and LAPD are not run (both are required for alpha). Spec:
+``specs/vp-offline-prototype.md``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from setec.paths import scripts_dir
+
+FINGERPRINT = "voice_fingerprint"
+DISTANCE = "voice_distance"
+CADENCE = "punctuation_cadence_audit"
+TOOL_ORDER = (FINGERPRINT, DISTANCE, CADENCE)
+
+TOOL_TITLES = {
+    FINGERPRINT: "LuAR style embedding (voice_fingerprint)",
+    DISTANCE: "Stylometric voice distance (voice_distance)",
+    CADENCE: "Punctuation cadence (punctuation_cadence_audit)",
+}
+
+OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+
+FIXED_LIMITS = [
+    "**Not alpha.** Surprisal (`surprisal_audit`) is not run, and LAPD is "
+    "not a registered capability. Both are required for alpha, so this "
+    "result can never stand in for an alpha run.",
+    "**No verdict.** LuAR cosine is consistency on one model's learned "
+    "style space. It is not evidence of authorship on its own, and a low "
+    "value is not evidence of a different author.",
+    "**No calibration.** No tool here has a calibrated same-author range "
+    "for your register. The numbers mean most when compared with other "
+    "drafts measured against the same baseline.",
+    "**Baseline size and register.** A small baseline makes the "
+    "voice-distance spreads unstable, and a register or genre change "
+    "between baseline and draft moves every measure on its own.",
+    "**Near-copies are not detected.** An exact copy of the draft in the "
+    "baseline is refused, but an edited version of the draft in the "
+    "baseline would inflate the similarity.",
+    "**Offline loading only.** Hugging Face offline mode was forced for "
+    "every tool; that is not proof that nothing left the machine.",
+]
+
+
+class InputError(Exception):
+    """Bad inputs; nothing has been run."""
+
+
+# --------------------------------------------------------------- inputs
+
+
+def _baseline_files(baseline: Path) -> list[Path]:
+    # Same convention as the tools: non-recursive *.txt then *.md.
+    return sorted(baseline.glob("*.txt")) + sorted(baseline.glob("*.md"))
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.split())
+
+
+def validate_inputs(baseline: Path, draft: Path, out_dir: Path) -> list[Path]:
+    if not baseline.is_dir():
+        raise InputError(f"baseline folder not found: {baseline}")
+    files = [p for p in _baseline_files(baseline) if p.is_file()]
+    if not files:
+        raise InputError(f"baseline folder has no .txt or .md files: {baseline}")
+    if not draft.is_file():
+        raise InputError(f"draft not found: {draft}")
+    draft_resolved = draft.resolve()
+    draft_text = _collapse(draft.read_text(encoding="utf-8", errors="ignore"))
+    if not draft_text:
+        raise InputError(f"draft is empty: {draft}")
+    for p in files:
+        if p.resolve() == draft_resolved:
+            raise InputError(
+                f"the draft is one of the baseline files: {p.name}. "
+                "Move it out of the baseline folder."
+            )
+        if _collapse(p.read_text(encoding="utf-8", errors="ignore")) == draft_text:
+            raise InputError(
+                f"baseline file {p.name} has the same text as the draft. "
+                "Remove it from the baseline folder."
+            )
+    if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+        raise InputError(
+            f"--out-dir must be a new or empty folder: {out_dir}"
+        )
+    return files
+
+
+# ------------------------------------------------------------ running
+
+
+def child_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env.update(OFFLINE_ENV)  # forced, overriding any caller value
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
+
+
+def _tail(text: str | None, n: int = 15) -> str:
+    lines = (text or "").strip().splitlines()
+    return "\n".join(lines[-n:])
+
+
+def run_tool(argv: list[str], env: dict[str, str]) -> dict[str, Any]:
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(
+            argv, env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        rc, stderr = proc.returncode, proc.stderr
+    except OSError as exc:
+        rc, stderr = 127, f"could not start: {exc}"
+    return {
+        "argv": argv,
+        "exit_code": rc,
+        "stderr_tail": _tail(stderr),
+        "elapsed_seconds": round(time.monotonic() - start, 2),
+    }
+
+
+def tool_argv(tool: str, draft: Path, baseline: Path, out_path: Path,
+              device: str | None) -> list[str]:
+    argv = [
+        sys.executable, str(scripts_dir() / f"{tool}.py"), str(draft),
+        "--baseline-dir", str(baseline), "--json", "--out", str(out_path),
+    ]
+    if tool == FINGERPRINT and device:
+        argv += ["--device", device]
+    return argv
+
+
+def load_envelope(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def comparison_status(tool: str, env: dict[str, Any] | None) -> tuple[bool, str]:
+    """Whether the envelope actually compares the draft with the baseline.
+
+    Returns (available, reason). Reads fields only; computes nothing."""
+    if env is None:
+        return False, "no envelope was written"
+    if env.get("available") is False:
+        return False, str(env.get("reason") or env.get("error") or "tool reported unavailable")
+    res = env.get("results") or {}
+    if tool == FINGERPRINT:
+        dist = res.get("cosine_distribution") or {}
+        if res.get("mode") != "two_corpus":
+            return False, f"ran in mode {res.get('mode')!r}, not two_corpus"
+        if not dist or not dist.get("n"):
+            return False, "no cosine distribution against the baseline"
+        return True, ""
+    if tool == DISTANCE:
+        wd = (res.get("overall") or {}).get("weighted_delta")
+        if not isinstance(wd, (int, float)):
+            return False, "no weighted distance against the baseline"
+        return True, ""
+    if tool == CADENCE:
+        bc = res.get("baseline_comparison") or {}
+        if not bc.get("available"):
+            return False, str(bc.get("reason") or "no baseline comparison")
+        return True, ""
+    return False, "unknown tool"
+
+
+# ------------------------------------------------------------ report
+
+
+def _fmt(v: Any) -> str:
+    if isinstance(v, bool) or v is None:
+        return str(v)
+    if isinstance(v, float):
+        return f"{v:.3f}"
+    return str(v)
+
+
+def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
+    res = env.get("results") or {}
+    out: list[str] = []
+    if tool == FINGERPRINT:
+        d = res.get("cosine_distribution") or {}
+        out.append(f"- Model: `{res.get('model_id')}`, mode `{res.get('mode')}`, "
+                   f"{res.get('n_windows')} draft windows against "
+                   f"{res.get('n_baseline_windows')} baseline windows "
+                   f"({(res.get('windowing') or {}).get('strategy')} windows).")
+        out.append("- Cosine similarity of each draft window to the baseline "
+                   "voice centroid (1.0 = same direction in the model's style space):")
+        out.append("")
+        out.append("  | n | mean | sd | min | p10 | p50 | p90 |")
+        out.append("  |---|---|---|---|---|---|---|")
+        out.append("  | " + " | ".join(_fmt(d.get(k)) for k in
+                   ("n", "mean", "sd", "min", "p10", "p50", "p90")) + " |")
+    elif tool == DISTANCE:
+        ov = res.get("overall") or {}
+        out.append(f"- Weighted distance from the baseline: "
+                   f"{_fmt(ov.get('weighted_delta'))} (a weighted Burrows delta: the "
+                   "average absolute z-score of the draft's features against "
+                   "the baseline files; larger is farther).")
+        if ov.get("band"):
+            out.append(f"- The tool's own provisional label: \"{ov.get('band')}\".")
+        fams = res.get("families") or {}
+        if fams:
+            out.append("- Per feature family (families absent here were not computed):")
+            out.append("")
+            out.append("  | family | features | Burrows delta | cosine distance to baseline centroid |")
+            out.append("  |---|---|---|---|")
+            for name in sorted(fams):
+                f = fams[name] or {}
+                out.append(f"  | {name} | {_fmt(f.get('n_features'))} | "
+                           f"{_fmt(f.get('burrows_delta'))} | "
+                           f"{_fmt(f.get('cosine_distance_to_centroid'))} |")
+    elif tool == CADENCE:
+        dens = res.get("densities_per_1k") or {}
+        bc = res.get("baseline_comparison") or {}
+        zd = bc.get("z_density") or {}
+        out.append(f"- Punctuation distribution distance from the baseline: "
+                   f"{_fmt(bc.get('punctuation_distribution_distance'))}.")
+        out.append("- Draft densities per 1,000 words, with the tool's z value "
+                   "against the baseline files (blank z: the baseline has no "
+                   "spread for that mark):")
+        out.append("")
+        out.append("  | mark | draft per 1k | z vs baseline |")
+        out.append("  |---|---|---|")
+        for k in sorted(dens):
+            z = zd.get(k)
+            out.append(f"  | {k.replace('_per_1k', '')} | {_fmt(dens[k])} | "
+                       f"{'' if z is None else _fmt(z)} |")
+        zi = bc.get("z_interruption") or {}
+        if zi:
+            out.append("- Interruption grammar z values: " + ", ".join(
+                f"{k.replace('_per_1k', '')} {'n/a' if v is None else _fmt(v)}"
+                for k, v in sorted(zi.items())) + ".")
+    return out
+
+
+def render_report(baseline: Path, draft: Path, n_baseline: int,
+                  records: dict[str, dict[str, Any]],
+                  skipped: list[str]) -> str:
+    L: list[str] = []
+    L.append("# Offline voice check (VP-APP-1 prototype)")
+    L.append("")
+    L.append(f"- Baseline folder: `{baseline}` ({n_baseline} files)")
+    L.append(f"- Draft: `{draft}`")
+    L.append("- Network: Hugging Face offline mode forced "
+             "(`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`).")
+    L.append("")
+    L.append("This shows how the draft sits against the baseline on each "
+             "measure. It gives no verdict and no combined score.")
+    L.append("")
+    L.append("## Which measures ran")
+    L.append("")
+    for tool in TOOL_ORDER:
+        if tool in skipped:
+            L.append(f"- {TOOL_TITLES[tool]}: **not run** (--skip-fingerprint).")
+            continue
+        r = records[tool]
+        if r["available"]:
+            L.append(f"- {TOOL_TITLES[tool]}: available.")
+        else:
+            L.append(f"- {TOOL_TITLES[tool]}: **absent**: {r['reason']} "
+                     f"(exit code {r['exit_code']}).")
+    for tool in TOOL_ORDER:
+        if tool in skipped:
+            continue
+        r = records[tool]
+        env = r.get("envelope")
+        L.append("")
+        L.append(f"## {TOOL_TITLES[tool]}")
+        L.append("")
+        if not r["available"]:
+            L.append(f"This measure is absent: {r['reason']}.")
+            if r.get("stderr_tail"):
+                L.append("")
+                L.append("```")
+                L.append(r["stderr_tail"])
+                L.append("```")
+            if env is None:
+                continue
+        else:
+            L.append("### Measurements")
+            L.append("")
+            L.extend(_measurements(tool, env))
+        L.append("")
+        L.append("### Warnings")
+        L.append("")
+        warns = env.get("warnings") or []
+        L.extend([f"- {w}" for w in warns] or ["- (none reported)"])
+        cl = env.get("claim_license") or {}
+        L.append("")
+        L.append("### What this measure can and cannot say")
+        L.append("")
+        L.append(f"- **It reports:** {cl.get('licenses', '(no claim license)')}")
+        L.append(f"- **It does not report:** {cl.get('does_not_license', '(no claim license)')}")
+        for c in cl.get("additional_caveats") or []:
+            L.append(f"- Caveat: {c}")
+        if r.get("explain_text"):
+            L.append("")
+            L.append("### Plain-language explanation (explain.py)")
+            L.append("")
+            L.append(r["explain_text"].strip())
+    L.append("")
+    L.append("## Limits of this prototype")
+    L.append("")
+    L.extend(f"- {x}" for x in FIXED_LIMITS)
+    L.append("")
+    return "\n".join(L)
+
+
+# --------------------------------------------------------------- main
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="vp_offline_prototype",
+        description=(
+            "VP-APP-1 prototype: run the offline first workflow (LuAR "
+            "voice_fingerprint, voice_distance, punctuation_cadence_audit, "
+            "explain) on a baseline folder and a draft, and write a "
+            "plain-language report with its limits. No verdict; not alpha."
+        ),
+    )
+    p.add_argument("baseline_dir", help="folder of earlier writing (.txt/.md, non-recursive)")
+    p.add_argument("draft", help="the draft to check (.txt/.md)")
+    p.add_argument("--out-dir", required=True, help="new or empty folder for the outputs")
+    p.add_argument("--device", default=None,
+                   help="device for the LuAR encoder, e.g. cuda:0 (default: backend picks)")
+    p.add_argument("--skip-fingerprint", action="store_true",
+                   help="run only the two core tools (no LuAR model)")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    baseline = Path(args.baseline_dir).expanduser()
+    draft = Path(args.draft).expanduser()
+    out_dir = Path(args.out_dir).expanduser()
+    try:
+        files = validate_inputs(baseline, draft, out_dir)
+    except InputError as exc:
+        sys.stderr.write(f"vp_offline_prototype: {exc}\n")
+        return 2
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    env = child_env()
+    skipped = [FINGERPRINT] if args.skip_fingerprint else []
+    records: dict[str, dict[str, Any]] = {}
+    for tool in TOOL_ORDER:
+        if tool in skipped:
+            continue
+        out_path = out_dir / f"{tool}.json"
+        sys.stderr.write(f"vp_offline_prototype: running {tool} ...\n")
+        rec = run_tool(tool_argv(tool, draft, baseline, out_path, args.device), env)
+        envelope = load_envelope(out_path)
+        rec["envelope"] = envelope
+        rec["available"], rec["reason"] = comparison_status(tool, envelope)
+        if rec["exit_code"] != 0 and rec["available"]:
+            rec["available"], rec["reason"] = False, f"tool exited {rec['exit_code']}"
+        if envelope is not None:
+            txt = out_dir / f"{tool}.explain.txt"
+            ex = run_tool([sys.executable, str(scripts_dir() / "explain.py"),
+                           str(out_path), "--out", str(txt)], env)
+            rec["explain"] = {k: ex[k] for k in ("exit_code", "stderr_tail")}
+            if ex["exit_code"] == 0 and txt.is_file():
+                rec["explain_text"] = txt.read_text(encoding="utf-8")
+        records[tool] = rec
+
+    report = render_report(baseline, draft, len(files), records, skipped)
+    (out_dir / "report.md").write_text(report, encoding="utf-8")
+    run_record = {
+        "prototype": "vp_offline_prototype",
+        "python": sys.executable,
+        "python_version": sys.version.split()[0],
+        "offline_env": {k: env.get(k) for k in OFFLINE_ENV},
+        "baseline_dir": str(baseline),
+        "n_baseline_files": len(files),
+        "draft": str(draft),
+        "skipped": skipped,
+        "tools": {
+            t: {k: v for k, v in r.items() if k not in ("envelope", "explain_text")}
+            for t, r in records.items()
+        },
+    }
+    (out_dir / "run.json").write_text(json.dumps(run_record, indent=2) + "\n",
+                                      encoding="utf-8")
+
+    n_ok = sum(1 for r in records.values() if r["available"])
+    sys.stderr.write(
+        f"vp_offline_prototype: {n_ok}/{len(records)} measures available; "
+        f"report at {out_dir / 'report.md'}\n"
+    )
+    if n_ok == len(records):
+        return 0
+    return 1 if n_ok else 3
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

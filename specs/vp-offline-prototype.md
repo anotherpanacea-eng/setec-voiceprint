@@ -10,20 +10,31 @@
 
 ## What it does
 
-`plugins/setec-voiceprint/scripts/vp_offline_prototype.py BASELINE_DIR DRAFT --out-dir DIR [--device DEVICE] [--skip-fingerprint]`
+`python3 plugins/setec-voiceprint/scripts/vp_offline_prototype.py BASELINE_DIR DRAFT --out-dir DIR [--device DEVICE] [--skip-fingerprint]`
 
-1. Checks its inputs: the baseline folder exists and holds `.txt`/`.md` files, the draft exists and is not inside the baseline folder.
-2. Runs the parent spec's first-workflow tools, unchanged, each as its own subprocess with the same interpreter, one after another:
+1. Checks its inputs before running anything, and exits 2 on failure: the baseline folder exists and holds at least one `.txt`/`.md` file; the draft exists; the draft is not one of the baseline files (by resolved path) and no baseline file has the same text as the draft after whitespace is collapsed; `--out-dir` is new or empty, so a report can never pick up an envelope from an earlier run.
+2. Runs the parent spec's first-workflow tools, unchanged, through their existing top-level launchers in `scripts/`, located with `setec.paths.scripts_dir()` and started as `sys.executable <launcher> ...`, one subprocess at a time (so at most one model is loaded at once):
    - `voice_fingerprint.py DRAFT --baseline-dir BASELINE_DIR --json --out DIR/voice_fingerprint.json` (LuAR, `rrivera1849/LUAR-MUD`, two-corpus mode; `--device` passes through);
    - `voice_distance.py DRAFT --baseline-dir BASELINE_DIR --json --out DIR/voice_distance.json` (core tier: function words, character n-grams, POS and dependency n-grams, punctuation, pronouns and modals);
    - `punctuation_cadence_audit.py DRAFT --baseline-dir BASELINE_DIR --json --out DIR/punctuation_cadence_audit.json` (core tier);
    - `explain.py` on each envelope that came back (spec 16; renders the claim license, computes nothing).
-3. Writes into `--out-dir`: each tool's envelope (`voice_fingerprint.json`, `voice_distance.json`, `punctuation_cadence_audit.json`), each `explain.py` text, a `run.json` record (argv, exit codes, the network-related environment variables, interpreter, elapsed time per tool) and `report.md`.
-4. `report.md` shows, per tool, the four things the parent spec's result view requires: the measurements themselves, every envelope warning, the claim license with its additional caveats, and the `explain.py` text. It ends with a fixed limits section (below).
+3. Writes into `--out-dir`: each tool's envelope, each `explain.py` text (`<tool>.explain.txt`), a `run.json` record (argv, exit codes, stderr tails, the effective offline variables, interpreter, elapsed seconds per tool, whether each comparison is available) and `report.md`.
+4. `report.md` shows, per tool, the four things the parent spec's result view requires:
+   - the measurements against the baseline: LuAR `results.cosine_distribution` (n, mean, sd, min, p10, p50, p90) with window counts; voice distance `results.overall.weighted_delta` and, per feature family, its Burrows delta and cosine distance to the baseline centroid; cadence `results.baseline_comparison` (the per-density z values the tool reports) beside the draft's own densities;
+   - every envelope warning, verbatim;
+   - the claim license (what it licenses, what it does not) with its additional caveats, verbatim;
+   - the `explain.py` text.
+   It ends with a fixed limits section (below).
 
-**Offline.** The prototype sets `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` in the child environment unless the caller already set them, so model files load from the local Hugging Face cache or the run fails. It makes no network call of its own. This is an offline-loading check on a machine that has the weights cached, not the parent spec's disconnected acceptance (no clean machine, no network monitor).
+**Is the comparison there?** A tool can exit 0 and still not compare the draft with the baseline. The prototype counts a measure as available only when its comparison fields are present: LuAR needs `results.mode == "two_corpus"` and a `results.cosine_distribution` with `n > 0`; voice distance needs a numeric `results.overall.weighted_delta`; cadence needs `results.baseline_comparison.available` to be true. Anything else is shown as unavailable with the tool's own reason (exit code and stderr tail, or the envelope's `available`/`reason` fields). Voice distance can also run without its spaCy families; the report lists the families that are present, so a missing family shows as missing.
 
-**Reuse, not reinvention.** The prototype computes no measurement. It reads fields out of the envelopes the tools wrote and prints them. It does not import any surface module (each runs as a subprocess, so the layering ratchet sees no new surface-to-surface edge) and adds no capability card, task surface, threshold, band or combined score. Where a tool already emits a band (for example `voice_distance`'s provisional `overall.band`), the report prints it as that tool's provisional label, quoted with its threshold note.
+**Exit status.** 0 when every requested measure is available; 1 when some are and some are not; 3 when none are; 2 for input errors.
+
+**Offline.** The prototype forces `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` in every child's environment, overriding any value the caller set, so Hugging Face libraries load from the local cache or fail. It makes no network call of its own. This is Hugging Face offline-mode loading on a machine that already has the weights cached. It is not a zero-egress proof and not the parent spec's disconnected acceptance, which needs a clean machine with networking off and a network monitor.
+
+**Reuse, not reinvention.** The prototype computes no measurement. It reads fields out of the envelopes the tools wrote and prints them. It imports only `setec.paths` (no surface module, so the layering ratchet sees no new surface-to-surface edge), has no `__file__` anchor, and adds no capability card, task surface, threshold, band or combined score. Where a tool already emits a band (for example `voice_distance`'s provisional `overall.band`), the report prints it as that tool's provisional label with its threshold note.
+
+**Self-exclusion differs between tools.** Both core tools drop a baseline file whose cleaned text matches the draft; `voice_fingerprint` does not. The prototype's exact-duplicate check closes the simple case for all three. A near-copy (a draft that is an edited version of a baseline file) is not detected, and the report says so.
 
 **Partial runs.** A tool that fails (missing dependency, missing weights offline, bad input) is recorded with its exit code and stderr tail, and the report says that measure is absent. The run continues with the other tools. `--skip-fingerprint` runs the two core tools alone, for machines without the LuAR weights; the report then says LuAR was not run.
 
@@ -33,22 +44,24 @@
 - No verdict. LuAR cosine is consistency on one model's learned style space. It is not evidence of authorship on its own, and a low value is not evidence of a different author.
 - No calibration. No tool here has a calibrated same-author range for the user's register; the numbers mean most when compared with other drafts against the same baseline.
 - Baseline size and register. A small baseline makes the voice-distance spreads unstable, and a register or genre change between baseline and draft moves every measure on its own.
+- Offline loading only. The run used Hugging Face offline mode; it does not prove that nothing left the machine.
 
 ## Tests (`scripts/tests/test_vp_offline_prototype.py`, single process, no model)
 
-The tests cover argument handling and flow only. They call the prototype's `main()` in process and monkeypatch the standard library's `subprocess.run` with a fake that records each argv and environment and writes a canned envelope to the tool's `--out` path. The prototype adds no test-only seam. The canned envelopes are labelled fixture data in the test file, and no test asserts anything about real voice similarity.
+The tests call the prototype's `main()` in process and monkeypatch the standard library's `subprocess.run`. The fake records each argv and environment. For `voice_fingerprint` and `voice_distance` (a model load and a spaCy load) it writes a canned envelope to the tool's `--out` path; the canned envelopes are labelled fixture data in the test file. Calls to `punctuation_cadence_audit` and `explain.py` pass through to the real launchers, so one tool and the renderer are exercised for real from a source checkout. The prototype adds no test-only seam. No test asserts anything about real voice similarity.
 
-- the three tools run in the stated order with the stated argv, `--device` passes through, and `--skip-fingerprint` drops LuAR;
-- the child environment carries `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, and a caller's own value is kept;
-- a failing tool is recorded and the others still run; the report says the measure is absent;
-- input errors exit 2 before any tool runs: missing baseline folder, empty baseline folder, missing draft, draft inside the baseline folder;
-- `report.md` carries each envelope's warnings and additional caveats verbatim and the fixed limits section, and contains no composite score.
+- `--device` reaches LuAR's argv; `--skip-fingerprint` means LuAR is never started; every launcher path is an existing file under `scripts/`;
+- every child environment has `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, including when the caller set them to `0`;
+- a failing tool is recorded, the others still run, the report says that measure is absent, and the exit status is 1; an all-failed run exits 3;
+- an envelope that exits 0 without its comparison (for example cadence with `baseline_comparison.available` false) is reported unavailable with its reason;
+- input errors exit 2 before any tool starts: missing baseline folder, baseline folder with no text files, missing draft, draft inside the baseline, a baseline file with the draft's text, a non-empty `--out-dir`;
+- `report.md` contains the canned LuAR cosine figures and voice-distance figures, the real cadence comparison, each envelope's warnings and additional caveats verbatim, both claim-license statements, the real `explain.py` text, and the fixed limits section.
 
-The real-model behavior is shown by the recorded run below, not by tests.
+The real-model behavior is shown by the recorded run below, not by tests. Build validation also runs `tools/check_layering.py --strict`, `tools/check_packaging_migration.py`, `tools/check_capabilities_drift.py` and `tools/check_docs_freshness.py`.
 
 ## The recorded run (public domain only)
 
-On Code-PC (RX 7900 XT, ROCm), `HF_HUB_OFFLINE=1`, LuAR on `cuda:0`:
+Planned roster; results are summarized after the run. On Code-PC (RX 7900 XT, ROCm), `HF_HUB_OFFLINE=1`, LuAR on `cuda:0`:
 
 | Set | Baseline | Same-author held-out draft | Other-author drafts |
 |---|---|---|---|
@@ -57,7 +70,7 @@ On Code-PC (RX 7900 XT, ROCm), `HF_HUB_OFFLINE=1`, LuAR on `cuda:0`:
 | Victorian fiction | 8 excerpts of about 1,500 words from four Oliphant novels | Oliphant, *The Lady's Walk* | Mayne Reid, *The Maroon*; C. M. Brame, *A Mad Love* |
 | Register probe | the Oliphant baseline | Hamilton No. 70 (an essay against a fiction baseline) | |
 
-Sources: Project Gutenberg eBook #18 and a local Gutenberg plain-text mirror. Disputed and joint Federalist papers (18 to 20, 49 to 58, 62, 63) are excluded. The fixtures stay on the run machine; only the results write-up is shared.
+Sources: Project Gutenberg eBook #18 and a local Gutenberg plain-text mirror. Disputed and joint Federalist papers (18 to 20, 49 to 58, 62, 63) are excluded. Every draft is held out from its baseline at the document level: a different paper, or a different novel by the same author. The fixtures stay on the run machine; only the results write-up is shared.
 
 ## Relation to CB-13
 
