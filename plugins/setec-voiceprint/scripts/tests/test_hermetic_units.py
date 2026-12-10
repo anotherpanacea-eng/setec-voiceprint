@@ -1,0 +1,486 @@
+"""CB-13 follow-on units: call-time re-checks (A1), the legacy MiniLM Tier 3 (S2)
+and the surprisal launchers' torch probes (S10).
+
+Spec: specs/svp-hermetic-construction-sites.md, with the review amendments A1-A3.
+
+Under ``setec_hermetic_backend=stub`` these paths must refuse, or behave exactly as
+if the dependency were absent, before importing a model library, reusing a cached
+model or sending a request, including for an object built before the mode was set.
+Nothing is substituted and the mode off is unchanged.
+
+The subprocess cases install a ``sitecustomize`` import hook (in a ``PYTHONPATH``
+directory) that intercepts the poisoned dotted names, records each attempt in a
+marker file and raises ``ImportError``. A hook on ``sys.meta_path`` intercepts
+``google.genai`` whatever ``google`` package is installed, and a positive control
+proves the hook fires in the same environment. All text is synthetic. No model is
+loaded and no request is sent.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import judge_backends  # type: ignore
+import narrative_judge as nj  # type: ignore
+import variance_audit as va  # type: ignore
+from setec.core import hermetic
+from setec.surfaces import rewriting_invariance_audit as ria
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+A1_STAGE = SCRIPTS / "replication" / "stages" / "a1_prompt_extraction.py"
+MODE = hermetic.MODE_ENV
+POISONED = ("torch", "transformers", "sentence_transformers", "anthropic", "openai",
+            "google.genai", "mutual_implication_score")
+PROVIDERS = ("anthropic", "openai", "gemini")
+
+
+def _load_a1():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cb13_a1_prompt_extraction", A1_STAGE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+a1 = _load_a1()
+
+
+def _sentences() -> list[str]:
+    return [
+        "The ferry left the harbor before the bell rang.",
+        "A gull watched the keeper count the crates on the pier.",
+        "Fog covered the north wall until the late afternoon.",
+        "Nobody remembered who planted the pear trees by the road.",
+        "The ledger on the desk was green and almost full.",
+    ]
+
+
+def _doc(seed: int) -> str:
+    import random
+    nouns = "gull ferry ledger harbor bell lighthouse keeper fog pear wall island".split()
+
+    def para(k: int) -> str:
+        r = random.Random(seed * 100 + k)
+        return " ".join(
+            f"The {r.choice(nouns)} near the {r.choice(nouns)} was "
+            f"{r.choice(['quiet', 'late', 'grey', 'small', 'early'])} again."
+            for _ in range(12))
+
+    return "\n\n".join(para(k) for k in range(6)) + "\n"
+
+
+class _Recorder:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, *a, **k):
+        self.calls.append((a, k))
+        return self
+
+
+# ---------- A1: the API judge's returned function --------------------------------
+
+
+def _make_judge(provider: str):
+    return judge_backends.make_api_judge(
+        provider, model="synthetic-model", system_preamble="", user_prompt="",
+        temperature=0.0, max_tokens=16, build_user_content=lambda _u, _i: "content",
+        build_result=lambda payload, *_a: payload, judge_error=nj.JudgeError,
+        extract_json=lambda _t: {"ok": True},
+    )
+
+
+@pytest.mark.parametrize("provider", judge_backends.PROVIDERS)
+def test_api_judge_built_before_the_mode_refuses_at_call(monkeypatch, provider):
+    sent = _Recorder()
+    monkeypatch.setattr(judge_backends, "_provider_setup",
+                        lambda *_a, **_k: (None, sent, lambda _r: ("{}", {})))
+    monkeypatch.delenv(MODE, raising=False)
+    run = _make_judge(provider)
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(nj.JudgeError, match=f"^{MODE}=stub: the {provider} API judge"):
+        run("synthetic input")
+    assert sent.calls == []
+    monkeypatch.delenv(MODE)
+    assert run("synthetic input") == {"ok": True}
+    assert len(sent.calls) == 1
+
+
+# ---------- A1/S6: the rewrite function --------------------------------------------
+
+
+class _FakeAnthropicModule(types.ModuleType):
+    """A recording stand-in for the SDK: records construction and every request."""
+
+    def __init__(self):
+        super().__init__("anthropic")
+        self.constructed = 0
+        self.requests = []
+        outer = self
+
+        class _Messages:
+            def create(self, **kwargs):
+                outer.requests.append(kwargs)
+                return SimpleNamespace(content=[SimpleNamespace(type="text", text="rewritten")])
+
+        class Anthropic:
+            def __init__(self, *a, **k):
+                outer.constructed += 1
+                self.messages = _Messages()
+
+        self.Anthropic = Anthropic
+
+
+def test_rewrite_backend_refuses_before_sdk_import(monkeypatch):
+    class _Poison(types.ModuleType):
+        def __getattr__(self, name):
+            raise AssertionError(f"tripwire: anthropic.{name} touched")
+
+    monkeypatch.setitem(sys.modules, "anthropic", _Poison("anthropic"))
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(ria.RewriteError, match=f"^{MODE}=stub: the anthropic rewrite"):
+        ria.build_rewrite_fn("synthetic-model")
+
+
+def test_rewrite_fn_built_before_the_mode_refuses_at_call(monkeypatch):
+    fake = _FakeAnthropicModule()
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
+    monkeypatch.delenv(MODE, raising=False)
+    fn = ria.build_rewrite_fn("synthetic-model")
+    assert fake.constructed == 1
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(ria.RewriteError, match=f"^{MODE}=stub"):
+        fn("A synthetic sentence.")
+    assert fake.requests == []
+    monkeypatch.delenv(MODE)
+    assert fn("A synthetic sentence.") == "rewritten"
+    assert len(fake.requests) == 1
+
+
+# ---------- A1/S9: the prompt-extraction callable -----------------------------------
+
+
+def _fake_provider_modules(monkeypatch):
+    """Recording stand-ins for the three SDKs; returns the shared request log."""
+    requests = []
+
+    def _ok(text):
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=text)],
+            choices=[SimpleNamespace(message=SimpleNamespace(content=text))],
+            text=text)
+
+    class _Anth:
+        def __init__(self, *a, **k):
+            self.messages = SimpleNamespace(
+                create=lambda **kw: requests.append(("anthropic", kw)) or _ok("p"))
+
+    class _OpenAI:
+        def __init__(self, *a, **k):
+            self.chat = SimpleNamespace(completions=SimpleNamespace(
+                create=lambda **kw: requests.append(("openai", kw)) or _ok("p")))
+
+    class _GenaiClient:
+        def __init__(self, *a, **k):
+            self.models = SimpleNamespace(
+                generate_content=lambda **kw: requests.append(("gemini", kw)) or _ok("p"))
+
+    anth = types.ModuleType("anthropic")
+    anth.Anthropic = _Anth
+    oai = types.ModuleType("openai")
+    oai.OpenAI = _OpenAI
+    genai = types.ModuleType("google.genai")
+    genai.Client = _GenaiClient
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "anthropic", anth)
+    monkeypatch.setitem(sys.modules, "openai", oai)
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-not-a-key")
+    return requests
+
+
+def _a1_args(kind):
+    return SimpleNamespace(judge=kind, judge_model="synthetic-model", judge_temperature=0.3)
+
+
+@pytest.mark.parametrize("kind", PROVIDERS)
+def test_prompt_extraction_refuses_before_sdk_import(monkeypatch, kind):
+    for name in ("anthropic", "openai", "google", "google.genai"):
+        monkeypatch.setitem(sys.modules, name, None)    # any import now raises ImportError
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(a1.JudgeError, match=f"^{MODE}=stub: the {kind} prompt-extraction"):
+        a1.build_a1_judge(_a1_args(kind))
+
+
+@pytest.mark.parametrize("kind", PROVIDERS)
+def test_prompt_extraction_callable_built_before_the_mode_refuses_at_call(monkeypatch, kind):
+    requests = _fake_provider_modules(monkeypatch)
+    monkeypatch.delenv(MODE, raising=False)
+    run = a1.build_a1_judge(_a1_args(kind))
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(a1.JudgeError, match=f"^{MODE}=stub"):
+        run("synthetic story")
+    assert requests == []
+    monkeypatch.delenv(MODE)
+    assert run("synthetic story") == "p"
+    assert [r[0] for r in requests] == [kind]
+
+
+# ---------- S2: variance_audit legacy MiniLM Tier 3 ---------------------------------
+
+
+class _RecordingST:
+    def __init__(self):
+        self.encoded = 0
+
+    def encode(self, sentences, **_k):
+        self.encoded += 1
+        import numpy as np
+        return np.eye(len(sentences), dtype="float32")
+
+
+def _tier3(monkeypatch, *, mode, has_st, cached):
+    if mode:
+        monkeypatch.setenv(MODE, "stub")
+    else:
+        monkeypatch.delenv(MODE, raising=False)
+    monkeypatch.setattr(va, "HAS_ST", has_st)
+    monkeypatch.setattr(va, "_ST_MODEL", cached)
+    text = " ".join(_sentences() * 4)
+    return va.audit_text(text, do_tier2=False, do_tier3=True)["tier3"]
+
+
+def test_minilm_cache_warmed_before_the_mode_is_not_used(monkeypatch):
+    """A2: a MiniLM loaded with the mode off is not reused once the mode is set, and
+    Tier 3 equals a run on a machine without sentence-transformers."""
+    fake = _RecordingST()
+    on = _tier3(monkeypatch, mode=True, has_st=True, cached=fake)
+    assert fake.encoded == 0
+    absent = _tier3(monkeypatch, mode=False, has_st=False, cached=None)
+    assert on == absent
+
+
+def test_minilm_is_not_constructed_under_the_mode(monkeypatch):
+    built = _Recorder()
+    st_mod = types.ModuleType("sentence_transformers")
+    st_mod.SentenceTransformer = built
+    monkeypatch.setitem(sys.modules, "sentence_transformers", st_mod)
+    on = _tier3(monkeypatch, mode=True, has_st=True, cached=None)
+    assert built.calls == []
+    assert on == _tier3(monkeypatch, mode=False, has_st=False, cached=None)
+
+
+def test_minilm_mode_off_still_uses_the_cached_model(monkeypatch):
+    fake = _RecordingST()
+    _tier3(monkeypatch, mode=False, has_st=True, cached=fake)
+    assert fake.encoded >= 1
+
+
+# ---------- subprocess harness ------------------------------------------------------
+
+
+_SITECUSTOMIZE = '''\
+import os, sys
+_NAMES = set(filter(None, os.environ.get("CB13_POISON_NAMES", "").split(",")))
+_DIR = os.environ.get("CB13_POISON_MARKERS")
+
+
+class _CB13Poison:
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name in _NAMES:
+            if _DIR:
+                with open(os.path.join(_DIR, name), "w", encoding="utf-8") as f:
+                    f.write(name)
+            raise ImportError("poison: " + name + " imported under the CB-13 harness")
+        return None
+
+
+sys.meta_path.insert(0, _CB13Poison)
+'''
+
+
+@pytest.fixture
+def harness(tmp_path):
+    poison, markers, work = tmp_path / "poison", tmp_path / "markers", tmp_path / "work"
+    for d in (poison, markers, work):
+        d.mkdir()
+    (poison / "sitecustomize.py").write_text(_SITECUSTOMIZE, encoding="utf-8")
+    (work / "target.txt").write_text(_doc(1), encoding="utf-8")
+    with (work / "stories.jsonl").open("w", encoding="utf-8") as f:
+        for i in range(2):
+            f.write(json.dumps({"story_id": f"s{i}", "story_text": _doc(i + 5)}) + "\n")
+
+    def run(*args: str, mode: str | None) -> subprocess.CompletedProcess:
+        for m in markers.iterdir():
+            m.unlink()
+        env = {k: v for k, v in os.environ.items() if k != MODE}
+        if mode is not None:
+            env[MODE] = mode
+        env.update(PYTHONPATH=str(poison), CB13_POISON_MARKERS=str(markers),
+                   CB13_POISON_NAMES=",".join(POISONED), PYTHONIOENCODING="utf-8",
+                   HIP_VISIBLE_DEVICES="-1", CUDA_VISIBLE_DEVICES="-1")
+        argv = list(args)
+        if argv[0].endswith(".py") and not os.path.isabs(argv[0]):
+            argv[0] = str(SCRIPTS / argv[0])
+        return subprocess.run([sys.executable, *argv], cwd=work, env=env,
+                              capture_output=True, text=True, encoding="utf-8",
+                              timeout=300)
+
+    run.markers = lambda: sorted(p.name for p in markers.iterdir())
+    run.work = work
+    return run
+
+
+@pytest.mark.parametrize("name", POISONED)
+def test_poison_hook_positive_control(harness, name):
+    proc = harness("-c", f"import {name}", mode="stub")
+    assert proc.returncode != 0
+    assert "poison:" in proc.stderr
+    assert harness.markers() == [name]
+
+
+# rewriting_invariance_audit (S6 refusal, CLI scoped per review A5)
+
+def test_rewrite_cli_refuses_without_import(harness):
+    proc = harness("rewriting_invariance_audit.py", "target.txt", "--judge",
+                   "synthetic-model", "--json", mode="stub")
+    assert proc.returncode == 1, proc.stderr
+    assert proc.stderr.strip() == (
+        f"Rewrite backend error: {MODE}=stub: the anthropic rewrite backend is disabled.")
+    assert proc.stdout == ""
+    assert harness.markers() == []
+
+
+def test_rewrite_cli_mode_off_failure_is_unchanged(harness):
+    """Mode off, SDK unimportable: the import is attempted and the construction
+    error still propagates as before (the new handler is scoped to the mode)."""
+    proc = harness("rewriting_invariance_audit.py", "target.txt", "--judge",
+                   "synthetic-model", "--json", mode=None)
+    assert proc.returncode != 0
+    assert harness.markers() == ["anthropic"]
+    assert "Traceback" in proc.stderr and "RewriteError" in proc.stderr
+    assert MODE not in proc.stderr
+
+
+# a1_prompt_extraction (S9 refusal)
+
+@pytest.mark.parametrize("kind", PROVIDERS)
+def test_prompt_extraction_cli_refuses_before_reading_stories(harness, kind):
+    proc = harness(str(A1_STAGE), "--human-corpus", "stories.jsonl", "--output-dir", "out",
+                   "--judge", kind, "--judge-model", "synthetic-model", mode="stub")
+    assert proc.returncode == 2, proc.stderr
+    assert proc.stderr.strip() == (
+        f"error: {MODE}=stub: the {kind} prompt-extraction judge is disabled.")
+    assert not (harness.work / "out" / "prompts.jsonl").exists()
+    assert harness.markers() == []
+
+
+def test_prompt_extraction_mock_judge_still_runs_under_the_mode(harness):
+    proc = harness(str(A1_STAGE), "--human-corpus", "stories.jsonl", "--output-dir", "out",
+                   "--judge", "mock", mode="stub")
+    assert proc.returncode == 0, proc.stderr
+    rows = (harness.work / "out" / "prompts.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 2
+    assert harness.markers() == []
+
+
+@pytest.mark.parametrize("kind", ["anthropic", "openai"])
+def test_prompt_extraction_mode_off_failure_is_unchanged(harness, kind):
+    proc = harness(str(A1_STAGE), "--human-corpus", "stories.jsonl", "--output-dir", "out",
+                   "--judge", kind, "--judge-model", "synthetic-model", mode=None)
+    assert proc.returncode != 0
+    assert harness.markers() == [kind]
+    assert "Traceback" in proc.stderr and "JudgeError" in proc.stderr
+
+
+# variance_audit (S2)
+
+def _variance(harness, mode):
+    proc = harness("variance_audit.py", "target.txt", "--no-tier2", "--json", mode=mode)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+# spaCy's thinc probes ``import torch`` in a try/except when the core tier loads.
+# spaCy is not a hermetic target (spec section 2, "Out of the table"), so these two
+# rows pin only the S2 site: sentence-transformers is never imported.
+SPACY_TORCH_PROBE = {"torch"}
+
+
+def test_variance_tier3_under_the_mode_skips_minilm_and_matches_absent(harness):
+    on = _variance(harness, "stub")
+    assert set(harness.markers()) <= SPACY_TORCH_PROBE
+    off_absent = _variance(harness, None)                  # the hook makes ST unimportable
+    assert "sentence_transformers" in harness.markers()
+    assert on["results"]["audit"]["tier3"] == off_absent["results"]["audit"]["tier3"]
+    assert on["results"]["audit"]["tier3"]["adjacent_cosine"]["method"] == "tfidf-cosine"
+
+
+def test_manuscript_audit_under_the_mode_does_not_import_sentence_transformers(harness):
+    proc = harness("manuscript_audit.py", "target.txt", "--json", mode="stub")
+    assert proc.returncode == 0, proc.stderr
+    assert set(harness.markers()) <= SPACY_TORCH_PROBE
+
+
+# surprisal launchers (S10)
+
+S10_LAUNCHERS = [
+    ("fast_detect_curvature.py", [], "gpt2"),
+    ("specdetect_audit.py", [], "gpt2"),
+    ("structural_shuffle_audit.py", ["--scorer", "gpt2_medium"], "gpt2_medium"),
+]
+
+
+@pytest.mark.parametrize("launcher,extra,label", S10_LAUNCHERS)
+def test_surprisal_launcher_refuses_before_the_torch_probe(harness, launcher, extra, label):
+    import surprisal_backend as sb  # type: ignore
+    if launcher == "fast_detect_curvature.py":
+        import fast_detect_curvature as fdc  # type: ignore
+        label = fdc.DEFAULT_MODEL
+    proc = harness(launcher, "target.txt", *extra, mode="stub")
+    assert proc.returncode == 3, proc.stderr
+    assert proc.stderr.strip() == (
+        f"error: backend construction failed ({label}): {sb.HERMETIC_REFUSAL}")
+    assert harness.markers() == []
+
+
+def test_surprisal_launchers_share_the_backend_message():
+    import surprisal_backend as sb  # type: ignore
+    backend = sb.SurprisalBackend(model_id="gpt2")
+    os.environ[MODE] = "stub"
+    try:
+        with pytest.raises(sb.SurprisalBackendError) as exc:
+            backend._load()
+    finally:
+        del os.environ[MODE]
+    assert str(exc.value) == sb.HERMETIC_REFUSAL
+    assert sb.HERMETIC_REFUSAL == f"{MODE}=stub: the surprisal backend is disabled."
+
+
+@pytest.mark.parametrize("launcher,extra,label", S10_LAUNCHERS)
+def test_surprisal_launcher_mode_off_still_probes_torch(harness, launcher, extra, label):
+    proc = harness(launcher, "target.txt", *extra, mode=None)
+    assert proc.returncode == 2, proc.stderr
+    assert "torch" in harness.markers()
+    assert "requirements-surprisal.txt" in proc.stderr
+    assert MODE not in proc.stderr
+
+
+def test_structural_shuffle_invalid_scorer_still_wins_under_the_mode(harness):
+    proc = harness("structural_shuffle_audit.py", "target.txt", "--scorer",
+                   "not-a-registered-scorer", mode="stub")
+    assert proc.returncode == 3
+    assert "does not resolve" in proc.stderr
+    assert MODE not in proc.stderr
+    assert harness.markers() == []

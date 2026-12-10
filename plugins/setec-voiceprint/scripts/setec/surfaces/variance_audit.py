@@ -66,6 +66,7 @@ from preprocessing import (
 )
 from setec.core.textprims import FUNCTION_WORDS  # type: ignore
 from setec.core import dependency_primitives as _dependency_primitives
+from setec.core.hermetic import stub_active
 from setec.core.compression_thresholds import (  # noqa: F401 -- re-exported
     COMPRESSION_HEURISTICS,
     POS_BIGRAM_KL_HEURISTIC,
@@ -101,12 +102,19 @@ except ImportError:
 HAS_SPACY = _dependency_primitives.HAS_SPACY
 _NLP = _dependency_primitives._NLP
 
-try:
-    from sentence_transformers import SentenceTransformer  # type: ignore
-    _ST_MODEL = None
-    HAS_ST = True
-except ImportError:
+# Legacy MiniLM Tier 3 (CB-13 S2). With the hermetic mode off this is today's
+# import probe, unchanged. With the mode on at import time the package is not
+# imported at all; _st_available() re-reads the mode at call time for a caller
+# that sets it after importing this module.
+_ST_MODEL = None
+if stub_active():
     HAS_ST = False
+else:
+    try:
+        from sentence_transformers import SentenceTransformer  # type: ignore  # noqa: F401
+        HAS_ST = True
+    except ImportError:
+        HAS_ST = False
 
 try:
     from sklearn.feature_extraction.text import TfidfVectorizer  # type: ignore
@@ -491,12 +499,21 @@ def _get_embedding_backend(
     return backend
 
 
+def _st_available() -> bool:
+    """The legacy MiniLM path is usable: the package imported at load time and the
+    hermetic mode is off now. Under the mode every Tier 3 field equals a run on a
+    machine without sentence-transformers (CB-13 S2, rule A)."""
+    return HAS_ST and not stub_active()
+
+
 def _get_st_model():
     global _ST_MODEL
+    # Checked before the module cache, so a model loaded before the mode was set
+    # is not reused under it (spec review A2).
+    if not _st_available():
+        return None
     if _ST_MODEL is not None:
         return _ST_MODEL
-    if not HAS_ST:
-        return None
     try:
         from sentence_transformers import SentenceTransformer
         _ST_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
@@ -583,7 +600,7 @@ def adjacent_sentence_cosine(  # noqa: PLR0913
     # compat with operators who haven't migrated to --embedding-model
     # and any prior cached survey JSON that pins the "all-MiniLM-L6-v2"
     # method string.
-    model = _get_st_model() if HAS_ST else None
+    model = _get_st_model() if _st_available() else None
     if model is not None:
         try:
             import numpy as np  # type: ignore
@@ -1139,7 +1156,7 @@ def audit_text(
         }
     if do_tier3:
         out["tier3"] = {
-            "available": HAS_ST or HAS_SKLEARN,
+            "available": _st_available() or HAS_SKLEARN,
             "adjacent_cosine": (
                 adjacent_sentence_cosine(
                     sentences,
@@ -1148,7 +1165,7 @@ def audit_text(
                     embedding_dtype=embedding_dtype,
                     embedding_device=embedding_device,
                 )
-                if (HAS_ST or HAS_SKLEARN) else None
+                if (_st_available() or HAS_SKLEARN) else None
             ),
         }
     if do_tier4:
