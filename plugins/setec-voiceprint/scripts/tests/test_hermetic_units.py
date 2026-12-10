@@ -280,6 +280,19 @@ def test_minilm_is_not_constructed_under_the_mode(monkeypatch):
     assert on == _tier3(monkeypatch, mode=False, has_st=False, cached=None)
 
 
+def test_minilm_probe_imported_under_the_mode_runs_once_the_mode_clears(monkeypatch):
+    """Review P2: importing under the mode must not disable MiniLM for the module's
+    lifetime. The probe is deferred, and runs as before on the first mode-off call."""
+    monkeypatch.setattr(va, "HAS_ST", None)            # as left by an import under the mode
+    monkeypatch.setattr(va, "_probe_st", lambda: True)
+    monkeypatch.setenv(MODE, "stub")
+    assert va._st_available() is False
+    assert va.HAS_ST is None                           # not probed under the mode
+    monkeypatch.delenv(MODE)
+    assert va._st_available() is True
+    assert va.HAS_ST is True
+
+
 def test_minilm_mode_off_still_uses_the_cached_model(monkeypatch):
     fake = _RecordingST()
     _tier3(monkeypatch, mode=False, has_st=True, cached=fake)
@@ -316,6 +329,9 @@ def harness(tmp_path):
     for d in (poison, markers, work):
         d.mkdir()
     (poison / "sitecustomize.py").write_text(_SITECUSTOMIZE, encoding="utf-8")
+    # An empty namespace portion: supplies a ``google`` parent when none is installed,
+    # so the hook sees ``google.genai``; it never shadows an installed ``google``.
+    (poison / "google").mkdir()
     (work / "target.txt").write_text(_doc(1), encoding="utf-8")
     with (work / "stories.jsonl").open("w", encoding="utf-8") as f:
         for i in range(2):
@@ -324,7 +340,8 @@ def harness(tmp_path):
     def run(*args: str, mode: str | None) -> subprocess.CompletedProcess:
         for m in markers.iterdir():
             m.unlink()
-        env = {k: v for k, v in os.environ.items() if k != MODE}
+        # Windows upper-cases environment keys, so match the mode key case-insensitively.
+        env = {k: v for k, v in os.environ.items() if k.upper() != MODE.upper()}
         if mode is not None:
             env[MODE] = mode
         env.update(PYTHONPATH=str(poison), CB13_POISON_MARKERS=str(markers),
@@ -455,15 +472,12 @@ def test_surprisal_launcher_refuses_before_the_torch_probe(harness, launcher, ex
     assert harness.markers() == []
 
 
-def test_surprisal_launchers_share_the_backend_message():
+def test_surprisal_launchers_share_the_backend_message(monkeypatch):
     import surprisal_backend as sb  # type: ignore
     backend = sb.SurprisalBackend(model_id="gpt2")
-    os.environ[MODE] = "stub"
-    try:
-        with pytest.raises(sb.SurprisalBackendError) as exc:
-            backend._load()
-    finally:
-        del os.environ[MODE]
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(sb.SurprisalBackendError) as exc:
+        backend._load()
     assert str(exc.value) == sb.HERMETIC_REFUSAL
     assert sb.HERMETIC_REFUSAL == f"{MODE}=stub: the surprisal backend is disabled."
 
@@ -483,4 +497,66 @@ def test_structural_shuffle_invalid_scorer_still_wins_under_the_mode(harness):
     assert proc.returncode == 3
     assert "does not resolve" in proc.stderr
     assert MODE not in proc.stderr
+    assert harness.markers() == []
+
+
+# storyscope_atlas operator steps (S7 batch client, S8 headless claude CLI)
+
+def _atlas():
+    from setec.calibration import storyscope_atlas as sa
+    return sa
+
+
+@pytest.mark.parametrize("argv,what", [
+    (["submit", "--step", "cards", "--max-usd", "1"], "the anthropic batch client"),
+    (["collect", "--step", "cards"], "the anthropic batch client"),
+    (["headless", "--step", "cards", "--claude", "synthetic-claude"], "the headless claude CLI"),
+])
+def test_atlas_network_steps_refuse_before_reading_importing_or_launching(
+        monkeypatch, tmp_path, capsys, argv, what):
+    sa = _atlas()
+
+    def tripwire(*_a, **_k):
+        raise AssertionError("tripwire: reached past the hermetic check")
+
+    class _Poison(types.ModuleType):
+        def __getattr__(self, name):
+            raise AssertionError(f"tripwire: anthropic.{name} touched")
+
+    monkeypatch.setitem(sys.modules, "anthropic", _Poison("anthropic"))
+    for name in ("check_budget", "_verified_meta", "_state", "_read_jsonl"):
+        monkeypatch.setattr(sa, name, tripwire)
+    monkeypatch.setattr(sa.shutil, "which", tripwire)
+    monkeypatch.setattr(sa.subprocess, "run", tripwire)
+    monkeypatch.setenv(MODE, "stub")
+    rc = sa.main([argv[0], "--run", str(tmp_path / "run"), *argv[1:]])
+    assert rc == 2
+    assert capsys.readouterr().err.strip() == f"refused: {MODE}=stub: {what} is disabled."
+
+
+@pytest.mark.parametrize("argv", [
+    ["submit", "--step", "cards", "--max-usd", "1"],
+    ["collect", "--step", "cards"],
+    ["headless", "--step", "cards", "--claude", "synthetic-claude"],
+])
+def test_atlas_network_steps_mode_off_unchanged(monkeypatch, tmp_path, capsys, argv):
+    """Mode off on an empty run directory: the step's own validation refuses first,
+    exactly as before, and nothing names the mode."""
+    sa = _atlas()
+    monkeypatch.delenv(MODE, raising=False)
+    rc = sa.main([argv[0], "--run", str(tmp_path / "run"), *argv[1:]])
+    err = capsys.readouterr().err
+    assert rc == 2 and err.startswith("refused: ")
+    assert MODE not in err
+
+
+def test_atlas_cli_refuses_without_import(harness):
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+            "from setec.calibration import storyscope_atlas as m; "
+            "sys.exit(m.main(sys.argv[2:]))")
+    proc = harness("-c", code, str(SCRIPTS), "submit", "--run", "run", "--step", "cards",
+                   "--max-usd", "1", mode="stub")
+    assert proc.returncode == 2, proc.stderr
+    assert proc.stderr.strip() == (
+        f"refused: {MODE}=stub: the anthropic batch client is disabled.")
     assert harness.markers() == []

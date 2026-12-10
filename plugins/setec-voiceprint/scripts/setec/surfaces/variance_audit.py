@@ -104,17 +104,20 @@ _NLP = _dependency_primitives._NLP
 
 # Legacy MiniLM Tier 3 (CB-13 S2). With the hermetic mode off this is today's
 # import probe, unchanged. With the mode on at import time the package is not
-# imported at all; _st_available() re-reads the mode at call time for a caller
-# that sets it after importing this module.
+# imported and HAS_ST stays None (not yet probed); _st_available() re-reads the
+# mode at every call and runs the same import probe at the first mode-off call.
 _ST_MODEL = None
-if stub_active():
-    HAS_ST = False
-else:
+
+
+def _probe_st() -> bool:
     try:
         from sentence_transformers import SentenceTransformer  # type: ignore  # noqa: F401
-        HAS_ST = True
+        return True
     except ImportError:
-        HAS_ST = False
+        return False
+
+
+HAS_ST: bool | None = None if stub_active() else _probe_st()
 
 try:
     from sklearn.feature_extraction.text import TfidfVectorizer  # type: ignore
@@ -503,7 +506,12 @@ def _st_available() -> bool:
     """The legacy MiniLM path is usable: the package imported at load time and the
     hermetic mode is off now. Under the mode every Tier 3 field equals a run on a
     machine without sentence-transformers (CB-13 S2, rule A)."""
-    return HAS_ST and not stub_active()
+    global HAS_ST
+    if stub_active():
+        return False
+    if HAS_ST is None:          # imported under the mode; probe now, as at import
+        HAS_ST = _probe_st()
+    return HAS_ST
 
 
 def _get_st_model():

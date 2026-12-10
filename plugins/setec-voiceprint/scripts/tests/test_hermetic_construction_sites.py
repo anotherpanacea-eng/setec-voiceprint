@@ -165,7 +165,8 @@ def harness(tmp_path):
     def run(script: str, *args: str, mode: str | None) -> subprocess.CompletedProcess:
         for m in markers.iterdir():
             m.unlink()
-        env = {k: v for k, v in os.environ.items() if k != MODE}
+        # Windows upper-cases environment keys, so match the mode key case-insensitively.
+        env = {k: v for k, v in os.environ.items() if k.upper() != MODE.upper()}
         if mode is not None:
             env[MODE] = mode
         env["PYTHONPATH"] = str(poison)
