@@ -103,31 +103,31 @@ All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percen
 
 **Model load alone** (import, `from_pretrained`, move to device; three separate processes each; times are end-to-end process wall time):
 
-| Model | Device | First load in the session | Later loads | Peak RAM | Peak GPU memory |
+| Model | Device | First load in the session | Later loads | Peak RAM (GiB) | Peak GPU memory reserved (GiB) |
 |---|---|---|---|---|---|
-| LUAR-MUD | GPU | 19.2 s | 14.0, 14.5 s | 0.9 GB | 0.34 GB |
-| LUAR-MUD | CPU build | 18.8 s | 6.8, 6.8 s | 0.4 GB | |
-| TinyLlama | GPU (bf16) | 38.1 s | 26.5, 14.0 s | 6.7 GB | 2.1 GB |
-| TinyLlama | CPU build (fp32) | 6.3 s | 6.3, 6.3 s | 0.5 GB | |
+| LUAR-MUD | GPU | 19.2 s | 14.0, 14.5 s | 0.9 | 0.34 |
+| LUAR-MUD | CPU build | 18.8 s | 6.8, 6.8 s | 0.4 | |
+| TinyLlama | GPU (bf16) | 38.1 s | 26.5, 14.0 s | 6.7 | 2.1 |
+| TinyLlama | CPU build (fp32) | 6.3 s | 6.3, 6.3 s | 0.5 | |
 
-The CPU TinyLlama load figures understate the real cost, most likely because the fp32 weights are memory-mapped and read only when inference touches them; the full CPU runs above, at 5.0 to 5.6 GiB, show the cost. The GPU load peaks at 6.7 GiB of RAM, consistent with the fp32 file being read and converted to bf16 in RAM before the move; the probes record the requested dtype and the peak, not the phases. "First load in the session" is not a true cold start: the weights may already have been in the OS file cache, and emptying that cache needs a reboot. Every tool run is a fresh process; importing torch and transformers took 6.6 to 10.2 s in the later GPU load probes.
+The CPU TinyLlama load figures understate the real cost, possibly because the fp32 weights are memory-mapped and read only when inference touches them (the probes record no paging evidence); the full CPU runs above, at 5.0 to 5.6 GiB, show the cost. The GPU load peaks at 6.7 GiB of RAM, consistent with the fp32 file being read and converted to bf16 in RAM before the move; the probes record the requested dtype and the peak, not the phases. "First load in the session" is not a true cold start: the weights may already have been in the OS file cache, and emptying that cache needs a reboot. Every tool run is a fresh process; importing torch and transformers took 6.6 to 10.2 s in the later GPU load probes.
 
 **Runtime disk** (installed size on Code-PC, from `du`, MiB): CPU torch build 528; ROCm torch build 1,209 plus 3,430 of ROCm SDK libraries; transformers about 100; spaCy 90 plus `en_core_web_sm` 15; numpy, SciPy and scikit-learn about 195.
 
 **Notes and limits.**
 - CPU figures use 4 threads (`OMP_NUM_THREADS=4`), half the physical cores, because this machine has powered off under sustained all-core load. A full-thread CPU run would likely be faster.
-- **The GPU torch build was far slower on the CPU in the one case tried.** A single `voice_fingerprint` run at 1,000 words on the ROCm build's CPU path took 608 s, against a 26.8 s median on the CPU torch build. The two stacks also differ in Python (3.12 and 3.13) and transformers (5.5.4 and 5.8.1); the ROCm build reports "MKL not found" in its build configuration, which is the likely cause. That is why the CPU-only rows use a separate CPU torch build, as a CPU-only user would install. Packaging should plan a CPU-tuned torch for machines without a supported GPU and check this before relying on a GPU build's CPU path.
+- **The GPU torch build was far slower on the CPU in the one case tried.** A single `voice_fingerprint` run at 1,000 words on the ROCm build's CPU path took 608 s, against a 26.8 s median on the CPU torch build. The two stacks also differ in Python (3.12 and 3.13) and transformers (5.5.4 and 5.8.1); the ROCm build reports "MKL not found" in its build configuration, a candidate cause that was not isolated. That is why the CPU-only rows use a separate CPU torch build, as a CPU-only user would install. Packaging should plan a CPU-tuned torch for machines without a supported GPU and check this before relying on a GPU build's CPU path.
 - `voice_fingerprint` and `voice_distance` re-read and re-embed the whole baseline on every run, so their fixed cost grows with the baseline. The per-1,000-word figures in the table above are the extra time for a longer draft.
 - GPU memory is the torch allocator's peak reservation. The driver's own overhead is not included.
 - Other sessions' CPU-light jobs ran on the machine during the measurements, as normal on this box. One set of load timings, taken while a disk-size scan ran, was discarded and repeated.
-- **The times are sensitive to other load on the machine.** A one-repeat check of the committed harness (`tools/vp_hw_measure`), run about an hour later while two test suites and several other jobs ran, reproduced every peak-memory figure but took 40 to 120 percent longer (for example CPU surprisal at 20,000 words, 316 s against the 228 s median). The table above is from the quieter run. The check used the same CPU torch build for its CPU cases.
+- **A later check gave longer times.** A one-repeat check of the committed harness (`tools/vp_hw_measure`), about an hour later, covered the core and surprisal phases while two test suites and several other jobs ran. Every peak-memory figure matched within 0.01 GiB. Wall times were longer: surprisal by 39 to 117 percent (CPU at 20,000 words, 316 s against the 228 s median), `voice_distance` by 34 to 53 percent, and punctuation 0.3 to 0.8 s. The driver and the concurrent workload both differed, so the cause is not isolated. The table above is from the earlier, quieter run.
 
 **Still needed before the table is complete:**
 - **Apple-silicon laptop (Code-Mac class).** Exactly:
   1. Copy the inputs from the Dropbox card folder `VP-APP-1/HARDWARE/inputs/` (`baseline/` with eight files and 12,614 words, and the three drafts of exactly 1,000, 5,000 and 20,000 words; the folder's MANIFEST.txt lists the files and word counts to check against).
   2. Install `plugins/setec-voiceprint/requirements.txt` and `requirements-surprisal.txt`, plus `einops`, `psutil` and `en_core_web_sm`. Code-PC ran transformers 5.x although `requirements-surprisal.txt` pins `<5`; record which one the Mac uses.
-  3. While online, put both models in the Hugging Face cache at the revisions Code-PC used: `rrivera1849/LUAR-MUD` at `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (it runs custom model code) and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T` at `59f6f375b26bde864a6ca194a9a3044570490064`.
-  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase luar`, then the same command for the surprisal phase.
+  3. While online, download both models into the Hugging Face cache. The tools load each model's `main`, which on Code-PC resolved to `rrivera1849/LUAR-MUD` at `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (it runs custom model code) and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T` at `59f6f375b26bde864a6ca194a9a3044570490064`. The harness records the cached `main` of each in `machine.json`; if either differs, note it with the results.
+  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase load`, then the same command for the LuAR and surprisal phases.
   5. Then the full run into a new folder: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator mps`, rerun until it exits 0 (three successful repeats of every case), then `--summarize`.
   MPS has no peak memory counter. The harness records the MPS allocations at exit, which are not peaks, and RAM and GPU memory are shared on Apple silicon.
 - **LAPD**, on both machines, once it is registered and its weights and license are verified.

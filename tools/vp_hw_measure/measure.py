@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import re
@@ -121,7 +122,8 @@ def child_load(result: str, which: str, device: str) -> int:
             dt = torch.float32
         dtype = str(dt).replace("torch.", "")
         transformers.AutoTokenizer.from_pretrained(mid)
-        model = transformers.AutoModelForCausalLM.from_pretrained(mid, dtype=dt)
+        # `torch_dtype`, as the surprisal backend passes it (accepted by transformers 4.x and 5.x)
+        model = transformers.AutoModelForCausalLM.from_pretrained(mid, torch_dtype=dt)
     t_load = time.perf_counter()
     model.to(device)
     model.eval()
@@ -165,6 +167,14 @@ def child_machine(result: str, accel: str) -> int:
                                    and torch.backends.mps.is_available())
     except Exception as exc:
         rec["torch_probe_error"] = repr(exc)
+    try:  # which cached snapshot the loaders will resolve (refs/main)
+        from huggingface_hub import constants
+        hub = Path(constants.HF_HUB_CACHE)
+        for mid in MODELS.values():
+            ref = hub / ("models--" + mid.replace("/", "--")) / "refs" / "main"
+            rec[f"cached_main_{mid}"] = ref.read_text().strip() if ref.is_file() else None
+    except Exception as exc:
+        rec["hf_cache_probe_error"] = repr(exc)
     _write_json(Path(result), rec)
     return 0
 
@@ -300,12 +310,14 @@ def run_case(case: dict, out: Path, scripts: Path, threads: str, cpu_python: str
 
 
 def summarize(out: Path, planned: list[dict] | None = None) -> str:
+    wanted = {c["name"] for c in planned} if planned else None
     recs = {}
     for p in sorted(out.glob("*.json")):
         if p.name.endswith((".child.json", ".envelope.json")) or p.name == "machine.json":
             continue
         r = json.loads(p.read_text(encoding="utf-8"))
-        recs[r["name"]] = r
+        if wanted is None or r.get("name") in wanted:  # only cases in the current plan
+            recs[r["name"]] = r
     groups: dict[str, list[dict]] = {}
     for r in recs.values():
         groups.setdefault(r["name"].rsplit("_r", 1)[0], []).append(r)
@@ -353,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--inputs", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--accelerator", default="none",
-                   help="cuda:N, mps, or none (default)")
+                   help="cuda:0, mps, or none (default). Only the first CUDA device is supported.")
     p.add_argument("--scripts", default=str(DEFAULT_SCRIPTS))
     p.add_argument("--threads", type=int, default=4, help="torch/BLAS thread cap (default 4)")
     p.add_argument("--repeats", type=int, default=3)
@@ -367,10 +379,14 @@ def main(argv: list[str] | None = None) -> int:
                         "this at a CPU torch build, as a CPU-only user would install.")
     p.add_argument("--summarize", action="store_true", help="only write summary.md")
     a = p.parse_args(argv)
-    if not re.fullmatch(r"cuda:\d+|mps|none", a.accelerator):
-        p.error("--accelerator must be cuda:N, mps or none")
+    if not re.fullmatch(r"cuda:0|mps|none", a.accelerator):
+        p.error("--accelerator must be cuda:0, mps or none")
     if a.threads < 1 or a.repeats < 1:
         p.error("--threads and --repeats must be positive")
+    if not (math.isfinite(a.case_timeout) and a.case_timeout > 0):
+        p.error("--case-timeout must be a positive number of seconds")
+    if not (math.isfinite(a.cooldown) and a.cooldown >= 0):
+        p.error("--cooldown must be zero or more seconds")
     inputs, out = Path(a.inputs), Path(a.out)
     planned = cases(inputs, a.accelerator, a.repeats, a.phase)
     out.mkdir(parents=True, exist_ok=True)
@@ -378,8 +394,8 @@ def main(argv: list[str] | None = None) -> int:
         (out / "summary.md").write_text(summarize(out, planned), encoding="utf-8")
         print(f"wrote {out / 'summary.md'}")
         return 0
-    missing = [str(inputs / x) for x in ("baseline", *(f"draft_{s}.txt" for s in SIZES))
-               if not (inputs / x).exists()]
+    missing = ([str(inputs / "baseline")] if not (inputs / "baseline").is_dir() else []) + [
+        str(inputs / f"draft_{s}.txt") for s in SIZES if not (inputs / f"draft_{s}.txt").is_file()]
     if missing:
         p.error("inputs missing: " + ", ".join(missing))
     threads = str(a.threads)
@@ -387,8 +403,11 @@ def main(argv: list[str] | None = None) -> int:
         machine = {}
         for label, py in (("main", sys.executable), ("cpu_python", a.cpu_python)):
             tmp = out / f"machine.{label}.tmp.json"
-            subprocess.run([py, __file__, "--child-machine", str(tmp), a.accelerator],
-                           env=child_env(a.accelerator, threads), check=False)
+            try:
+                subprocess.run([py, __file__, "--child-machine", str(tmp), a.accelerator],
+                               env=child_env(a.accelerator, threads), check=False, timeout=600)
+            except subprocess.TimeoutExpired:
+                pass
             machine[label] = (json.loads(tmp.read_text(encoding="utf-8"))
                               if tmp.is_file() else {"error": "probe failed"})
             if tmp.is_file():
