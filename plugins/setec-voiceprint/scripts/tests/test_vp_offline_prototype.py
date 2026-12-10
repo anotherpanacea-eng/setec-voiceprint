@@ -42,6 +42,7 @@ _DRAFT = (
 CANNED_FP_DIST = {"n": 9, "mean": 0.8123, "sd": 0.0456, "min": 0.7012,
                   "p10": 0.7311, "p50": 0.8222, "p90": 0.8777}
 CANNED_WEIGHTED_DELTA = 1.2345
+CANNED_FP_BASELINE_FILES = 3  # e.g. LuAR keeping a README the core tools skip
 
 
 def _claim(surface: str, tag: str) -> dict:
@@ -57,11 +58,13 @@ def _claim(surface: str, tag: str) -> dict:
     }
 
 
-def _envelope(tool: str, surface: str, results: dict, tag: str) -> dict:
+def _envelope(tool: str, surface: str, results: dict, tag: str,
+              n_baseline_files: int = 2) -> dict:
     return {
         "schema_version": "1.0", "task_surface": surface, "tool": tool,
         "version": "test", "available": True,
-        "target": {"path": "draft.txt"}, "baseline": None,
+        "target": {"path": "draft.txt"},
+        "baseline": {"n_files": n_baseline_files, "words": 1000},
         "results": results, "claim_license": _claim(surface, tag),
         "claim_license_rendered": "", "warnings": [f"CANNED-WARNING-{tag}"],
         "ai_status": None,
@@ -74,7 +77,7 @@ def canned_fingerprint() -> dict:
         "cosine_distribution": dict(CANNED_FP_DIST),
         "model_id": "rrivera1849/LUAR-MUD",
         "windowing": {"strategy": "paragraph", "window_size": None},
-    }, "FP")
+    }, "FP", n_baseline_files=CANNED_FP_BASELINE_FILES)
 
 
 def canned_distance() -> dict:
@@ -83,7 +86,11 @@ def canned_distance() -> dict:
                     "band": "CANNED-BAND", "threshold_note": "canned"},
         "families": {"function_words": {"n_features": 100,
                                         "burrows_delta": 0.9876,
-                                        "cosine_distance_to_centroid": 0.0123}},
+                                        "cosine_distance_to_centroid": 0.0123},
+                     "pos_ngrams": {"n_features": 50, "burrows_delta": 8.0,
+                                    "cosine_distance_to_centroid": 0.2,
+                                    "overall_delta_contribution_cap": 5.0,
+                                    "capped_in_overall": True}},
     }, "VD")
 
 
@@ -270,13 +277,13 @@ def _broken(kind: str):
         env["results"]["cosine_distribution"]["n"] = -1
         return "voice_fingerprint", env
     if kind == "cadence_comparison_unavailable":
-        env = _envelope("punctuation_cadence_audit", "smoothing_diagnosis", {
+        env = _envelope("punctuation_cadence_audit", "voice_coherence", {
             "densities_per_1k": {"comma_per_1k": 50.0},
             "baseline_comparison": {"available": False, "reason": "CANNED-baseline empty"},
         }, "PC")
         return "punctuation_cadence_audit", env
     if kind == "cadence_available_string":
-        env = _envelope("punctuation_cadence_audit", "smoothing_diagnosis", {
+        env = _envelope("punctuation_cadence_audit", "voice_coherence", {
             "baseline_comparison": {"available": "false"},
         }, "PC")
         return "punctuation_cadence_audit", env
@@ -285,10 +292,28 @@ def _broken(kind: str):
         env["results"]["overall"]["weighted_delta"] = 10 ** 309
         return "voice_distance", env
     if kind == "cadence_without_distance":
-        env = _envelope("punctuation_cadence_audit", "smoothing_diagnosis", {
+        env = _envelope("punctuation_cadence_audit", "voice_coherence", {
             "baseline_comparison": {"available": True},
         }, "PC")
         return "punctuation_cadence_audit", env
+    if kind == "lone_surrogate_warning":
+        # Reproduced RV-1 P1: the JSON escape decodes to a lone surrogate,
+        # which used to crash the strict UTF-8 write of report.md.
+        text = json.dumps(canned_distance()).replace(
+            "CANNED-WARNING-VD", "CANNED-WARNING-VD \\ud800")
+        assert "\\ud800" in text
+        return "voice_distance", text
+    if kind == "lone_surrogate_reason":
+        return "voice_distance", '{"available": false, "reason": "\\udfff"}'
+    if kind == "wrong_tool":
+        # A valid-looking distance envelope from another producer.
+        env = canned_distance()
+        env["tool"] = "wrong_tool"
+        return "voice_distance", env
+    if kind == "wrong_surface":
+        env = canned_fingerprint()
+        env["task_surface"] = "voice_coherence"
+        return "voice_fingerprint", env
     raise AssertionError(kind)
 
 
@@ -296,6 +321,7 @@ def _broken(kind: str):
     "truncated_json", "results_not_object", "nan_distance", "bool_distance",
     "negative_window_count", "cadence_comparison_unavailable",
     "cadence_available_string", "huge_integer_distance", "cadence_without_distance",
+    "lone_surrogate_warning", "lone_surrogate_reason", "wrong_tool", "wrong_surface",
 ])
 def test_malformed_or_incomplete_envelope_is_absent_not_fatal(monkeypatch, corpus, kind):
     base, draft, out = corpus
@@ -311,6 +337,41 @@ def test_malformed_or_incomplete_envelope_is_absent_not_fatal(monkeypatch, corpu
     assert (out / f"{tool}.json").is_file()  # kept for diagnosis
     if kind == "cadence_comparison_unavailable":
         assert "CANNED-baseline empty" in report
+    if kind.startswith("lone_surrogate"):
+        assert "not valid Unicode" in report
+    if kind == "wrong_tool":
+        assert "came from tool 'wrong_tool'" in report
+        assert "1.234" not in report  # its distance is not shown as a measurement
+
+
+def test_report_states_cap_and_per_tool_baseline_counts(monkeypatch, corpus):
+    base, draft, out = corpus
+    (base / "README.md").write_text(_BASE_A, encoding="utf-8")
+    rc = _run(monkeypatch, FakeRun(), base, draft, "--out-dir", out)
+    assert rc == 0
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "(3 candidate .txt/.md files" in report
+    assert f"Baseline files this tool used: {CANNED_FP_BASELINE_FILES} " in report
+    # the real cadence tool skips README.md, so it reports 2 files
+    cad = json.loads((out / "punctuation_cadence_audit.json").read_text(encoding="utf-8"))
+    assert cad["baseline"]["n_files"] == 2
+    assert "Baseline files this tool used: 2 " in report
+    # the weighted-distance rules and the capped family are stated
+    assert "counts at most its cap" in report and "delta of 0 are left out" in report
+    assert "8.000 (capped at 5.000 in the weighted distance)" in report
+    assert "0.988 (capped" not in report
+
+
+def test_unknown_home_prefix_exits_2_before_any_tool(monkeypatch, corpus):
+    import os
+    base, draft, out = corpus
+    # An unknown ~user leaves the path unexpanded, which pathlib reports
+    # as RuntimeError; simulate that portably.
+    monkeypatch.setattr(os.path, "expanduser", lambda p: p)
+    fake = FakeRun()
+    assert _run(monkeypatch, fake, base, "~nonexistent/draft.txt", "--out-dir", out) == 2
+    assert fake.calls == []
+    assert not out.exists()
 
 
 def test_explain_failure_is_reported_and_measure_stays(monkeypatch, corpus):
