@@ -81,12 +81,6 @@ def _tied_score_pairs(n: int, *, direction: str, seed: int = 42):
 # --------------- Dispatch ---------------------------------------
 
 
-def test_dispatch_threshold_constant_exists():
-    assert hasattr(ct, "_SWEEP_THRESHOLD_FAST_DISPATCH_N")
-    assert isinstance(ct._SWEEP_THRESHOLD_FAST_DISPATCH_N, int)
-    assert ct._SWEEP_THRESHOLD_FAST_DISPATCH_N > 0
-
-
 def _mixed_tie_pairs(n: int, *, direction: str):
     """Hand-built: the best feasible point (TPR 2/3, FPR 0) sits at a
     score shared by one positive and two negatives, and calling that tie

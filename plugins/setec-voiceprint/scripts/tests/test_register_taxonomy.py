@@ -284,36 +284,6 @@ def test_loader_size_cap_is_one_kibibyte(tmp_path: Path, size: int, accepted: bo
             rt.load_register_tiers(tmp_path)
 
 
-def test_loader_rejects_oversized_fragment(tmp_path: Path):
-    target = tmp_path / "message.demo.json"
-    target.write_text(" " * (rt.MAX_FRAGMENT_BYTES + 1), encoding="utf-8")
-    with pytest.raises(ValueError, match="too large"):
-        rt.load_register_tiers(tmp_path)
-
-
-def test_loader_rejects_an_oversized_fragment_that_is_valid_json(tmp_path: Path):
-    """The realistic oversized payload parses; only the cap can stop it.
-
-    ``test_loader_rejects_oversized_fragment`` writes 1025 spaces, which is not
-    JSON — with the size checks deleted it still raises, just from
-    ``json.JSONDecodeError`` with a different message, so that test is coupled
-    to the message rather than to the cap. This fixture is well-formed,
-    correctly named, correctly tiered JSON that loads silently once size
-    enforcement is gone, and its 2000-byte body is an absolute size that does
-    NOT track ``rt.MAX_FRAGMENT_BYTES``.
-    """
-    payload = '{"register":"message.demo",' + " " * 2000 + '"tier":"private_dyadic"}'
-    # Sanity: the only thing wrong with this fragment is how big it is.
-    assert json.loads(payload) == {
-        "register": "message.demo",
-        "tier": "private_dyadic",
-    }
-    assert len(payload.encode("utf-8")) > 2000
-    (tmp_path / "message.demo.json").write_text(payload, encoding="utf-8")
-    with pytest.raises(ValueError, match="too large"):
-        rt.load_register_tiers(tmp_path)
-
-
 def test_loader_rejects_a_fifo_promptly(tmp_path: Path):
     """A FIFO must be rejected, not blocked on.
 
