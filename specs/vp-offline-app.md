@@ -140,7 +140,7 @@ The CPU TinyLlama load figures understate the real cost, possibly because the fp
 **Model load alone:** LUAR-MUD 5.5 s CPU, 5.7 s MPS; TinyLlama 7.3 s CPU, 11.4 s MPS (fp32; 5.0 GiB MPS at exit). Load-phase RSS (0.4 GiB) understates the cost, as on Code-PC.
 
 **Notes and limits.**
-- **LUAR-MUD does not run on MPS.** Its remote `model.py` (`mean_pooling`) calls `.type(token_embeddings.type())`, which raises `ValueError: invalid type: 'torch.mps.FloatTensor'` on the first forward pass; load succeeds. All three MPS cases failed; the CPU path works. Packaging must either run LuAR on the CPU on Macs or ship a patched copy of that file (`.to(token_embeddings.dtype)`).
+- **LUAR-MUD does not run on MPS.** Its remote model code (the model repo's own `mean_pooling` function) calls `.type(token_embeddings.type())`, which raises `ValueError: invalid type: 'torch.mps.FloatTensor'` on the first forward pass; load succeeds. All three MPS cases failed; the CPU path works. Packaging must either run LuAR on the CPU on Macs or ship a patched copy of that file (`.to(token_embeddings.dtype)`).
 - `surprisal_audit` loads fp32 on MPS (bf16 on the Radeon), and its memory comes out of the shared 16 GiB; process RSS does not show it. Tokens scored matched Code-PC (1,621 / 8,081 / 31,890).
 - In the first one-repeat smoke run, the harness's 1 GiB free-memory stop killed the TinyLlama MPS load and the LuAR 20,000-word MPS case on this 16 GiB machine with ordinary apps open; the full run had no stops.
 - `snapshot_download` of either repo fetches both `model.safetensors` and `pytorch_model.bin` (TinyLlama 8.2 GB, LuAR 634 MB in cache); a model pack should fetch the safetensors only.
@@ -152,8 +152,8 @@ The CPU TinyLlama load figures understate the real cost, possibly because the fp
   1. Copy the inputs from the Dropbox card folder `VP-APP-1/HARDWARE/inputs/` (`baseline/` with eight files and 12,614 words, and the three drafts of exactly 1,000, 5,000 and 20,000 words; the folder's MANIFEST.txt lists the files and word counts to check against).
   2. Install `plugins/setec-voiceprint/requirements.txt` and `requirements-surprisal.txt`, plus `einops`, `psutil` and `en_core_web_sm`. Code-PC ran transformers 5.x although `requirements-surprisal.txt` pins `<5`; record which one the Mac uses.
   3. While online, download both models into the Hugging Face cache. The tools load each model's `main`, which on Code-PC resolved to `rrivera1849/LUAR-MUD` at `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (it runs custom model code) and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T` at `59f6f375b26bde864a6ca194a9a3044570490064`. The harness records the cached `main` of each in its machine record; if either differs, note it with the results.
-  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase load`, then the same command for the LuAR and surprisal phases.
-  5. Then the full run into a new folder: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator mps`, rerun until it exits 0 (three successful repeats of every case), then run the same command with `--summarize` added (the summary covers only the plan its flags describe).
+  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase load`, then the same command with `--phase core` and `--phase surprisal`, and LuAR on the CPU only: `--accelerator none --repeats 1 --phase luar` (LuAR fails on MPS; see the notes above).
+  5. Then the full run into a new folder, as the same four phase commands without `--repeats 1`: `--accelerator mps` with `--phase load`, `--phase core` and `--phase surprisal`, and `--accelerator none --phase luar`. Rerun each until it exits 0 (three successful repeats of every case). The harness refuses a rerun into a folder whose inputs, cached model snapshots, scripts, thread cap or `--cpu-python` changed (`run_config.json`); start a new folder instead. Then summarize each phase with its own command plus `--summarize` (for example `--accelerator none --phase luar --summarize`). A summary covers only the plan its flags describe and overwrites `summary.md`, so copy each one aside before the next.
   MPS has no peak memory counter. The harness records the MPS allocations at exit, which are not peaks, and RAM and GPU memory are shared on Apple silicon.
 - **LAPD**, on both machines, once it is registered and its weights and license are verified.
 - A true cold-start load (after a reboot) on each machine, if the owner wants it; not measured here.
@@ -196,7 +196,7 @@ On a clean machine with networking **disabled** before install:
 | 1 | Packaging | A, a desktop shell with a Python sidecar |
 | 2 | Install route | (b) base app plus model packs, with an offline file option |
 | 3 | Additional alpha membership | Minimum fixed by the owner: LuAR, LAPD and surprisal. Proposed additions: the first workflow's core tools. Resolve LAPD readiness before alpha acceptance; it is not deferred. |
-| 4 | Authorize the hardware measurement run | **Decided 2026-12-09: authorized.** Code-PC measured (see Hardware); the Apple-silicon run and LAPD remain |
+| 4 | Authorize the hardware measurement run | **Decided 2026-12-09: authorized.** Code-PC measured 2026-12-09 and Code-Mac (Apple silicon) 2026-12-10, with LuAR on the Mac measured on the CPU only, since it fails on MPS (see Hardware); LAPD remains |
 | 5 | Acceptance bar | Disconnected real-model acceptance as above |
 
 ## Not in scope

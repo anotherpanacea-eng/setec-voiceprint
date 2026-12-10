@@ -18,7 +18,10 @@ Use a fresh OUT folder per machine and configuration.
 Safety: one measured process at a time; free RAM must be >= 4 GiB before a
 case; a case is killed if free RAM drops below 1 GiB or it exceeds
 --case-timeout; a cooldown follows each heavy case; torch/BLAS threads are
-capped (default 4). Resumable: only cases that succeeded are skipped.
+capped (default 4). Resumable: only cases that succeeded are skipped, and a
+rerun is refused (exit 2) when the inputs, the cached model snapshots, the
+scripts folder, the thread cap or --cpu-python differ from the folder's
+``run_config.json``, so one folder never pools two configurations.
 Exit status 0 only when every planned case has succeeded.
 """
 
@@ -226,6 +229,55 @@ def cases(inputs: Path, accel: str, repeats: int, phase: str) -> list[dict]:
     return out
 
 
+def _cached_main(mid: str) -> str | None:
+    """The snapshot id the offline loaders resolve for ``mid`` (refs/main)."""
+    try:
+        from huggingface_hub import constants
+        ref = Path(constants.HF_HUB_CACHE) / ("models--" + mid.replace("/", "--")) / "refs" / "main"
+        return ref.read_text(encoding="utf-8").strip() if ref.is_file() else None
+    except Exception as exc:
+        return f"probe failed: {exc!r}"
+
+
+def run_config(inputs: Path, scripts: Path, threads: int, cpu_python: str) -> dict:
+    """What every case in one OUT folder must share. Plain fields, no hashes:
+    each input file's size and modification time, and each model's cached
+    ``main`` snapshot. The accelerator and phase are not here: case names
+    carry the device, so one folder may hold several phases."""
+    files = {}
+    base = inputs / "baseline"
+    for f in sorted(base.glob("*.txt")) + sorted(base.glob("*.md")):
+        st = f.stat()
+        files[f"baseline/{f.name}"] = [st.st_size, st.st_mtime_ns]
+    for size in SIZES:
+        f = inputs / f"draft_{size}.txt"
+        st = f.stat()
+        files[f.name] = [st.st_size, st.st_mtime_ns]
+    return {"inputs": str(inputs.resolve()), "input_files": files,
+            "model_snapshots": {mid: _cached_main(mid) for mid in MODELS.values()},
+            "scripts": str(scripts.resolve()), "threads_cap": threads,
+            "cpu_python": cpu_python}
+
+
+def check_run_config(out: Path, config: dict) -> str | None:
+    """Record the config on a fresh folder; on a rerun, name what changed."""
+    path = out / "run_config.json"
+    if not path.is_file():
+        has_cases = any(not p.name.endswith((".child.json", ".envelope.json"))
+                        and p.name != "machine.json" for p in out.glob("*.json"))
+        if has_cases:
+            return ("this folder has case records but no run_config.json, so a "
+                    "resume cannot be checked; use a new --out folder")
+        _write_json(path, config)
+        return None
+    old = json.loads(path.read_text(encoding="utf-8"))
+    changed = sorted(k for k in set(old) | set(config) if old.get(k) != config.get(k))
+    if changed:
+        return ("this folder was run with different " + ", ".join(changed) +
+                " (see run_config.json); use a new --out folder")
+    return None
+
+
 def child_env(device: str, threads: str) -> dict:
     env = dict(os.environ)
     env.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
@@ -265,8 +317,17 @@ def run_case(case: dict, out: Path, scripts: Path, threads: str, cpu_python: str
         proc = subprocess.Popen(argv, env=child_env(case["device"], threads),
                                 stdout=subprocess.DEVNULL, stderr=err)
         min_free, aborted = free_before, None
+        t_end = None
         try:
-            while proc.poll() is None:
+            while True:
+                try:
+                    # wait() returns as soon as the child exits, so the wall
+                    # time does not include the RAM-sampling interval
+                    proc.wait(timeout=0.25)
+                    t_end = time.perf_counter()
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
                 avail = psutil.virtual_memory().available
                 min_free = min(min_free, avail)
                 if avail < GIB:
@@ -276,12 +337,13 @@ def run_case(case: dict, out: Path, scripts: Path, threads: str, cpu_python: str
                 if aborted:
                     proc.kill()
                     break
-                time.sleep(0.25)
         finally:
             if proc.poll() is None:  # interrupted: never leave a model process behind
                 proc.kill()
             proc.wait()
-    rec = {**case, "argv": argv, "outer_wall_seconds": round(time.perf_counter() - t0, 3),
+    if t_end is None:
+        t_end = time.perf_counter()
+    rec = {**case, "argv": argv, "outer_wall_seconds": round(t_end - t0, 3),
            "returncode": proc.returncode, "aborted": aborted, "cpu_python_used": py,
            "system_free_ram_before_bytes": free_before, "system_min_free_ram_bytes": min_free,
            "threads_cap": threads, "finished_at": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -314,7 +376,8 @@ def summarize(out: Path, planned: list[dict] | None = None) -> str:
     wanted = {c["name"] for c in planned} if planned else None
     recs = {}
     for p in sorted(out.glob("*.json")):
-        if p.name.endswith((".child.json", ".envelope.json")) or p.name == "machine.json":
+        if (p.name.endswith((".child.json", ".envelope.json"))
+                or p.name in ("machine.json", "run_config.json")):
             continue
         r = json.loads(p.read_text(encoding="utf-8"))
         if wanted is None or r.get("name") in wanted:  # only cases in the current plan
@@ -399,6 +462,10 @@ def main(argv: list[str] | None = None) -> int:
         str(inputs / f"draft_{s}.txt") for s in SIZES if not (inputs / f"draft_{s}.txt").is_file()]
     if missing:
         p.error("inputs missing: " + ", ".join(missing))
+    problem = check_run_config(out, run_config(inputs, Path(a.scripts), a.threads, a.cpu_python))
+    if problem:
+        print(f"REFUSED: {problem}", flush=True)
+        return 2
     threads = str(a.threads)
     if not (out / "machine.json").is_file():  # probed in a child, under the run's env
         machine = {}
