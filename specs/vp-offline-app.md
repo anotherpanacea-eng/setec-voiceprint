@@ -124,10 +124,10 @@ The CPU TinyLlama load figures understate the real cost, most likely because the
 
 **Still needed before the table is complete:**
 - **Apple-silicon laptop (Code-Mac class).** Exactly:
-  1. Copy the inputs from the Dropbox card folder `VP-APP-1/HARDWARE/inputs/` (`baseline/` with eight files and 12,614 words, and `draft_1k.txt`, `draft_5k.txt`, `draft_20k.txt` of exactly 1,000, 5,000 and 20,000 words; `inputs/MANIFEST.txt` lists the files and word counts to check against).
+  1. Copy the inputs from the Dropbox card folder `VP-APP-1/HARDWARE/inputs/` (`baseline/` with eight files and 12,614 words, and the three drafts of exactly 1,000, 5,000 and 20,000 words; the folder's MANIFEST.txt lists the files and word counts to check against).
   2. Install `plugins/setec-voiceprint/requirements.txt` and `requirements-surprisal.txt`, plus `einops`, `psutil` and `en_core_web_sm`. Code-PC ran transformers 5.x although `requirements-surprisal.txt` pins `<5`; record which one the Mac uses.
   3. While online, put both models in the Hugging Face cache at the revisions Code-PC used: `rrivera1849/LUAR-MUD` at `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (it runs custom model code) and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T` at `59f6f375b26bde864a6ca194a9a3044570490064`.
-  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase luar`, then the same with `--phase surprisal`.
+  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase luar`, then the same command for the surprisal phase.
   5. Then the full run into a new folder: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator mps`, rerun until it exits 0 (three successful repeats of every case), then `--summarize`.
   MPS has no peak memory counter. The harness records the MPS allocations at exit, which are not peaks, and RAM and GPU memory are shared on Apple silicon.
 - **LAPD**, on both machines, once it is registered and its weights and license are verified.
