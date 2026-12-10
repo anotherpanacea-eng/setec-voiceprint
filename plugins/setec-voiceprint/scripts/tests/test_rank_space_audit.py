@@ -207,11 +207,10 @@ def test_text_too_long_is_input_error_subclass():
     assert issubclass(ra.RankSpaceTextTooLongError, ra.RankSpaceInputError)
 
 
-# Pin the actual import footprint so the module docstring's import claim can't
-# drift. rank_space_signals is genuinely torch-free; rank_space_audit is NOT
-# (it pulls stylometry_core -> torch via the word_tokens import). Asserting both
-# in one subprocess keeps the docstring honest.
-def test_import_footprint_is_pinned():
+# rank_space_signals is the stdlib-clean helper: importing it in a fresh
+# process must not pull in torch. (What rank_space_audit itself imports, and
+# when, is an implementation choice and is not pinned here.)
+def test_signals_helper_imports_without_torch():
     code = textwrap.dedent(
         f"""
         import sys
@@ -219,10 +218,6 @@ def test_import_footprint_is_pinned():
         import rank_space_signals  # the stdlib-clean helper
         assert "torch" not in sys.modules, (
             "rank_space_signals must stay torch-free"
-        )
-        import rank_space_audit  # the registered surface
-        assert "stylometry_core" in sys.modules, (
-            "rank_space_audit imports stylometry_core (word_tokens) at module top"
         )
         print("ok")
         """

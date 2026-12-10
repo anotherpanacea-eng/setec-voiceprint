@@ -87,21 +87,36 @@ def test_dispatch_threshold_constant_exists():
     assert ct._SWEEP_THRESHOLD_FAST_DISPATCH_N > 0
 
 
-def test_small_n_uses_loop_path():
-    """Below dispatch threshold: loop path. The marker is the
-    presence of the ``candidates`` log on failure (only the loop
-    path emits this)."""
-    pairs = _separable_pairs(
-        ct._SWEEP_THRESHOLD_FAST_DISPATCH_N - 100, direction="gt",
-    )
-    # Force the failure branch with an unreachable FPR target.
-    result = ct.sweep_threshold(pairs, "gt", fpr_target=1e-12)
-    # Sub-resolution FPR: short-circuits BEFORE either dispatch
-    # path runs. Don't use this case for dispatch detection.
-    # Instead, run a feasible target and confirm available=True
-    # and the result shape is the loop path's (no quirks).
-    result = ct.sweep_threshold(pairs, "gt", fpr_target=0.05)
+@pytest.mark.parametrize("direction", ["gt", "lt"])
+@pytest.mark.parametrize("make_pairs", [_separable_pairs, _tied_score_pairs])
+def test_small_n_operating_point_is_best_feasible(direction, make_pairs):
+    """The documented contract, checked from outside: the returned
+    threshold meets the FPR target, its reported rates are the rates
+    that threshold actually gives on the pairs, and no observed score
+    used as a threshold reaches a higher TPR within the target.
+    ('gt' calls a pair positive when score > threshold; 'lt' when
+    score < threshold.)"""
+    pairs = make_pairs(300, direction=direction)
+    target = 0.05
+    result = ct.sweep_threshold(pairs, direction, fpr_target=target)
     assert result["available"] is True
+
+    def rates(t):
+        pos = [(s > t) if direction == "gt" else (s < t) for _, s in pairs]
+        n_pos = sum(1 for y, _ in pairs if y == 1)
+        n_neg = len(pairs) - n_pos
+        tp = sum(1 for (y, _), p in zip(pairs, pos) if p and y == 1)
+        fp = sum(1 for (y, _), p in zip(pairs, pos) if p and y == 0)
+        return tp / n_pos, fp / n_neg
+
+    tpr, fpr = rates(result["threshold"])
+    assert fpr <= target
+    assert result["fpr"] == pytest.approx(fpr)
+    assert result["tpr"] == pytest.approx(tpr)
+    best_feasible_tpr = max(
+        t_tpr for t_tpr, t_fpr in (rates(s) for _, s in pairs) if t_fpr <= target
+    )
+    assert result["tpr"] == pytest.approx(best_feasible_tpr)
 
 
 # --------------- Operating-point equivalence ---------------------

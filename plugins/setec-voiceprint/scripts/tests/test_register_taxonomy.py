@@ -258,16 +258,30 @@ def test_loader_rejects_symlink_fragment(tmp_path: Path):
         rt.load_register_tiers(registry)
 
 
-def test_max_fragment_bytes_is_pinned_to_its_literal_value():
-    """The cap's VALUE has to be pinned, not just its existence.
+def _valid_fragment_of_size(size: int) -> str:
+    head = '{"register":"message.demo",'
+    tail = '"tier":"private_dyadic"}'
+    return head + " " * (size - len(head) - len(tail)) + tail
 
-    Every other size assertion in this file sizes its fixture off
-    ``rt.MAX_FRAGMENT_BYTES``, so raising the cap raises the fixtures with it
-    and the suite stays green — a 1024x widening would read as a no-op. The
-    constant appears nowhere else in the repo, so this literal is the only
-    place the bound is stated twice.
+
+@pytest.mark.parametrize("size,accepted", [(1024, True), (1025, False)])
+def test_loader_size_cap_is_one_kibibyte(tmp_path: Path, size: int, accepted: bool):
+    """The 1 KiB ceiling, observed through the loader.
+
+    Sizes are absolute literals, not ``rt.MAX_FRAGMENT_BYTES``: the other size
+    fixtures in this file track the constant, so only an absolute boundary
+    notices the cap being widened (or narrowed). The fragment is otherwise
+    valid, so size is the only reason it can be refused.
     """
-    assert rt.MAX_FRAGMENT_BYTES == 1024
+    payload = _valid_fragment_of_size(size)
+    assert len(payload.encode("utf-8")) == size
+    assert json.loads(payload) == {"register": "message.demo", "tier": "private_dyadic"}
+    (tmp_path / "message.demo.json").write_text(payload, encoding="utf-8")
+    if accepted:
+        assert dict(rt.load_register_tiers(tmp_path)) == {"message.demo": "private_dyadic"}
+    else:
+        with pytest.raises(ValueError, match="too large"):
+            rt.load_register_tiers(tmp_path)
 
 
 def test_loader_rejects_oversized_fragment(tmp_path: Path):
