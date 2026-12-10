@@ -14,7 +14,7 @@ What it measures, per the spec's protocol:
 
 ```
 python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator mps
-python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --summarize
+python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator mps --summarize
 ```
 
 - `INPUTS` holds `baseline/` (the eight Oliphant excerpts, about 12,600 words) and `draft_1k.txt`, `draft_5k.txt`, `draft_20k.txt` (Oliphant, *Merkland*, Project Gutenberg #43811). Use the same files on every machine so the figures compare; Code-PC's set is in the Dropbox card folder `VP-APP-1/HARDWARE/inputs/`.

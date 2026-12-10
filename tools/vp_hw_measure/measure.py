@@ -8,7 +8,8 @@ not registered, so it is not measured (and nothing stands in for it).
 
     python3 tools/vp_hw_measure/measure.py --inputs DIR --out DIR \\
         --accelerator cuda:0|mps|none [--threads 4] [--phase all]
-    python3 tools/vp_hw_measure/measure.py --inputs DIR --out DIR --summarize
+    python3 tools/vp_hw_measure/measure.py --inputs DIR --out DIR \
+        --accelerator SAME_AS_RUN [--phase SAME] [--repeats SAME] --summarize
 
 INPUTS must hold ``baseline/`` (.txt files) and ``draft_1k.txt``,
 ``draft_5k.txt``, ``draft_20k.txt`` (public-domain text; see README).
@@ -377,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="interpreter for CPU-only model cases (default: this one). On a "
                         "machine whose torch is a GPU build with a poor CPU path, point "
                         "this at a CPU torch build, as a CPU-only user would install.")
-    p.add_argument("--summarize", action="store_true", help="only write summary.md")
+    p.add_argument("--summarize", action="store_true", help="only write summary.md, for the plan given by the same --accelerator, --phase and --repeats as the run")
     a = p.parse_args(argv)
     if not re.fullmatch(r"cuda:0|mps|none", a.accelerator):
         p.error("--accelerator must be cuda:0, mps or none")
