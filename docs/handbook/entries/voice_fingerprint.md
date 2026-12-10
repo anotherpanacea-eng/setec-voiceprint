@@ -142,6 +142,7 @@ This block is the `two_corpus` run's. The real `single` and `n_way` runs (4b) pr
 - **Video:** VP-VID-1 V1 (planned, not made).
 - **Specs:** `specs/02-voice-fingerprint-embedding.md`, `specs/28-styledistance-encoder-upgrade.md`.
 - **CLI:** the scripts catalog has no `voice_fingerprint.py` section yet; the script's `--help` is the reference.
+- **Concepts:** [Surprisal and baseline comparison](../concepts/03-surprisal-and-baseline-comparison.md), voice-distance section (Burrows Delta and cosine, the feature-based counterparts to LuAR).
 
 ## Open items
 

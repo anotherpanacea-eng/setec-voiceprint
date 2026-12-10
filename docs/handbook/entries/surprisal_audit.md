@@ -159,6 +159,7 @@ Quoted verbatim from the real Federalist No. 10 run's envelope (`examples/surpri
 - **Video:** VP-VID-1 V2, the surprisal explainer: a pilot made 2026-12-09, not yet bundled or published. It was re-rendered with the real TinyLlama numbers above; the first, illustrative cut is kept as superseded. Its transcript, captions and claims ledger ship with the video. This line becomes a link to the bundled transcript when the app packages the video.
 - **CLI:** scripts catalog, `plugins/setec-voiceprint/scripts/README.md`, section `surprisal_audit.py`.
 - **Signals:** glossary, `plugins/setec-voiceprint/references/signals-glossary.md`, section "Tier 4: Surprisal signals".
+- **Concepts:** [Surprisal and baseline comparison](../concepts/03-surprisal-and-baseline-comparison.md), Tier 4 section.
 
 ## Open items
 

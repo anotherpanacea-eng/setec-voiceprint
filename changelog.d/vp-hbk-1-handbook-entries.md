@@ -7,6 +7,7 @@ The first offline handbook entries (VP-HBK-1), as draft Markdown in `docs/handbo
   - surprisal: TinyLlama on the *Pride and Prejudice* opening and *Federalist* No. 10;
   - LuAR: *Federalist* papers, in all three modes.
 - **The first draft's illustrative surprisal example** is kept, marked superseded.
+- **Concepts pages** (`docs/handbook/concepts/`): five pages of signal-level teaching adapted from the maintainer's signals primer, with every number checked against the shipped code or glossary, and the glossary-versus-code disagreements stated.
 - **`BUILD-PLAN.md`** lists the remaining gaps and the discrepancies found between the cards, glossary, scripts catalog and code.
 
 No code, card or behavior changes.

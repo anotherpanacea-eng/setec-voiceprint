@@ -4,11 +4,12 @@
 
 - **Card:** VP-HBK-1. Companion card VP-VID-1 (`specs/vp-explainer-videos.md`).
 - **Owner instruction, Dec 9:** start with the existing handbook material, keep the sound entries, fill the gaps, and flag private-primer passages before any public reuse.
+- **Owner ruling, Dec 9 (later):** reuse the primer broadly as the handbook's foundation, after checking it for private-corpus material and fixing the flagged factual problems.
 - **Base:** setec-voiceprint `origin/main` at `029bc444`, plugin version 1.133.0.
 
 ## What "the existing handbook" is today
 
-There is no `docs/handbook/` yet. The handbook material that exists is spread over four public sources and one private one:
+Before this card there was no `docs/handbook/`. The handbook material that existed was spread over four public sources and one private one:
 
 | Source | State for the alpha entries | Kept as |
 |---|---|---|
@@ -16,7 +17,7 @@ There is no `docs/handbook/` yet. The handbook material that exists is spread ov
 | Signals glossary, Tier 4 section | Sound for the three surprisal signals' paths and definitions. Their status reads `literature_anchored` (DivEye), while the Tier 4 threshold registry that uses the same paths says `empirically_oriented` (see "Discrepancies"). There is no signal row for the LuAR cosine; the glossary mentions it only inside the `embedding_attribution` note. | The signal index for surprisal. LuAR's signal row is a gap. |
 | Scripts catalog, `surprisal_audit.py` section | Mostly sound. Two claims conflict with the code (see "Discrepancies"). There is no `voice_fingerprint.py` section. | Linked for CLI detail |
 | Claim-license builders in the surface code | Sound. They are the only source for section 8. | Quoted verbatim from a run's envelope |
-| The maintainer's private primer | Partial. It has surprisal teaching prose and no LuAR section. Several passages can't be reused as they stand. | Not reused. The passage-by-passage flag list is kept outside the repo, because it quotes private text. |
+| The maintainer's private primer | Long-form teaching prose for most signal families, with no LuAR section. After the owner's reuse ruling, it was checked for private-corpus material and the few passages that drew on it were dropped. | Adapted into the five `concepts/` pages. Every number was rechecked against the code or glossary. Detector framing, unsourced illustrative numbers, "partial AI involvement" readings, maintainer-only pointers and revision advice were removed. The exclusion list is kept outside the repo. |
 
 ## Gap list, alpha first
 
@@ -41,6 +42,10 @@ Alpha candidates are LuAR, surprisal and LAPD (the planning spec's tier table an
 - **Section 2's footprint** comes from measured package and model sizes, as the planning spec asks.
 - **Footprints** were measured on Code-PC (Windows, ROCm) and are labelled as one machine's figures.
 
+## Concepts pages
+
+`concepts/01` to `concepts/05` carry the signal-level teaching: an introduction, then one page per signal family group. They map to the planning spec's concepts material, not to the nine-section tool template; the tool entries link to them. Each signal keeps its metadata line from the glossary, the shipped threshold where one exists, and a statement where the glossary and the code disagree.
+
 ## Discrepancies found (reported, not fixed here)
 
 - `surprisal_audit` card: the `do_not_use_when` footprint, "about 1.5 to 2 GB" for transformers and torch, leaves out the default model's weights. TinyLlama's cached safetensors file is 4.40 GB (fp32) on Code-PC.
@@ -51,6 +56,16 @@ Alpha candidates are LuAR, surprisal and LAPD (the planning spec's tier table an
 - Status: the card calls the tool `heuristic`. The glossary calls the three signals `literature_anchored` (DivEye), while the threshold registry entries for the same paths say `empirically_oriented`, with provenance from this repo's 2026-05-18 MAGE 5K polarity audit. That audit found the AI-detection direction against a curated-human comparator runs opposite to the smoothing default. The entry shows the card's and glossary's statuses, as the planning spec asks, and reports the registry's.
 - `voice_fingerprint` card: both directory flags are listed as optional, but `--impostor-dir` without `--baseline-dir` is an error (n-way mode needs a candidate). The entry states the dependency.
 - The scripts catalog has no `voice_fingerprint.py` section.
+- Found while adapting the concepts pages (each is also stated on the page concerned):
+  - the glossary's status table adds up to 104, against its stated 105;
+  - `comma_period_share`: the glossary formula ((periods + semicolons) over (periods + semicolons + commas)) and the code's quantity ((commas + periods) over all seven marks) are different measures;
+  - `adjacent_cosine.mean`: the glossary says up-polarity and `heuristic`; the registry has 0.60 less-than, `empirically_oriented`, MAGE provenance;
+  - length floors differ between the glossary (stated in tokens or sentences) and the registry (word counts, checked against `n_words`) for `sentence_length_sd` (200 tokens vs 5000 words), `mdd_sd` (200 tokens vs 300 words) and the adjacent-cosine signals;
+  - per-1,000 units: several glossary rows say tokens where the code divides by words (stance, interruption grammar, AIC-7);
+  - `pos_bigram_entropy`: the glossary's "typically 7-9 bits" exceeds the maximum (about 8.17 bits) for the 17 coarse tags the code uses;
+  - professional parallel stack: glossary "2+ adjacent paragraphs", code requires 3 or more;
+  - phraseology list sizes: slot frames 12 in code vs about 20 in the glossary; stance frames 7 vs about 8;
+  - mimicry survival rate is a fraction of distinct phrases (at most 1) in code; the default cutoff is 0.6.
 
 ## Not in this build
 
