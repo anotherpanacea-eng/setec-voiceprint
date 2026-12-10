@@ -71,16 +71,16 @@ Until these blockers are resolved and its offline implementation passes acceptan
 - **Runtime:** no network. Models load from the app's local store only, never a remote hub at run time.
 - **Testing without models:** the built hermetic mode (`setec_hermetic_backend=stub`) already refuses the judge, embedding and surprisal backends before import, and CB-13 closes the remaining construction sites. App CI uses it. Hermetic tests prove refusals and plumbing, not real-model behavior.
 
-## Hardware (Code-PC measured 2026-12-09; Apple silicon still needed)
+## Hardware (Code-PC measured 2026-12-09; Apple silicon measured 2026-12-10)
 
-The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, the Windows x86 reference machine, is measured below. The Apple-silicon laptop is not yet measured, and LAPD cannot be measured until it exists. Figures are wall time per run (process start to exit), median of three repeats, with 4 CPU threads (see the notes). Memory is in GiB (2^30 bytes), the maximum over the repeats.
+The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, the Windows x86 reference machine, is measured below. The Apple-silicon laptop (Code-Mac) is measured in its own section below, and LAPD cannot be measured until it exists. Figures are wall time per run (process start to exit), median of three repeats, with 4 CPU threads (see the notes). Memory is in GiB (2^30 bytes), the maximum over the repeats.
 
 | Tool | Disk | Peak RAM (Code-PC) | Time per 1,000 words, CPU only (Code-PC) | Reference machines |
 |---|---|---|---|---|
-| `voice_fingerprint` (LUAR-MUD) | weights 330 MB (`model.safetensors`; the cache also holds a 330 MB `pytorch_model.bin` the tool does not need), plus the runtime | CPU: 3.1 GiB at 1,000 and 5,000 words, 6.5 GiB at 20,000. GPU: 1.1 GiB RAM and 3.1 to 5.5 GiB GPU memory | about 1.8 s per added 1,000 draft words, plus about 25 s fixed (a straight-line fit to the three medians; the fixed part covers start-up, model load and embedding the 12,600-word baseline) | Code-PC measured; Apple silicon needed |
-| `surprisal_audit` (TinyLlama 1.1B) | weights 4.4 GB (fp32 `model.safetensors`), plus the runtime | CPU: 5.0 to 5.6 GiB. GPU: 6.7 GiB RAM and 2.8 to 3.5 GiB GPU memory | about 11 s per 1,000 words, plus about 8 s fixed (straight-line fit; 1,000 words of this text is about 1,600 tokens) | Code-PC measured; Apple silicon needed |
+| `voice_fingerprint` (LUAR-MUD) | weights 330 MB (`model.safetensors`; the cache also holds a 330 MB `pytorch_model.bin` the tool does not need), plus the runtime | CPU: 3.1 GiB at 1,000 and 5,000 words, 6.5 GiB at 20,000. GPU: 1.1 GiB RAM and 3.1 to 5.5 GiB GPU memory | about 1.8 s per added 1,000 draft words, plus about 25 s fixed (a straight-line fit to the three medians; the fixed part covers start-up, model load and embedding the 12,600-word baseline) | Code-PC and Code-Mac measured |
+| `surprisal_audit` (TinyLlama 1.1B) | weights 4.4 GB (fp32 `model.safetensors`), plus the runtime | CPU: 5.0 to 5.6 GiB. GPU: 6.7 GiB RAM and 2.8 to 3.5 GiB GPU memory | about 11 s per 1,000 words, plus about 8 s fixed (straight-line fit; 1,000 words of this text is about 1,600 tokens) | Code-PC and Code-Mac measured |
 | LAPD (required, blocked) | unknown pending verified artifacts | not measured: blocked | not measured: blocked | measurement awaits registration, weights and licensing resolution; nothing stands in for it |
-| first-workflow `core` tools | `voice_distance`: spaCy 90 MB plus `en_core_web_sm` 15 MB. `punctuation_cadence_audit`: standard library only | `voice_distance` 0.7 to 1.1 GiB; `punctuation_cadence_audit` under 0.05 GiB | `voice_distance` (recomputes stylometric features for draft and baseline; no neural model) about 0.4 s per added 1,000 draft words plus about 23 s fixed (straight-line fit); `punctuation_cadence_audit` 0.3 s per run at every size | Code-PC measured; Apple silicon needed |
+| first-workflow `core` tools | `voice_distance`: spaCy 90 MB plus `en_core_web_sm` 15 MB. `punctuation_cadence_audit`: standard library only | `voice_distance` 0.7 to 1.1 GiB; `punctuation_cadence_audit` under 0.05 GiB | `voice_distance` (recomputes stylometric features for draft and baseline; no neural model) about 0.4 s per added 1,000 draft words plus about 23 s fixed (straight-line fit); `punctuation_cadence_audit` 0.3 s per run at every size | Code-PC and Code-Mac measured |
 
 ### Code-PC results
 
@@ -122,8 +122,33 @@ The CPU TinyLlama load figures understate the real cost, possibly because the fp
 - Other sessions' CPU-light jobs ran on the machine during the measurements, as normal on this box. One set of load timings, taken while a disk-size scan ran, was discarded and repeated.
 - **A later check gave longer times.** A one-repeat check of the committed harness (`tools/vp_hw_measure`), about an hour later, covered the core and surprisal phases while two test suites and several other jobs ran. Every peak-memory figure matched within 0.01 GiB. Wall times were longer: surprisal by 39 to 117 percent (CPU at 20,000 words, 316 s against the 228 s median), `voice_distance` by 34 to 53 percent, and punctuation 0.3 to 0.8 s. The driver and the concurrent workload both differed, so the cause is not isolated. The table above is from the earlier, quieter run.
 
+### Code-Mac (Apple silicon) results
+
+**Machine:** Apple M3 (8 cores), 16 GiB unified memory, macOS 27.3. Python 3.12.15, torch 2.15.0 (default macOS wheel, CPU and MPS in one), transformers 4.55.4 (follows the `<5` pin), tokenizers 0.21.4, spaCy 3.8.21 with `en_core_web_sm`. Cached `main` of both models matched Code-PC. Same inputs and harness, `HF_HUB_OFFLINE=1`, 4 threads.
+
+**Per run, median of three repeats (wall seconds; memory is the maximum over repeats, GiB):**
+
+| Tool | Device | 1,000 words | 5,000 words | 20,000 words | Peak RAM (GiB, by size) | MPS allocated at exit (GiB; not a peak) |
+|---|---|---|---|---|---|---|
+| `voice_fingerprint` | CPU | 12.5 | 14.8 | 24.2 | 3.5 / 4.5 / 5.9 | |
+| `voice_fingerprint` | MPS | fails | fails | fails | | |
+| `surprisal_audit` | CPU | 20.5 | 31.5 | 87.3 | 5.0 / 5.7 / 5.8 | |
+| `surprisal_audit` | MPS | 11.4 | 17.1 | 44.4 | 0.4 (MPS memory not in RSS) | 5.0 / 6.0 / 6.0 |
+| `voice_distance` | CPU | 5.7 | 6.2 | 8.6 | 0.5 / 0.6 / 1.0 | |
+| `punctuation_cadence_audit` | CPU | 0.3 | 0.3 | 0.3 | under 0.05 | |
+
+**Model load alone:** LUAR-MUD 5.5 s CPU, 5.7 s MPS; TinyLlama 7.3 s CPU, 11.4 s MPS (fp32; 5.0 GiB MPS at exit). Load-phase RSS (0.4 GiB) understates the cost, as on Code-PC.
+
+**Notes and limits.**
+- **LUAR-MUD does not run on MPS.** Its remote `model.py` (`mean_pooling`) calls `.type(token_embeddings.type())`, which raises `ValueError: invalid type: 'torch.mps.FloatTensor'` on the first forward pass; load succeeds. All three MPS cases failed; the CPU path works. Packaging must either run LuAR on the CPU on Macs or ship a patched copy of that file (`.to(token_embeddings.dtype)`).
+- `surprisal_audit` loads fp32 on MPS (bf16 on the Radeon), and its memory comes out of the shared 16 GiB; process RSS does not show it. Tokens scored matched Code-PC (1,621 / 8,081 / 31,890).
+- In the first one-repeat smoke run, the harness's 1 GiB free-memory stop killed the TinyLlama MPS load and the LuAR 20,000-word MPS case on this 16 GiB machine with ordinary apps open; the full run had no stops.
+- `snapshot_download` of either repo fetches both `model.safetensors` and `pytorch_model.bin` (TinyLlama 8.2 GB, LuAR 634 MB in cache); a model pack should fetch the safetensors only.
+- Runtime disk: torch 566 MiB, transformers 52, spaCy 22 plus `en_core_web_sm` 15.
+- Plan coverage: load, core and surprisal with `--accelerator mps` and LuAR with `--accelerator none` each exited 0 with three successful repeats of every case.
+
 **Still needed before the table is complete:**
-- **Apple-silicon laptop (Code-Mac class).** Exactly:
+- **Apple-silicon laptop (Code-Mac class): done 2026-12-10, results above; steps kept for reruns.** Exactly:
   1. Copy the inputs from the Dropbox card folder `VP-APP-1/HARDWARE/inputs/` (`baseline/` with eight files and 12,614 words, and the three drafts of exactly 1,000, 5,000 and 20,000 words; the folder's MANIFEST.txt lists the files and word counts to check against).
   2. Install `plugins/setec-voiceprint/requirements.txt` and `requirements-surprisal.txt`, plus `einops`, `psutil` and `en_core_web_sm`. Code-PC ran transformers 5.x although `requirements-surprisal.txt` pins `<5`; record which one the Mac uses.
   3. While online, download both models into the Hugging Face cache. The tools load each model's `main`, which on Code-PC resolved to `rrivera1849/LUAR-MUD` at `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (it runs custom model code) and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T` at `59f6f375b26bde864a6ca194a9a3044570490064`. The harness records the cached `main` of each in its machine record; if either differs, note it with the results.
