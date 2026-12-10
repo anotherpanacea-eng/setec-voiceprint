@@ -80,7 +80,7 @@ from pathlib import Path
 from typing import Any
 
 from setec.paths import find_plugin_root, scripts_dir
-from setec.core.hermetic import MODEL_MODULES, disabled_message, stub_active
+from setec.core.hermetic import MODEL_MODULES, absent_reason, stub_active
 
 SCRIPT_DIR = scripts_dir()
 PLUGIN_ROOT = find_plugin_root()
@@ -565,7 +565,8 @@ def check_python_dep(dep: PythonDep) -> dict[str, Any]:
         return {
             "installed": False,
             "version": None,
-            "error": disabled_message(f"the {dep.import_name} import"),
+            # The message a missing package gives, plus the rule-A suffix.
+            "error": absent_reason(f"No module named '{dep.import_name}'"),
         }
     try:
         mod = importlib.import_module(dep.import_name)

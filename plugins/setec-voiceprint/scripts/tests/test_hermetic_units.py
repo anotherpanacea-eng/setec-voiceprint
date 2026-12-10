@@ -692,9 +692,11 @@ def _biber(harness, mode):
 
 def test_biber_abstains_as_absent_without_import(harness):
     proc, on = _biber(harness, "stub")
+    assert proc.returncode == 3
     assert on["reason_category"] == "missing_dependency", on
     assert harness.markers() == []
-    _, off = _biber(harness, None)                    # the hook makes torch unimportable
+    off_proc, off = _biber(harness, None)              # the hook makes torch unimportable
+    assert off_proc.returncode == 3
     assert "torch" in harness.markers()
     assert _strip_suffix(on.pop("reason")) == off.pop("reason")
     assert on == off
@@ -722,10 +724,12 @@ def _period(harness, mode):
 
 def test_period_ruler_abstains_as_absent_without_import(harness):
     _period_rows(harness)
-    _, on = _period(harness, "stub")
+    on_proc, on = _period(harness, "stub")
+    assert on_proc.returncode == 3
     assert on["reason_category"] == "missing_dependency", on
     assert harness.markers() == []
-    _, off = _period(harness, None)
+    off_proc, off = _period(harness, None)
+    assert off_proc.returncode == 3
     assert "torch" in harness.markers()
     assert _strip_suffix(on.pop("reason")) == off.pop("reason")
     assert on == off
@@ -752,11 +756,6 @@ def test_period_ruler_loader_returns_absent_before_construction(monkeypatch):
 
 # S11 dependency_check (rule A, owner default: report model libraries as absent)
 
-def _survey(harness, mode):
-    proc = harness("dependency_check.py", "--json", mode=mode)
-    return proc, json.loads(proc.stdout)
-
-
 def _deps(survey):
     found = {}
 
@@ -775,24 +774,27 @@ def _deps(survey):
 
 
 def test_dependency_check_reports_model_libraries_absent_without_import(harness):
-    on_proc, on = _survey(harness, "stub")
-    on_torch = harness.attempts("torch")
-    assert "transformers" not in harness.markers()
-    assert "sentence_transformers" not in harness.markers()
-    off_proc, off = _survey(harness, None)            # the hook makes them unimportable
-    off_torch = harness.attempts("torch")
-    # Mode off imports torch once more than the mode on (its own probe); any other
-    # attempt comes from spaCy's thinc probe, which both runs share.
-    assert off_torch == on_torch + 1
-    assert on_proc.returncode == off_proc.returncode
-    deps = _deps(on)
-    for name in hermetic.MODEL_MODULES:
-        for row in deps[name]:
+    """The surprisal tier holds the model libraries and no spaCy, so the mode-on survey
+    must attempt none of them (torch and transformers are in it); mode off (the hook makes them unimportable) attempts
+    them directly. Both report the same missing rows and exit 1."""
+    on_proc, on = _survey_tier(harness, "stub")
+    assert harness.markers() == []
+    off_proc, off = _survey_tier(harness, None)
+    assert {"torch", "transformers"} <= set(harness.markers())
+    assert on_proc.returncode == off_proc.returncode == 1
+    on_deps, off_deps = _deps(on), _deps(off)
+    assert {"torch", "transformers"} <= on_deps.keys()
+    for name in hermetic.MODEL_MODULES & on_deps.keys():
+        for row in on_deps[name]:
             assert row["installed"] is False and row["version"] is None
-            assert row["error"] == f"{MODE}=stub: the {name} import is disabled."
+            assert row["error"] == f"No module named '{name}'" + hermetic.ABSENT_SUFFIX
             row["error"] = None
-    for rows in _deps(off).values():
-        for row in rows:
-            if row["import_name"] in hermetic.MODEL_MODULES:
-                row["error"] = None
+        for row in off_deps.get(name, []):
+            assert row["installed"] is False and row["version"] is None
+            row["error"] = None
     assert on == off
+
+
+def _survey_tier(harness, mode):
+    proc = harness("dependency_check.py", "--tier", "surprisal", "--json", mode=mode)
+    return proc, json.loads(proc.stdout)
