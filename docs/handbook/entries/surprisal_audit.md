@@ -44,7 +44,7 @@ python3 plugins/setec-voiceprint/scripts/surprisal_audit.py draft.txt --sliding-
 - Device: a ROCm GPU. The backend picks the GPU when one is available, but the envelope doesn't record the device.
 - The envelopes are shipped unedited in `docs/handbook/examples/`.
 
-**Reading note.** In these envelopes `target.words` holds the `n_tokens_scored` counter, not a word count: 28 for a 23-word sentence. That counter is the number of scored values plus one (the start token): 27 values for Austen.
+**Reading note.** In these envelopes `target.words` holds the `n_tokens_scored` counter, not a word count: 28 for a 23-word sentence. That counter is `series_length` plus one, added mechanically: 27 values for Austen. For a text that fits in one model context, as here, it equals the number of input tokens including the start token. For a longer text it does not (see 4b).
 
 ### 4a. A short, famous sentence
 
@@ -84,7 +84,7 @@ python3 plugins/setec-voiceprint/scripts/surprisal_audit.py draft.txt --sliding-
 
 | Reported field | Value |
 |---|---|
-| scored values (`series_length`) | 4,340 (the `n_tokens_scored` counter, which adds one for the start token, reads 4,341) |
+| scored values (`series_length`) | 4,340 (`n_tokens_scored` reads 4,341: the audit adds one to the series length mechanically, so it is not the input's token count here; see the note below the table) |
 | `mean_surprisal_bits` | 2.949 |
 | `sd_surprisal_bits` | 3.377 |
 | `autocorrelation.lag_1` | -0.056 (the other reported lags, 2, 3, 5 and 10, run from -0.014 to 0.028) |
@@ -92,6 +92,8 @@ python3 plugins/setec-voiceprint/scripts/surprisal_audit.py draft.txt --sliding-
 | top surprising tokens | "CA" (start of "CAUSES", printed in capitals) 19.95; the heading's "No" 18.55; "centre" 18.42; "conven" 17.27 |
 | sliding windows (200 tokens, stride 100) | 43 windows, the last one 140 values long; window means range from 1.89 to 3.73 bits |
 | provisional band | `typical`, flag `mean_surprisal_low` |
+
+**Why 4,341 is not the token count.** TinyLlama's context is 2,048 positions, so the backend scored this text in three back-to-back chunks with no overlap. Within each chunk the first token has nothing before it, so it gets no surprisal value. The input was therefore 4,343 tokens (including the start token), giving 2,047 + 2,047 + 246 = 4,340 values, and each chunk restarts without the text before it.
 
 **What it shows.** An eighteenth-century human text trips the low-mean flag: its mean of 2.95 bits is under the provisional 3.5-bit line. The band still comes out `typical`, because the SD (above 2.5) and the lag-1 autocorrelation (under 0.10) both point the other way. A provisional flag on human writing is why the band asks for two agreeing signals before it leaves `indeterminate`, and why reading any band needs a user baseline. The top tokens are mostly typography and spelling (capitals, a heading, British "centre"), so they point at the text's surface, not its author.
 

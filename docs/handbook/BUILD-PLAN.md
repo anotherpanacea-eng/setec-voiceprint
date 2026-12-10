@@ -65,7 +65,10 @@ Alpha candidates are LuAR, surprisal and LAPD (the planning spec's tier table an
   - `pos_bigram_entropy`: the glossary's "typically 7-9 bits" exceeds the maximum (about 8.17 bits) for the 17 coarse tags the code uses;
   - professional parallel stack: glossary "2+ adjacent paragraphs", code requires 3 or more;
   - phraseology list sizes: slot frames 12 in code vs about 20 in the glossary; stance frames 7 vs about 8;
-  - mimicry survival rate is a fraction of distinct phrases (at most 1) in code; the default cutoff is 0.6.
+  - mimicry survival rate is a fraction of distinct phrases (at most 1) in code; the default cutoff is 0.6;
+  - Burrows Delta: the glossary describes a Euclidean or Mahalanobis-style norm; the code averages absolute z-scores and skips zero-SD features;
+  - POV voice-collapse verdict: the glossary describes a Boolean per pair; the code emits a sparse list of rows for pairs strictly under the threshold;
+  - punctuation bigrams: the glossary says all adjacent pairs; the code counts only the leading pair of each punctuation run.
 
 ## Not in this build
 

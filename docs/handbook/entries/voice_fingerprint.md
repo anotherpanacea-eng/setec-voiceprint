@@ -64,7 +64,29 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
 
 **What this shows.** Hamilton's own paper sits slightly closer on the mean, by 0.023. The medians differ by only 0.003, and Madison's p90 is the higher one. The ranges overlap heavily: Madison's windows run from 0.656 to 0.965, and Hamilton's from 0.741 to 0.968 (from `per_window`). These are two men writing the same kind of essay, for the same series, within months of each other (No. 10 in November 1787, No. 70 in March 1788), and the encoder sees them as close. That is the honest result, and it is why the tool reports a distribution and no verdict. One pair, no calibration and no repeat sampling: this example shows how to read the output. It isn't evidence of accuracy.
 
-### 4b. Single-text mode and three-way mode
+### Reproducing the 4a and 4b runs
+
+The exact input files ship with this handbook in `docs/handbook/examples/federalist_luar_inputs/`:
+- `hamilton_baseline/`: the eight Hamilton papers (the 4a baseline and the 4b candidate);
+- `madison_impostors/`: the eight Madison papers (the 4b impostors);
+- `drafts/`: `same_author_hamilton_70.txt` and `other_author_madison_10.txt`.
+
+Each file is one paper's body from Project Gutenberg eBook #18, from "To the People of the State of New York:" up to, not including, the closing signature "PUBLIUS.", so the paper heading, the author line and the Gutenberg header and footer are left out, and the paragraph breaks are kept. The word counts match the envelopes (17,129 for the Hamilton set, 23,609 for the Madison set, 3,068 and 3,003 for the drafts).
+
+The encoder is `rrivera1849/LUAR-MUD` at the cached `main` snapshot `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (the snapshot the VP-APP-1 hardware run recorded on the same machine). The envelopes do not record the revision themselves. From the repo root, with that snapshot in the Hugging Face cache and `HF_HUB_OFFLINE=1`:
+
+```bash
+S=plugins/setec-voiceprint/scripts/voice_fingerprint.py
+I=docs/handbook/examples/federalist_luar_inputs
+python3 $S $I/drafts/same_author_hamilton_70.txt --baseline-dir $I/hamilton_baseline --device cuda:0 --json --out h70.json
+python3 $S $I/drafts/other_author_madison_10.txt --baseline-dir $I/hamilton_baseline --device cuda:0 --json --out m10.json
+python3 $S $I/drafts/same_author_hamilton_70.txt --device cuda:0 --json --out h70_single.json
+python3 $S $I/drafts/same_author_hamilton_70.txt --baseline-dir $I/hamilton_baseline --impostor-dir $I/madison_impostors --device cuda:0 --json --out h70_nway.json
+```
+
+The original runs read copies of these files with Windows (CRLF) line endings; the repo stores them with LF. Paragraph windowing splits the same way on both, but the line breaks inside a paragraph reach the encoder, so a rerun can differ from the shipped envelopes in the last digits. A different GPU, a CPU run or another snapshot can also move the last digits.
+
+### 4b. Single-text mode and `n_way` mode
 
 **The runs** were made 2026-12-09 for this entry:
 - Code at `029bc444`, model `rrivera1849/LUAR-MUD`, paragraph windows, `--device cuda:0`, `HF_HUB_OFFLINE=1`.
@@ -76,8 +98,9 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
 - Results: mean 0.836, sd 0.074, min 0.616, p10 0.725, p50 0.848, p90 0.925.
 - The mean and percentiles sit lower than the two-corpus ones in 4a, and the spread is wider (sd 0.074 against 0.058). Each value compares two single passages, while 4a compares each passage with an average over 99 baseline windows. The two modes' numbers aren't on the same footing, so don't compare them.
 
-**Three-way mode:**
+**`n_way` mode:**
 - Hamilton No. 70 is the target. The eight Hamilton papers from 4a are the candidate, and the eight Madison papers (Nos. 14 and 37 to 43, 23,609 words) are the impostors.
+- The candidate is one comparison (one centroid over all eight Hamilton papers). Each impostor **file** is its own comparison, with its own centroid, so the run makes nine comparisons: the candidate and eight impostors (the envelope's `n_impostors: 8`).
 
 | Comparison | n | mean | p50 |
 |---|---|---|---|
@@ -87,7 +110,7 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
 | Target vs Madison No. 38 | 22 | 0.904 | 0.929 |
 | Target vs Madison No. 43 (lowest) | 22 | 0.869 | 0.884 |
 
-Each per-paper row pairs the target's 22 windows with one centroid (the Hamilton baseline's, or one Madison paper's). The pooled row gathers all 176 Madison values. The candidate distribution matches the 4a two-corpus run exactly, as it should with the same inputs. The candidate comes out slightly above the pooled impostors, but single Madison papers match or beat it: Nos. 37 and 38 on the mean (0.905 and 0.9044 against 0.9038), and Nos. 38 and 41 on the median (0.929 and 0.924 against 0.919). On this model, one Hamilton paper reads about as close to some of Madison's papers as to Hamilton's own. That is why three-way mode reports distributions and gives no win/loss call. Read where the candidate sits among the impostors, not whether it "won".
+Each per-paper row pairs the target's 22 windows with one centroid (the Hamilton baseline's, or one Madison paper's). The pooled row gathers all 176 Madison values. The candidate distribution matches the 4a two-corpus run exactly, as it should with the same inputs. The candidate comes out slightly above the pooled impostors, but single Madison papers match or beat it: Nos. 37 and 38 on the mean (0.905 and 0.9044 against 0.9038), and Nos. 38 and 41 on the median (0.929 and 0.924 against 0.919). On this model, one Hamilton paper reads about as close to some of Madison's papers as to Hamilton's own. That is why `n_way` mode reports distributions and gives no win/loss call. Read where the candidate sits among the impostors, not whether it "won".
 
 ## 5. Reading the output
 
