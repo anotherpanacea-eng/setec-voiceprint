@@ -80,7 +80,7 @@ from pathlib import Path
 from typing import Any
 
 from setec.paths import find_plugin_root, scripts_dir
-from setec.core.hermetic import MODEL_MODULES, absent_reason, stub_active
+from setec.core.hermetic import MODE_ENV, MODEL_MODULES, STUB, absent_reason, stub_active
 
 SCRIPT_DIR = scripts_dir()
 PLUGIN_ROOT = find_plugin_root()
@@ -694,6 +694,13 @@ def survey_all(tiers: list[str] | None = None) -> dict[str, Any]:
 # --------------- Install-command suggestions --------------------
 
 
+def _mode_disabled(row: dict[str, Any]) -> bool:
+    """A row reported absent only because setec_hermetic_backend=stub is on.
+    Installing the package cannot clear it while the mode is active, so no
+    install advice is given for it (CB-13 S11)."""
+    return stub_active() and row.get("import_name") in MODEL_MODULES
+
+
 def suggest_install_commands(
     survey: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -718,7 +725,7 @@ def suggest_install_commands(
         # individual packages.
         missing_py_required = [
             r for r in tier["python_deps"]
-            if not r["installed"] and not r["optional"]
+            if not r["installed"] and not r["optional"] and not _mode_disabled(r)
         ]
         if missing_py_required:
             req = tier["requirements_file"]
@@ -787,7 +794,7 @@ def suggest_install_commands(
         # required.
         missing_py_optional = [
             r for r in tier["python_deps"]
-            if not r["installed"] and r["optional"]
+            if not r["installed"] and r["optional"] and not _mode_disabled(r)
         ]
         for r in missing_py_optional:
             out.append({
@@ -814,6 +821,12 @@ def render_human(survey: dict[str, Any]) -> str:
     lines.append(f"Python: {py['version']} ({py['implementation']})")
     lines.append(f"Platform: {py['platform']} ({py['platform_release']})")
     lines.append(f"Plugin root: {survey['plugin_root']}")
+    if stub_active():
+        lines.append(
+            f"Mode: {MODE_ENV}={STUB}. Model libraries are reported absent "
+            "and not imported; installing them changes nothing while this "
+            "mode is on."
+        )
     lines.append("")
     for tier in survey["tiers"]:
         marker = "OK" if tier["missing_required_count"] == 0 else "MISSING"
@@ -822,6 +835,8 @@ def render_human(survey: dict[str, Any]) -> str:
         )
         for r in tier["python_deps"]:
             tag = "(optional)" if r["optional"] else ""
+            if _mode_disabled(r):
+                tag = (tag + " (disabled by stub mode)").strip()
             ver = f" {r['version']}" if r["installed"] and r["version"] else ""
             lines.append(
                 f"  {_check_or_x(r['installed'])} {r['name']}{ver} {tag}".rstrip()
@@ -836,10 +851,16 @@ def render_human(survey: dict[str, Any]) -> str:
                 f"  {_check_or_x(d['installed'])} system: {d['name']} {tag}".rstrip()
             )
         if tier["missing_required_count"]:
-            lines.append(
-                f"  → install {tier['requirements_file'] or 'individually'} "
-                "to fix missing required deps."
-            )
+            installable = [r for r in tier["missing_required"] if not _mode_disabled(r)]
+            if installable:
+                lines.append(
+                    f"  → install {tier['requirements_file'] or 'individually'} "
+                    "to fix missing required deps."
+                )
+            else:
+                lines.append(
+                    f"  → disabled by {MODE_ENV}={STUB}; unset it to use this tier."
+                )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -848,6 +869,14 @@ def render_suggest(survey: dict[str, Any]) -> str:
     """Print the install commands the setup skill would propose."""
     cmds = suggest_install_commands(survey)
     if not cmds:
+        if stub_active() and any(
+            _mode_disabled(r) and not r["installed"]
+            for t in survey["tiers"] for r in t["python_deps"]
+        ):
+            return (
+                f"Nothing to install. Model libraries are reported absent because "
+                f"{MODE_ENV}={STUB} is on; unset it to use them.\n"
+            )
         return "All required dependencies are present. Nothing to install.\n"
     plat = survey["python"]["platform"]
     lines = [f"# Install commands for {plat}:", ""]

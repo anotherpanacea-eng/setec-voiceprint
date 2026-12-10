@@ -795,6 +795,44 @@ def test_dependency_check_reports_model_libraries_absent_without_import(harness)
     assert on == off
 
 
-def _survey_tier(harness, mode):
-    proc = harness("dependency_check.py", "--tier", "surprisal", "--json", mode=mode)
+def _survey_tier(harness, mode, tier="surprisal"):
+    proc = harness("dependency_check.py", "--tier", tier, "--json", mode=mode)
     return proc, json.loads(proc.stdout)
+
+
+def test_dependency_check_optional_tier_reports_sentence_transformers_absent(harness):
+    """sentence_transformers sits in the optional tier, which the surprisal-tier test
+    above never surveys. Mode on must report it absent without importing it; mode off
+    attempts it (the hook makes it unimportable). Rows match apart from the suffix."""
+    _, on = _survey_tier(harness, "stub", tier="optional")
+    assert "sentence_transformers" not in harness.markers()
+    _, off = _survey_tier(harness, None, tier="optional")
+    assert "sentence_transformers" in harness.markers()
+    # The row appears under python_deps and again under missing_optional.
+    on_rows, off_rows = _deps(on)["sentence_transformers"], _deps(off)["sentence_transformers"]
+    assert on_rows and len(on_rows) == len(off_rows)
+    for on_row, off_row in zip(on_rows, off_rows):
+        assert on_row["installed"] is False and off_row["installed"] is False
+        assert on_row["error"] == ("No module named 'sentence_transformers'"
+                                   + hermetic.ABSENT_SUFFIX)
+        on_row["error"] = off_row["error"] = None
+        assert on_row == off_row
+
+
+def test_dependency_check_gives_no_install_advice_for_mode_disabled_rows(harness):
+    """Installing torch or transformers cannot clear a row the stub mode disables, so
+    the terminal survey names the mode instead of install advice, and --suggest
+    proposes no install for them. Mode off keeps the ordinary install advice."""
+    on = harness("dependency_check.py", "--tier", "surprisal", mode="stub")
+    assert "Mode: setec_hermetic_backend=stub" in on.stdout
+    assert "(disabled by stub mode)" in on.stdout
+    assert "to fix missing required deps" not in on.stdout
+    assert "unset it to use this tier" in on.stdout
+    sug = harness("dependency_check.py", "--tier", "surprisal", "--suggest", mode="stub")
+    assert "pip install" not in sug.stdout
+    assert "setec_hermetic_backend=stub is on" in sug.stdout
+    off = harness("dependency_check.py", "--tier", "surprisal", mode=None)
+    assert "Mode: setec_hermetic_backend" not in off.stdout
+    assert "to fix missing required deps" in off.stdout
+    sug_off = harness("dependency_check.py", "--tier", "surprisal", "--suggest", mode=None)
+    assert "pip install" in sug_off.stdout
