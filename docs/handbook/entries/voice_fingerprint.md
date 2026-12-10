@@ -66,14 +66,14 @@ python3 plugins/setec-voiceprint/scripts/voice_fingerprint.py draft.txt --baseli
 
 ### Reproducing the 4a and 4b runs
 
-The exact input files ship with this handbook in `docs/handbook/examples/federalist_luar_inputs/`:
+The input files ship with this handbook in `docs/handbook/examples/federalist_luar_inputs/`. They were copied from the run's own input folder after the runs, so they are the files the envelopes were made from (the repo stores them with LF line endings):
 - `hamilton_baseline/`: the eight Hamilton papers (the 4a baseline and the 4b candidate);
 - `madison_impostors/`: the eight Madison papers (the 4b impostors);
 - `drafts/`: `same_author_hamilton_70.txt` and `other_author_madison_10.txt`.
 
-Each file is one paper's body from Project Gutenberg eBook #18, from "To the People of the State of New York:" up to, not including, the closing signature "PUBLIUS.", so the paper heading, the author line and the Gutenberg header and footer are left out, and the paragraph breaks are kept. The word counts match the envelopes (17,129 for the Hamilton set, 23,609 for the Madison set, 3,068 and 3,003 for the drafts).
+Each file is one paper's body from Project Gutenberg eBook #18, from the salutation "To the People of the State of New York" up to, not including, the closing signature "PUBLIUS.", so the paper heading, the author line and the Gutenberg header and footer are left out, and the paragraph breaks are kept. Two files keep a quirk of the source text: No. 15's salutation ends in a period rather than a colon, and No. 37 ends with "PUBLIUS" (the source has no period there, so the cut did not find it). The word counts match the envelopes (17,129 for the Hamilton set, 23,609 for the Madison set, 3,068 and 3,003 for the drafts).
 
-The encoder is `rrivera1849/LUAR-MUD` at the cached `main` snapshot `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (the snapshot the VP-APP-1 hardware run recorded on the same machine). The envelopes do not record the revision themselves. From the repo root, with that snapshot in the Hugging Face cache and `HF_HUB_OFFLINE=1`:
+The encoder is `rrivera1849/LUAR-MUD`. The tool loads whatever the Hugging Face cache's `main` ref points to and records no revision in the envelope, so the revision of the original runs is inferred, not recorded: they loaded the `main` of the same offline cache that the VP-APP-1 hardware run, on the same machine and the same day, recorded as `f1db50251805ed69b43cf4f72ea2f0e231f36a1c`. To rerun on that snapshot, first check that the file `models--rrivera1849--LUAR-MUD/refs/main` in your Hugging Face hub cache reads that SHA (a different `main` means a different encoder). Then, from the repo root, with `HF_HUB_OFFLINE=1`:
 
 ```bash
 S=plugins/setec-voiceprint/scripts/voice_fingerprint.py
@@ -84,7 +84,7 @@ python3 $S $I/drafts/same_author_hamilton_70.txt --device cuda:0 --json --out h7
 python3 $S $I/drafts/same_author_hamilton_70.txt --baseline-dir $I/hamilton_baseline --impostor-dir $I/madison_impostors --device cuda:0 --json --out h70_nway.json
 ```
 
-The original runs read copies of these files with Windows (CRLF) line endings; the repo stores them with LF. Paragraph windowing splits the same way on both, but the line breaks inside a paragraph reach the encoder, so a rerun can differ from the shipped envelopes in the last digits. A different GPU, a CPU run or another snapshot can also move the last digits.
+Line endings do not matter: the tool reads text files in Python's text mode, which turns Windows line endings into plain newlines before windowing. A different GPU or a CPU run can move the last digits.
 
 ### 4b. Single-text mode and `n_way` mode
 
