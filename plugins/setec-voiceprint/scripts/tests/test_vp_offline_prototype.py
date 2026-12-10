@@ -86,7 +86,9 @@ def canned_distance() -> dict:
                     "band": "CANNED-BAND", "threshold_note": "canned"},
         "families": {"function_words": {"n_features": 100,
                                         "burrows_delta": 0.9876,
-                                        "cosine_distance_to_centroid": 0.0123},
+                                        "cosine_distance_to_centroid": 0.0123,
+                                        "overall_delta_contribution_cap": 5.0,
+                                        "capped_in_overall": False},
                      "pos_ngrams": {"n_features": 50, "burrows_delta": 8.0,
                                     "cosine_distance_to_centroid": 0.2,
                                     "overall_delta_contribution_cap": 5.0,
@@ -342,6 +344,9 @@ def test_malformed_or_incomplete_envelope_is_absent_not_fatal(monkeypatch, corpu
     if kind == "wrong_tool":
         assert "came from tool 'wrong_tool'" in report
         assert "1.234" not in report  # its distance is not shown as a measurement
+    if kind == "wrong_surface":
+        assert ("expected tool 'voice_fingerprint' with surface "
+                "'authorship_embedding'") in report
 
 
 def test_report_states_cap_and_per_tool_baseline_counts(monkeypatch, corpus):
@@ -357,7 +362,7 @@ def test_report_states_cap_and_per_tool_baseline_counts(monkeypatch, corpus):
     assert cad["baseline"]["n_files"] == 2
     assert "Baseline files this tool used: 2 " in report
     # the weighted-distance rules and the capped family are stated
-    assert "counts at most its cap" in report and "delta of 0 are left out" in report
+    assert "counts at most 5.000 toward" in report and "delta of 0 are left out" in report
     assert "8.000 (capped at 5.000 in the weighted distance)" in report
     assert "0.988 (capped" not in report
 
@@ -411,3 +416,15 @@ def test_input_errors_exit_2_before_any_tool(monkeypatch, corpus, case):
     fake = FakeRun()
     assert _run(monkeypatch, fake, base, draft, "--out-dir", out) == 2
     assert fake.calls == []
+
+
+def test_cap_is_stated_when_no_family_is_capped(monkeypatch, corpus):
+    base, draft, out = corpus
+    env = canned_distance()
+    del env["results"]["families"]["pos_ngrams"]
+    rc = _run(monkeypatch, FakeRun(overrides={"voice_distance": env}),
+              base, draft, "--out-dir", out)
+    assert rc == 0
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "counts at most 5.000 toward" in report
+    assert "(capped at" not in report

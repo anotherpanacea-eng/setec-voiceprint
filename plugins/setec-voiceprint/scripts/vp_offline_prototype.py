@@ -229,8 +229,9 @@ def comparison_status(tool: str, env: dict[str, Any]) -> tuple[bool, str]:
     Returns (available, reason). Reads fields only; computes nothing."""
     want_tool, want_surface = EXPECTED_PRODUCER.get(tool, (None, None))
     if env.get("tool") != want_tool or env.get("task_surface") != want_surface:
-        return False, (f"the envelope came from tool {env.get('tool')!r} "
-                       f"(surface {env.get('task_surface')!r}), not {want_tool!r}")
+        return False, (f"the envelope came from tool {env.get('tool')!r} with "
+                       f"surface {env.get('task_surface')!r}; expected tool "
+                       f"{want_tool!r} with surface {want_surface!r}")
     if env.get("available") is not True:
         return False, str(env.get("reason") or env.get("error")
                            or "the tool did not report the run as available")
@@ -292,19 +293,23 @@ def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
                    ("n", "mean", "sd", "min", "p10", "p50", "p90")) + " |")
     elif tool == DISTANCE:
         ov = _d(res.get("overall"))
+        fams = _d(res.get("families"))
+        caps = sorted({c for c in (_d(f).get("overall_delta_contribution_cap")
+                                    for f in fams.values()) if _is_number(c)})
+        cap = (_fmt(caps[0]) if len(caps) == 1
+               else "the cap the tool reports per family")
         out.append(f"- Weighted distance from the baseline: "
                    f"{_fmt(ov.get('weighted_delta'))} (the tool's weighted "
                    "average of the per-family Burrows deltas below; larger "
-                   "is farther). Each family counts at most its cap toward "
-                   "this average (marked \"capped\" below), and families "
-                   "with a delta of 0 are left out of it.")
+                   f"is farther). Each family counts at most {cap} toward "
+                   "this average (families above it are marked \"capped\" "
+                   "below), and families with a delta of 0 are left out of it.")
         band, note = ov.get("band"), ov.get("threshold_note")
         if band:
             label = f"- The tool's own provisional label: \"{band}\""
             if note and str(note) not in str(band):
                 label += f" ({note})"
             out.append(label + ".")
-        fams = _d(res.get("families"))
         if fams:
             out.append("- Per feature family (families absent here were not computed):")
             out.append("")
