@@ -46,7 +46,7 @@
 - Baseline size and register. A small baseline makes the voice-distance spreads unstable, and a register or genre change between baseline and draft moves every measure on its own.
 - Offline loading only. The run used Hugging Face offline mode; it does not prove that nothing left the machine.
 
-## Tests (`scripts/tests/test_vp_offline_prototype.py`, single process, no model)
+## Tests (`plugins/setec-voiceprint/scripts/tests/test_vp_offline_prototype.py`, single process, no model)
 
 The tests call the prototype's `main()` in process and monkeypatch the standard library's `subprocess.run`. The fake records each argv and environment. For `voice_fingerprint` and `voice_distance` (a model load and a spaCy load) it writes a canned envelope to the tool's `--out` path; the canned envelopes are labelled fixture data in the test file. Calls to `punctuation_cadence_audit` and `explain.py` pass through to the real launchers, so one tool and the renderer are exercised for real from a source checkout. The prototype adds no test-only seam. No test asserts anything about real voice similarity.
 
