@@ -19,8 +19,8 @@ Safety: one measured process at a time; free RAM must be >= 4 GiB before a
 case; a case is killed if free RAM drops below 1 GiB or it exceeds
 --case-timeout; a cooldown follows each heavy case; torch/BLAS threads are
 capped (default 4). Resumable: only cases that succeeded are skipped, and a
-rerun is refused (exit 2) when the inputs, the cached model snapshots, the
-scripts folder, the thread cap or --cpu-python differ from the folder's
+rerun is refused (exit 2) when the inputs, the scripts, the cached model
+snapshots or package versions, the thread cap or --cpu-python differ from the folder's
 ``run_config.json``, so one folder never pools two configurations.
 Exit status 0 only when every planned case has succeeded.
 """
@@ -229,21 +229,71 @@ def cases(inputs: Path, accel: str, repeats: int, phase: str) -> list[dict]:
     return out
 
 
-def _cached_main(mid: str) -> str | None:
-    """The snapshot id the offline loaders resolve for ``mid`` (refs/main)."""
+PROBED_PACKAGES = ("torch", "transformers", "tokenizers", "safetensors", "huggingface_hub",
+                   "spacy", "en_core_web_sm", "einops")
+
+
+def child_env_probe(result: str) -> int:
+    """Run inside each interpreter the cases use, under the run's env: which
+    cached snapshot each model's ``main`` resolves to there, and the
+    installed package versions (read from metadata; nothing is imported
+    beyond huggingface_hub's constants)."""
+    from importlib import metadata
+    rec: dict = {"model_snapshots": {}, "packages": {}}
     try:
         from huggingface_hub import constants
-        ref = Path(constants.HF_HUB_CACHE) / ("models--" + mid.replace("/", "--")) / "refs" / "main"
-        return ref.read_text(encoding="utf-8").strip() if ref.is_file() else None
+        hub = Path(constants.HF_HUB_CACHE)
+        rec["hf_hub_cache"] = str(hub)
+        for mid in MODELS.values():
+            ref = hub / ("models--" + mid.replace("/", "--")) / "refs" / "main"
+            rec["model_snapshots"][mid] = (ref.read_text(encoding="utf-8").strip()
+                                           if ref.is_file() else None)
     except Exception as exc:
-        return f"probe failed: {exc!r}"
+        rec["model_snapshots"] = {mid: None for mid in MODELS.values()}
+        rec["hf_probe_error"] = repr(exc)
+    for name in PROBED_PACKAGES:
+        try:
+            rec["packages"][name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            rec["packages"][name] = None
+    _write_json(Path(result), rec)
+    return 0
 
 
-def run_config(inputs: Path, scripts: Path, threads: int, cpu_python: str) -> dict:
+def _probe_interpreter(py: str, out: Path, label: str, threads: str) -> dict:
+    tmp = out / f"env_probe.{label}.tmp.json"
+    try:
+        subprocess.run([py, __file__, "--child-env-probe", str(tmp)],
+                       env=child_env("cpu", threads), check=False, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"error": f"probe failed: {exc!r}"}
+    if not tmp.is_file():
+        return {"error": "probe failed: no output"}
+    rec = json.loads(tmp.read_text(encoding="utf-8"))
+    tmp.unlink()
+    return rec
+
+
+def _tree_files(root: Path) -> dict:
+    """Size and modification time of every .py file the cases can run
+    (tests excluded), so an in-place edit between runs is noticed."""
+    files = {}
+    for f in sorted(root.rglob("*.py")):
+        rel = f.relative_to(root).as_posix()
+        if "/tests/" in f"/{rel}" or "__pycache__" in rel:
+            continue
+        st = f.stat()
+        files[rel] = [st.st_size, st.st_mtime_ns]
+    return files
+
+
+def run_config(inputs: Path, scripts: Path, threads: int, cpu_python: str,
+               out: Path) -> dict:
     """What every case in one OUT folder must share. Plain fields, no hashes:
-    each input file's size and modification time, and each model's cached
-    ``main`` snapshot. The accelerator and phase are not here: case names
-    carry the device, so one folder may hold several phases."""
+    each input and script file's size and modification time, and, per
+    interpreter the cases use, each model's cached ``main`` snapshot and
+    the package versions. The accelerator and phase are not here: case
+    names carry the device, so one folder may hold several phases."""
     files = {}
     base = inputs / "baseline"
     for f in sorted(base.glob("*.txt")) + sorted(base.glob("*.md")):
@@ -253,20 +303,40 @@ def run_config(inputs: Path, scripts: Path, threads: int, cpu_python: str) -> di
         f = inputs / f"draft_{size}.txt"
         st = f.stat()
         files[f.name] = [st.st_size, st.st_mtime_ns]
+    tstr = str(threads)
+    interpreters = {"main": _probe_interpreter(sys.executable, out, "main", tstr)}
+    if os.path.abspath(cpu_python) != os.path.abspath(sys.executable):
+        interpreters["cpu_python"] = _probe_interpreter(cpu_python, out, "cpu_python", tstr)
     return {"inputs": str(inputs.resolve()), "input_files": files,
-            "model_snapshots": {mid: _cached_main(mid) for mid in MODELS.values()},
-            "scripts": str(scripts.resolve()), "threads_cap": threads,
-            "cpu_python": cpu_python}
+            "interpreters": interpreters, "measure_py": _tree_files(Path(__file__).parent),
+            "scripts": str(scripts.resolve()), "script_files": _tree_files(scripts),
+            "threads_cap": threads, "cpu_python": cpu_python}
+
+
+def snapshot_problem(config: dict, phase: str) -> str | None:
+    """Model phases need a readable cached snapshot in every interpreter."""
+    if phase == "core":
+        return None
+    for label, rec in config["interpreters"].items():
+        snaps = rec.get("model_snapshots") or {}
+        missing = [mid for mid in MODELS.values() if not snaps.get(mid)]
+        if rec.get("error") or missing:
+            return (f"cannot read the cached model snapshot in the {label} interpreter "
+                    f"({rec.get('error') or ', '.join(missing)}); download the models "
+                    "while online first")
+    return None
 
 
 def check_run_config(out: Path, config: dict) -> str | None:
     """Record the config on a fresh folder; on a rerun, name what changed."""
     path = out / "run_config.json"
     if not path.is_file():
-        has_cases = any(not p.name.endswith((".child.json", ".envelope.json"))
-                        and p.name != "machine.json" for p in out.glob("*.json"))
-        if has_cases:
-            return ("this folder has case records but no run_config.json, so a "
+        # machine.json counts too: a folder from the older harness may hold
+        # only that, and the new cases must not inherit its machine record.
+        has_records = any(not p.name.endswith((".child.json", ".envelope.json", ".tmp.json"))
+                          for p in out.glob("*.json"))
+        if has_records:
+            return ("this folder has records but no run_config.json, so a "
                     "resume cannot be checked; use a new --out folder")
         _write_json(path, config)
         return None
@@ -319,12 +389,18 @@ def run_case(case: dict, out: Path, scripts: Path, threads: str, cpu_python: str
         min_free, aborted = free_before, None
         t_end = None
         try:
-            while True:
+            min_free = min(min_free, psutil.virtual_memory().available)
+            if min_free < GIB:
+                aborted = "free RAM under 1 GiB"
+                proc.kill()
+            while not aborted:
                 try:
                     # wait() returns as soon as the child exits, so the wall
                     # time does not include the RAM-sampling interval
                     proc.wait(timeout=0.25)
                     t_end = time.perf_counter()
+                    if t_end - t0 > case_timeout:
+                        aborted = f"exceeded --case-timeout {case_timeout:.0f} s"
                     break
                 except subprocess.TimeoutExpired:
                     pass
@@ -425,6 +501,8 @@ def main(argv: list[str] | None = None) -> int:
         return child_load(argv[1], argv[2], argv[3])
     if argv[:1] == ["--child-machine"]:
         return child_machine(argv[1], argv[2])
+    if argv[:1] == ["--child-env-probe"]:
+        return child_env_probe(argv[1])
     p = argparse.ArgumentParser(prog="measure", description=__doc__.split("\n\n")[0])
     p.add_argument("--inputs", required=True)
     p.add_argument("--out", required=True)
@@ -462,7 +540,8 @@ def main(argv: list[str] | None = None) -> int:
         str(inputs / f"draft_{s}.txt") for s in SIZES if not (inputs / f"draft_{s}.txt").is_file()]
     if missing:
         p.error("inputs missing: " + ", ".join(missing))
-    problem = check_run_config(out, run_config(inputs, Path(a.scripts), a.threads, a.cpu_python))
+    config = run_config(inputs, Path(a.scripts), a.threads, a.cpu_python, out)
+    problem = snapshot_problem(config, a.phase) or check_run_config(out, config)
     if problem:
         print(f"REFUSED: {problem}", flush=True)
         return 2
