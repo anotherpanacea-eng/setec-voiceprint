@@ -313,8 +313,8 @@ class _CB13Poison:
     def find_spec(name, path=None, target=None):
         if name in _NAMES:
             if _DIR:
-                with open(os.path.join(_DIR, name), "w", encoding="utf-8") as f:
-                    f.write(name)
+                with open(os.path.join(_DIR, name), "a", encoding="utf-8") as f:
+                    f.write(name + " ")
             raise ImportError("poison: " + name + " imported under the CB-13 harness")
         return None
 
@@ -355,6 +355,9 @@ def harness(tmp_path):
                               timeout=300)
 
     run.markers = lambda: sorted(p.name for p in markers.iterdir())
+    run.attempts = lambda name: (
+        len((markers / name).read_text(encoding="utf-8").split())
+        if (markers / name).exists() else 0)
     run.work = work
     return run
 
@@ -545,18 +548,45 @@ def test_atlas_network_steps_mode_off_unchanged(monkeypatch, tmp_path, capsys, a
     sa = _atlas()
     monkeypatch.delenv(MODE, raising=False)
     rc = sa.main([argv[0], "--run", str(tmp_path / "run"), *argv[1:]])
-    err = capsys.readouterr().err
-    assert rc == 2 and err.startswith("refused: ")
-    assert MODE not in err
+    assert rc == 2
+    assert capsys.readouterr().err.strip() == (
+        "refused: no built requests for cards; run build first")
 
 
-def test_atlas_cli_refuses_without_import(harness):
+@pytest.mark.parametrize("argv,what", [
+    (["submit", "--step", "cards", "--max-usd", "1"], "the anthropic batch client"),
+    (["collect", "--step", "cards"], "the anthropic batch client"),
+    (["headless", "--step", "cards", "--claude", "synthetic-claude"], "the headless claude CLI"),
+])
+def test_atlas_cli_refuses_without_import(harness, argv, what):
+    """Fresh process, import hook active: a step that imported the SDK before its
+    check would leave an ``anthropic`` marker (the in-process test cannot see a bare
+    import of a preloaded module)."""
     code = ("import sys; sys.path.insert(0, sys.argv[1]); "
             "from setec.calibration import storyscope_atlas as m; "
             "sys.exit(m.main(sys.argv[2:]))")
-    proc = harness("-c", code, str(SCRIPTS), "submit", "--run", "run", "--step", "cards",
-                   "--max-usd", "1", mode="stub")
+    proc = harness("-c", code, str(SCRIPTS), argv[0], "--run", "run", *argv[1:],
+                   mode="stub")
     assert proc.returncode == 2, proc.stderr
-    assert proc.stderr.strip() == (
-        f"refused: {MODE}=stub: the anthropic batch client is disabled.")
+    assert proc.stderr.strip() == f"refused: {MODE}=stub: {what} is disabled."
     assert harness.markers() == []
+
+
+def test_minilm_import_under_the_mode_defers_one_probe_to_mode_off(harness):
+    """Review P3: in a fresh process, importing variance_audit under the mode leaves
+    the probe unrun (no import attempt); clearing the mode runs it once, and an
+    ImportError result is remembered rather than retried."""
+    code = (
+        "import os, sys; sys.path.insert(0, sys.argv[1]); "
+        "import variance_audit as va; "
+        "print('import', va.HAS_ST); "
+        "print('stub', va._st_available()); "
+        f"os.environ.pop({MODE!r}); "
+        "print('off1', va._st_available()); "
+        "print('off2', va._st_available()); "
+        "print('state', va.HAS_ST)")
+    proc = harness("-c", code, str(SCRIPTS), mode="stub")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split() == ["import", "None", "stub", "False", "off1", "False",
+                                   "off2", "False", "state", "False"]
+    assert harness.attempts("sentence_transformers") == 1
