@@ -73,14 +73,14 @@ Until these blockers are resolved and its offline implementation passes acceptan
 
 ## Hardware (Code-PC measured 2026-12-09; Apple silicon still needed)
 
-The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, the Windows x86 reference machine, is measured below. The Apple-silicon laptop is not yet measured, and LAPD cannot be measured until it exists. Figures are wall time per run, median of three repeats, with 4 CPU threads (see the notes).
+The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, the Windows x86 reference machine, is measured below. The Apple-silicon laptop is not yet measured, and LAPD cannot be measured until it exists. Figures are wall time per run (process start to exit), median of three repeats, with 4 CPU threads (see the notes). Memory is in GiB (2^30 bytes), the maximum over the repeats.
 
 | Tool | Disk | Peak RAM (Code-PC) | Time per 1,000 words, CPU only (Code-PC) | Reference machines |
 |---|---|---|---|---|
-| `voice_fingerprint` (LUAR-MUD) | weights 330 MB (`model.safetensors`; the cache also holds a 330 MB `pytorch_model.bin` the tool does not need), plus the runtime | CPU: 3.1 GB at 1,000 and 5,000 words, 6.5 GB at 20,000. GPU: 1.1 GB RAM and 3.1 to 5.5 GB GPU memory | about 1.9 s per added 1,000 draft words, on top of about 25 s fixed (start-up, model load, and embedding the 12,600-word baseline) | Code-PC measured; Apple silicon needed |
-| `surprisal_audit` (TinyLlama 1.1B) | weights 4.4 GB (fp32 `model.safetensors`), plus the runtime | CPU: 5.0 to 5.6 GB. GPU: 6.7 GB RAM during load and 2.8 to 3.5 GB GPU memory | about 11 s per 1,000 words (1,000 words is about 1,600 tokens) | Code-PC measured; Apple silicon needed |
+| `voice_fingerprint` (LUAR-MUD) | weights 330 MB (`model.safetensors`; the cache also holds a 330 MB `pytorch_model.bin` the tool does not need), plus the runtime | CPU: 3.1 GiB at 1,000 and 5,000 words, 6.5 GiB at 20,000. GPU: 1.1 GiB RAM and 3.1 to 5.5 GiB GPU memory | about 1.8 s per added 1,000 draft words, plus about 25 s fixed (a straight-line fit to the three medians; the fixed part covers start-up, model load and embedding the 12,600-word baseline) | Code-PC measured; Apple silicon needed |
+| `surprisal_audit` (TinyLlama 1.1B) | weights 4.4 GB (fp32 `model.safetensors`), plus the runtime | CPU: 5.0 to 5.6 GiB. GPU: 6.7 GiB RAM and 2.8 to 3.5 GiB GPU memory | about 11 s per 1,000 words, plus about 8 s fixed (straight-line fit; 1,000 words of this text is about 1,600 tokens) | Code-PC measured; Apple silicon needed |
 | LAPD (required, blocked) | unknown pending verified artifacts | not measured: blocked | not measured: blocked | measurement awaits registration, weights and licensing resolution; nothing stands in for it |
-| first-workflow `core` tools | `voice_distance`: spaCy 90 MB plus `en_core_web_sm` 15 MB. `punctuation_cadence_audit`: standard library only | `voice_distance` 0.7 to 1.1 GB; `punctuation_cadence_audit` under 0.05 GB | `voice_distance` about 0.4 s per added 1,000 draft words on top of about 23 s fixed; `punctuation_cadence_audit` 0.3 s per run at every size | Code-PC measured; Apple silicon needed |
+| first-workflow `core` tools | `voice_distance`: spaCy 90 MB plus `en_core_web_sm` 15 MB. `punctuation_cadence_audit`: standard library only | `voice_distance` 0.7 to 1.1 GiB; `punctuation_cadence_audit` under 0.05 GiB | `voice_distance` (recomputes stylometric features for draft and baseline; no neural model) about 0.4 s per added 1,000 draft words plus about 23 s fixed (straight-line fit); `punctuation_cadence_audit` 0.3 s per run at every size | Code-PC measured; Apple silicon needed |
 
 ### Code-PC results
 
@@ -88,20 +88,20 @@ The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, th
 
 **Inputs:** public-domain text only. Drafts of exactly 1,000, 5,000 and 20,000 words from Oliphant's *Merkland* (Project Gutenberg #43811). Baseline for the two-corpus tools: eight excerpts from four other Oliphant novels (12,614 words), the same baseline as the prototype run.
 
-**Per run, median of three repeats (wall seconds, from process start to exit):**
+**Per run, median of three repeats (wall seconds, from process start to exit; memory is the maximum over repeats, GiB). Where both devices were measured, the GPU case ran first, then the CPU case, for each size and repeat:**
 
-| Tool | Device | 1,000 words | 5,000 words | 20,000 words | Peak RAM | Peak GPU memory |
+| Tool | Device | 1,000 words | 5,000 words | 20,000 words | Peak RAM (GiB, by size) | Peak GPU memory reserved (GiB) |
 |---|---|---|---|---|---|---|
-| `voice_fingerprint` | CPU | 26.8 | 34.4 | 61.9 | 3.1 / 3.1 / 6.5 GB | |
-| `voice_fingerprint` | GPU | 15.5 | 15.8 | 18.5 | 1.1 GB | 3.1 / 3.5 / 5.5 GB |
-| `surprisal_audit` | CPU | 18.8 | 62.9 | 227.8 | 5.0 / 5.5 / 5.6 GB | |
-| `surprisal_audit` | GPU | 14.5 | 15.0 | 16.3 | 6.7 GB | 2.8 / 3.5 / 3.5 GB |
-| `voice_distance` | CPU | 23.1 | 25.3 | 31.1 | 0.7 / 0.8 / 1.1 GB | |
-| `punctuation_cadence_audit` | CPU | 0.3 | 0.3 | 0.3 | under 0.05 GB | |
+| `voice_fingerprint` | CPU | 26.8 | 34.4 | 61.9 | 3.1 / 3.1 / 6.5 | |
+| `voice_fingerprint` | GPU | 15.5 | 15.8 | 18.5 | 1.1 | 3.1 / 3.5 / 5.5 |
+| `surprisal_audit` | CPU | 18.8 | 62.9 | 227.8 | 5.0 / 5.5 / 5.6 | |
+| `surprisal_audit` | GPU | 14.5 | 15.0 | 16.3 | 6.7 | 2.8 / 3.5 / 3.5 |
+| `voice_distance` | CPU | 23.1 | 25.3 | 31.1 | 0.7 / 0.8 / 1.1 | |
+| `punctuation_cadence_audit` | CPU | 0.3 | 0.3 | 0.3 | under 0.05 | |
 
-All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percent, with two exceptions: the first `punctuation_cadence_audit` run (0.5 s against 0.3 s, interpreter start-up) and one CPU `surprisal_audit` run at 20,000 words (302 s against 225 and 228 s), while other sessions' jobs shared the machine. `surprisal_audit` scored 1,621, 8,081 and 31,890 tokens at the three sizes, in bf16 on the GPU and fp32 on the CPU.
+All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percent (spread = (max - min) / median of the wall times), with two exceptions: the first `punctuation_cadence_audit` run (0.5 s against 0.3 s, interpreter start-up) and one CPU `surprisal_audit` run at 20,000 words (302 s against 225 and 228 s), while other sessions' jobs shared the machine; the causes were not isolated. The tool envelopes record that `surprisal_audit` scored 1,621, 8,081 and 31,890 tokens at the three sizes (`results.n_tokens_scored`) and loaded TinyLlama in bf16 on the GPU and fp32 on the CPU (`results.backend.dtype_loaded`).
 
-**Model load alone** (import, `from_pretrained`, move to device; three separate processes each):
+**Model load alone** (import, `from_pretrained`, move to device; three separate processes each; times are end-to-end process wall time):
 
 | Model | Device | First load in the session | Later loads | Peak RAM | Peak GPU memory |
 |---|---|---|---|---|---|
@@ -110,19 +110,26 @@ All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percen
 | TinyLlama | GPU (bf16) | 38.1 s | 26.5, 14.0 s | 6.7 GB | 2.1 GB |
 | TinyLlama | CPU build (fp32) | 6.3 s | 6.3, 6.3 s | 0.5 GB | |
 
-The CPU TinyLlama load reads the weights lazily from the memory-mapped file, so its load time and RAM understate the real cost; the full CPU runs above, at 5.0 to 5.6 GB, show it. On the GPU the fp32 file is read and converted to bf16 in RAM first, hence 6.7 GB. "First load in the session" is not a true cold start: the weights may already have been in the OS file cache, and emptying that cache needs a reboot. Every tool run is a fresh process, and about 7 s of each GPU model run is importing torch and transformers (the warm GPU load probes' import time).
+The CPU TinyLlama load figures understate the real cost, most likely because the fp32 weights are memory-mapped and read only when inference touches them; the full CPU runs above, at 5.0 to 5.6 GiB, show the cost. The GPU load peaks at 6.7 GiB of RAM, consistent with the fp32 file being read and converted to bf16 in RAM before the move; the probes record the requested dtype and the peak, not the phases. "First load in the session" is not a true cold start: the weights may already have been in the OS file cache, and emptying that cache needs a reboot. Every tool run is a fresh process; importing torch and transformers took 6.6 to 10.2 s in the later GPU load probes.
 
-**Runtime disk** (installed size on Code-PC): CPU torch build 528 MB; ROCm torch build 1,209 MB plus 3,430 MB of ROCm SDK libraries; transformers about 100 MB; spaCy 90 MB plus `en_core_web_sm` 15 MB; numpy, SciPy and scikit-learn about 195 MB.
+**Runtime disk** (installed size on Code-PC, from `du`, MiB): CPU torch build 528; ROCm torch build 1,209 plus 3,430 of ROCm SDK libraries; transformers about 100; spaCy 90 plus `en_core_web_sm` 15; numpy, SciPy and scikit-learn about 195.
 
 **Notes and limits.**
 - CPU figures use 4 threads (`OMP_NUM_THREADS=4`), half the physical cores, because this machine has powered off under sustained all-core load. A full-thread CPU run would likely be faster.
-- **The GPU torch build is unusable for CPU-only work here.** The ROCm wheel's CPU path has no MKL. `voice_fingerprint` on it took 608 s for the 1,000-word draft, against 26.8 s on the CPU build. That is why the CPU-only rows use a separate CPU torch build, as a CPU-only user would install. Packaging should ship a CPU-tuned torch for machines without a supported GPU.
+- **The GPU torch build was far slower on the CPU in the one case tried.** A single `voice_fingerprint` run at 1,000 words on the ROCm build's CPU path took 608 s, against a 26.8 s median on the CPU torch build. The two stacks also differ in Python (3.12 and 3.13) and transformers (5.5.4 and 5.8.1); the ROCm build reports "MKL not found" in its build configuration, which is the likely cause. That is why the CPU-only rows use a separate CPU torch build, as a CPU-only user would install. Packaging should plan a CPU-tuned torch for machines without a supported GPU and check this before relying on a GPU build's CPU path.
 - `voice_fingerprint` and `voice_distance` re-read and re-embed the whole baseline on every run, so their fixed cost grows with the baseline. The per-1,000-word figures in the table above are the extra time for a longer draft.
 - GPU memory is the torch allocator's peak reservation. The driver's own overhead is not included.
 - Other sessions' CPU-light jobs ran on the machine during the measurements, as normal on this box. One set of load timings, taken while a disk-size scan ran, was discarded and repeated.
+- **The times are sensitive to other load on the machine.** A one-repeat check of the committed harness (`tools/vp_hw_measure`), run about an hour later while two test suites and several other jobs ran, reproduced every peak-memory figure but took 40 to 120 percent longer (for example CPU surprisal at 20,000 words, 316 s against the 228 s median). The table above is from the quieter run. The check used the same CPU torch build for its CPU cases.
 
 **Still needed before the table is complete:**
-- **Apple-silicon laptop (Code-Mac class).** Run `tools/vp_hw_measure/measure.py --accelerator mps` with the same inputs (they are in the Dropbox card folder). It needs the two model caches (`rrivera1849/LUAR-MUD`, `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T`), and torch with MPS, transformers, einops, spaCy with `en_core_web_sm`, and psutil. MPS reports no peak memory counter; the harness records the driver allocation at exit, and RAM and GPU memory are shared.
+- **Apple-silicon laptop (Code-Mac class).** Exactly:
+  1. Copy the inputs from the Dropbox card folder `VP-APP-1/HARDWARE/inputs/` (`baseline/` with eight files and 12,614 words, and `draft_1k.txt`, `draft_5k.txt`, `draft_20k.txt` of exactly 1,000, 5,000 and 20,000 words; `inputs/MANIFEST.txt` lists the files and word counts to check against).
+  2. Install `plugins/setec-voiceprint/requirements.txt` and `requirements-surprisal.txt`, plus `einops`, `psutil` and `en_core_web_sm`. Code-PC ran transformers 5.x although `requirements-surprisal.txt` pins `<5`; record which one the Mac uses.
+  3. While online, put both models in the Hugging Face cache at the revisions Code-PC used: `rrivera1849/LUAR-MUD` at `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (it runs custom model code) and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T` at `59f6f375b26bde864a6ca194a9a3044570490064`.
+  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase luar`, then the same with `--phase surprisal`.
+  5. Then the full run into a new folder: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator mps`, rerun until it exits 0 (three successful repeats of every case), then `--summarize`.
+  MPS has no peak memory counter. The harness records the MPS allocations at exit, which are not peaks, and RAM and GPU memory are shared on Apple silicon.
 - **LAPD**, on both machines, once it is registered and its weights and license are verified.
 - A true cold-start load (after a reboot) on each machine, if the owner wants it; not measured here.
 

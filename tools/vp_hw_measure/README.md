@@ -18,7 +18,8 @@ python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --summarize
 ```
 
 - `INPUTS` holds `baseline/` (the eight Oliphant excerpts, about 12,600 words) and `draft_1k.txt`, `draft_5k.txt`, `draft_20k.txt` (Oliphant, *Merkland*, Project Gutenberg #43811). Use the same files on every machine so the figures compare; Code-PC's set is in the Dropbox card folder `VP-APP-1/HARDWARE/inputs/`.
-- `--accelerator` is `cuda:0`, `mps` or `none`. Use `--phase load|core|luar|surprisal` to run one part at a time; the run resumes where it stopped.
+- Use a new `OUT` folder for each machine and configuration. A rerun into the same folder skips only cases that succeeded (exit 0 and an envelope with `available: true`) and retries the rest; the run exits 0 only when every planned case has succeeded. Each case keeps its stderr in `<case>.stderr.log`; `--case-timeout` (default 1,800 s) kills a stuck case.
+- `--accelerator` is `cuda:N`, `mps` or `none`. Accelerator cases run before the CPU cases, as on Code-PC. Use `--phase load|core|luar|surprisal` to run one part at a time; the run resumes where it stopped.
 - `--cpu-python PATH` runs the CPU-only model cases under another interpreter. Use it when the main interpreter's torch is a GPU build with a poor CPU path. On Code-PC the ROCm wheel has no MKL, and LuAR on its CPU path took 608 s for a 1,000-word draft against 27 s on a CPU torch build with MKL, so the CPU-only figures there come from a CPU torch build.
 - The weights must already be in the Hugging Face cache (`rrivera1849/LUAR-MUD`, `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T`): every case runs with `HF_HUB_OFFLINE=1`. Needs `torch`, `transformers`, `einops`, `spacy` with `en_core_web_sm`, and `psutil`.
 
