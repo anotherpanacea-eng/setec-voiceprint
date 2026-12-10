@@ -87,9 +87,23 @@ def test_dispatch_threshold_constant_exists():
     assert ct._SWEEP_THRESHOLD_FAST_DISPATCH_N > 0
 
 
+def _mixed_tie_pairs(n: int, *, direction: str):
+    """Hand-built: the best feasible point (TPR 2/3, FPR 0) sits at a
+    score shared by one positive and two negatives, and calling that tie
+    positive would push FPR to 0.2, over the 0.1 target. ``n`` is
+    ignored; the case is fixed so its optimum is known to be nonzero."""
+    sign = 1 if direction == "gt" else -1
+    positives = [5, 5, 3]
+    negatives = [3, 3] + [1] * 8
+    return [(1, sign * s) for s in positives] + [(0, sign * s) for s in negatives]
+
+
 @pytest.mark.parametrize("direction", ["gt", "lt"])
-@pytest.mark.parametrize("make_pairs", [_separable_pairs, _tied_score_pairs])
-def test_small_n_operating_point_is_best_feasible(direction, make_pairs):
+@pytest.mark.parametrize(
+    "make_pairs,target",
+    [(_separable_pairs, 0.05), (_mixed_tie_pairs, 0.1)],
+)
+def test_small_n_operating_point_is_best_feasible(direction, make_pairs, target):
     """The documented contract, checked from outside: the returned
     threshold meets the FPR target, its reported rates are the rates
     that threshold actually gives on the pairs, and no observed score
@@ -97,7 +111,6 @@ def test_small_n_operating_point_is_best_feasible(direction, make_pairs):
     ('gt' calls a pair positive when score > threshold; 'lt' when
     score < threshold.)"""
     pairs = make_pairs(300, direction=direction)
-    target = 0.05
     result = ct.sweep_threshold(pairs, direction, fpr_target=target)
     assert result["available"] is True
 
@@ -117,6 +130,8 @@ def test_small_n_operating_point_is_best_feasible(direction, make_pairs):
         t_tpr for t_tpr, t_fpr in (rates(s) for _, s in pairs) if t_fpr <= target
     )
     assert result["tpr"] == pytest.approx(best_feasible_tpr)
+    if make_pairs is _mixed_tie_pairs:
+        assert best_feasible_tpr == pytest.approx(2 / 3)
 
 
 # --------------- Operating-point equivalence ---------------------
