@@ -8,6 +8,6 @@
 
 - `storyscope_atlas` `submit`, `collect` and `headless` refuse before reading the run, importing the SDK or resolving the `claude` executable, reported as `refused: ...` with exit 2 (sites S7, S8). The other steps are unaffected.
 - The local checkpoint loaders: `edit_magnitude_audit --model` refuses before the path check and the `transformers` import (exit 3), and its scorer refuses for a model loaded earlier; `biber_features` (Neurobiber) and `period_ruler` (Chronologic) take their existing `missing_dependency` path before any import, with the reason unchanged apart from a ` (setec_hermetic_backend=stub)` suffix (sites S3-S5). The uncalibrated edit-magnitude path and precomputed-score rows are unaffected.
-- `dependency_check` reports `torch`, `transformers` and `sentence_transformers` as missing (`installed: false`, `version: null`, `error` naming the mode) without importing them, matching the dispatcher (site S11).
+- `dependency_check` reports `torch`, `transformers` and `sentence_transformers` as missing (`installed: false`, `version: null`, the missing-package `error` with the mode suffix) without directly importing them, matching the dispatcher (site S11). spaCy's own torch probe, reached through the core tier's spaCy checks, is not changed.
 
 Nothing is substituted. Tests intercept model and provider imports with a `sys.meta_path` hook (including `google.genai`), with positive controls and mode-off rows.
