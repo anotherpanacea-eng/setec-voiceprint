@@ -578,15 +578,49 @@ def test_minilm_import_under_the_mode_defers_one_probe_to_mode_off(harness):
     ImportError result is remembered rather than retried."""
     code = (
         "import os, sys; sys.path.insert(0, sys.argv[1]); "
+        "m = os.path.join(os.environ['CB13_POISON_MARKERS'], 'sentence_transformers'); "
+        "n = lambda: len(open(m, encoding='utf-8').read().split()) if os.path.exists(m) else 0; "
         "import variance_audit as va; "
-        "print('import', va.HAS_ST); "
-        "print('stub', va._st_available()); "
+        "print('import', va.HAS_ST, n()); "
+        "print('stub', va._st_available(), n()); "
         f"os.environ.pop({MODE!r}); "
-        "print('off1', va._st_available()); "
-        "print('off2', va._st_available()); "
+        "print('off1', va._st_available(), n()); "
+        "print('off2', va._st_available(), n()); "
         "print('state', va.HAS_ST)")
     proc = harness("-c", code, str(SCRIPTS), mode="stub")
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.split() == ["import", "None", "stub", "False", "off1", "False",
-                                   "off2", "False", "state", "False"]
-    assert harness.attempts("sentence_transformers") == 1
+    assert proc.stdout.split() == [
+        "import", "None", "0", "stub", "False", "0",
+        "off1", "False", "1", "off2", "False", "1", "state", "False"]
+
+
+class _Reached(Exception):
+    pass
+
+
+@pytest.mark.parametrize("step", ["submit", "collect"])
+def test_atlas_batch_steps_mode_off_still_reach_the_sdk(monkeypatch, tmp_path, step):
+    """Mode off, run validation stubbed to pass: the step goes on to build the SDK
+    client exactly as before (the client constructor here stops the run)."""
+    sa = _atlas()
+    built = []
+
+    class _Anthropic:
+        def __init__(self, *a, **k):
+            built.append(step)
+            raise _Reached()
+
+    fake = types.ModuleType("anthropic")
+    fake.Anthropic = _Anthropic
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
+    monkeypatch.setattr(sa, "check_budget", lambda *_a, **_k: {})
+    monkeypatch.setattr(sa, "_verified_meta", lambda *_a, **_k: {})
+    monkeypatch.setattr(sa, "_read_jsonl", lambda *_a, **_k: [])
+    monkeypatch.setattr(sa, "_state", lambda *_a, **_k: {"steps": {"cards": {"batch_id": "b"}}})
+    monkeypatch.delenv(MODE, raising=False)
+    argv = [step, "--run", str(tmp_path / "run"), "--step", "cards"]
+    if step == "submit":
+        argv += ["--max-usd", "1"]
+    with pytest.raises(_Reached):
+        sa.main(argv)
+    assert built == [step]
