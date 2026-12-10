@@ -32,6 +32,18 @@ def stub_active() -> bool:
     return os.environ.get(MODE_ENV) == STUB
 
 
+# Rule A (behave as absent): the absent-dependency reason is kept and this suffix
+# names the mode (owner decision 1, the spec's default). Changing the wording here
+# changes every rule-A site.
+ABSENT_SUFFIX = f" ({MODE_ENV}={STUB})"
+
+
+def absent_reason(reason: str) -> str:
+    """The absent-dependency ``reason`` with the mode named when the mode is on;
+    unchanged with the mode off."""
+    return reason + ABSENT_SUFFIX if stub_active() else reason
+
+
 def disabled_message(what: str) -> str:
     """The refusal text a rule-R site raises, e.g. ``disabled_message("the embedding
     backend")``. Every site names the mode the same way, so tests and operators can

@@ -230,6 +230,10 @@ def make_api_judge(
     )
 
     def _run(judge_input: Any) -> Any:
+        # Call-time re-check (CB-13 A1): a judge built with the mode off and
+        # called after it is set refuses before any request is sent.
+        if stub_active():
+            raise judge_error(disabled_message(f"the {provider} API judge"))
         content = build_user_content(user_prompt, judge_input)
         try:
             response = call(content)

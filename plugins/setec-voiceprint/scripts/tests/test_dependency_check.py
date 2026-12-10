@@ -484,3 +484,36 @@ if __name__ == "__main__":
         sys.stderr.write("pytest not installed; cannot run tests.\n")
         sys.exit(2)
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def _mixed_surprisal_survey():
+    return {
+        "python": {"platform": "linux"},
+        "tiers": [{
+            "tier_key": "surprisal", "label": "surprisal",
+            "requirements_file": "requirements-surprisal.txt",
+            "python_deps": [
+                {"name": "torch", "import_name": "torch", "pip_name": "torch",
+                 "installed": False, "optional": False},
+                {"name": "tokenizers", "import_name": "tokenizers",
+                 "pip_name": "tokenizers", "installed": False, "optional": False},
+            ],
+            "spacy_models": [], "system_deps": [],
+        }],
+    }
+
+
+def test_suggest_under_stub_mode_names_only_installable_packages(monkeypatch):
+    """CB-13 S11: with the stub mode on, a requirements file would also install the
+    mode-disabled torch, so only the other missing package is proposed, by name."""
+    monkeypatch.setenv("setec_hermetic_backend", "stub")
+    text = dc.render_suggest(_mixed_surprisal_survey())
+    pip_lines = [ln for ln in text.splitlines() if ln.startswith("pip install")]
+    assert pip_lines == ["pip install tokenizers"]
+    assert "setec_hermetic_backend=stub is on" in text
+
+
+def test_suggest_without_stub_mode_keeps_the_requirements_file(monkeypatch):
+    monkeypatch.delenv("setec_hermetic_backend", raising=False)
+    cmds = dc.suggest_install_commands(_mixed_surprisal_survey())
+    assert [c["command"] for c in cmds if not c["optional"]][0].startswith("pip install -r")

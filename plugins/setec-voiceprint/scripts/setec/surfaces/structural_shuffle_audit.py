@@ -158,6 +158,7 @@ DEFAULT_DOES_NOT_LICENSE = (
 
 
 from setec.core.textprims import _WORD_RE
+from setec.core.hermetic import stub_active
 # Sentence boundary for split_sentences (stdlib only): split after a
 # sentence-final punctuation mark followed by whitespace.
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
@@ -686,6 +687,18 @@ def main(argv: list[str] | None = None) -> int:
             f"known MODEL_ALIASES key and does not look like a HuggingFace id "
             f"('org/model'). Known aliases: {', '.join(sorted(MODEL_ALIASES))}. "
             f"{hint}.",
+            file=sys.stderr,
+        )
+        return 3
+
+    # Hermetic boundary (CB-13 S10): under setec_hermetic_backend=stub refuse
+    # through the existing backend-construction error line and exit code before
+    # the torch probe below, so no model library is imported.
+    if stub_active():
+        from surprisal_backend import HERMETIC_REFUSAL  # type: ignore
+        print(
+            f"error: backend construction failed ({args.scorer}): "
+            f"{HERMETIC_REFUSAL}",
             file=sys.stderr,
         )
         return 3

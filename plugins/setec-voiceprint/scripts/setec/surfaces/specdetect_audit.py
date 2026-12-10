@@ -181,6 +181,7 @@ DEFAULT_DOES_NOT_LICENSE = (
 
 
 from setec.core.textprims import _WORD_RE
+from setec.core.hermetic import stub_active
 
 
 from setec.core.textprims import count_words_alpha_lower as count_words
@@ -866,6 +867,18 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     target_words = count_words(target_text)
+
+    # Hermetic boundary (CB-13 S10): under setec_hermetic_backend=stub refuse
+    # through the existing backend-construction error line and exit code before
+    # the torch probe below, so no model library is imported.
+    if stub_active():
+        from surprisal_backend import HERMETIC_REFUSAL  # type: ignore
+        print(
+            f"error: backend construction failed ({args.model}): "
+            f"{HERMETIC_REFUSAL}",
+            file=sys.stderr,
+        )
+        return 3
 
     # Fail cleanly when the surprisal tier (torch) is absent — a clean install
     # hint, no traceback (the fast_detect_curvature main() precedent). The real
