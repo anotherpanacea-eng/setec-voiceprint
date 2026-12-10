@@ -56,6 +56,14 @@ TOOL_TITLES = {
     CADENCE: "Punctuation cadence (punctuation_cadence_audit)",
 }
 
+# The producer identity each launcher's envelope must carry before its
+# comparison fields are read: (tool, task_surface).
+EXPECTED_PRODUCER = {
+    FINGERPRINT: ("voice_fingerprint", "authorship_embedding"),
+    DISTANCE: ("voice_distance", "voice_coherence"),
+    CADENCE: ("punctuation_cadence_audit", "voice_coherence"),
+}
+
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
 
 FIXED_LIMITS = [
@@ -192,6 +200,13 @@ def load_envelope(path: Path) -> tuple[dict[str, Any] | None, str]:
         return None, f"the envelope could not be read as JSON ({type(exc).__name__}); file kept"
     if not isinstance(data, dict):
         return None, "the envelope is not a JSON object; file kept"
+    try:
+        # JSON escapes can decode to lone surrogates, which no UTF-8 file
+        # can hold; reject them here so the report and run record can
+        # still be written for the other tools.
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return None, "the envelope contains text that is not valid Unicode; file kept"
     return data, ""
 
 
@@ -212,6 +227,10 @@ def comparison_status(tool: str, env: dict[str, Any]) -> tuple[bool, str]:
     """Whether the envelope actually compares the draft with the baseline.
 
     Returns (available, reason). Reads fields only; computes nothing."""
+    want_tool, want_surface = EXPECTED_PRODUCER.get(tool, (None, None))
+    if env.get("tool") != want_tool or env.get("task_surface") != want_surface:
+        return False, (f"the envelope came from tool {env.get('tool')!r} "
+                       f"(surface {env.get('task_surface')!r}), not {want_tool!r}")
     if env.get("available") is not True:
         return False, str(env.get("reason") or env.get("error")
                            or "the tool did not report the run as available")
@@ -255,6 +274,9 @@ def _fmt(v: Any) -> str:
 def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
     res = _d(env.get("results"))
     out: list[str] = []
+    used = _d(env.get("baseline")).get("n_files")
+    out.append(f"- Baseline files this tool used: {_fmt(used)} "
+               "(each tool applies its own file rules, so counts can differ).")
     if tool == FINGERPRINT:
         d = _d(res.get("cosine_distribution"))
         out.append(f"- Model: `{res.get('model_id')}`, mode `{res.get('mode')}`, "
@@ -272,8 +294,10 @@ def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
         ov = _d(res.get("overall"))
         out.append(f"- Weighted distance from the baseline: "
                    f"{_fmt(ov.get('weighted_delta'))} (the tool's weighted "
-                   "combination of the per-family Burrows deltas below; "
-                   "larger is farther).")
+                   "average of the per-family Burrows deltas below; larger "
+                   "is farther). Each family counts at most its cap toward "
+                   "this average (marked \"capped\" below), and families "
+                   "with a delta of 0 are left out of it.")
         band, note = ov.get("band"), ov.get("threshold_note")
         if band:
             label = f"- The tool's own provisional label: \"{band}\""
@@ -288,8 +312,13 @@ def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
             out.append("  |---|---|---|---|")
             for name in sorted(fams):
                 f = _d(fams[name])
+                delta = _fmt(f.get("burrows_delta"))
+                if f.get("capped_in_overall") is True:
+                    delta += (" (capped at "
+                              f"{_fmt(f.get('overall_delta_contribution_cap'))} "
+                              "in the weighted distance)")
                 out.append(f"  | {name} | {_fmt(f.get('n_features'))} | "
-                           f"{_fmt(f.get('burrows_delta'))} | "
+                           f"{delta} | "
                            f"{_fmt(f.get('cosine_distance_to_centroid'))} |")
     elif tool == CADENCE:
         dens = _d(res.get("densities_per_1k"))
@@ -321,7 +350,8 @@ def render_report(baseline: Path, draft: Path, n_baseline: int,
     L: list[str] = []
     L.append("# Offline voice check (VP-APP-1 prototype)")
     L.append("")
-    L.append(f"- Baseline folder: `{baseline}` ({n_baseline} files)")
+    L.append(f"- Baseline folder: `{baseline}` ({n_baseline} candidate "
+             ".txt/.md files; each measure below states how many it used)")
     L.append(f"- Draft: `{draft}`")
     L.append("- Network: Hugging Face offline mode forced "
              "(`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`).")
@@ -419,16 +449,20 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    baseline = Path(args.baseline_dir).expanduser()
-    draft = Path(args.draft).expanduser()
-    out_dir = Path(args.out_dir).expanduser()
     try:
+        try:
+            # expanduser raises RuntimeError for an unknown ~user
+            baseline = Path(args.baseline_dir).expanduser()
+            draft = Path(args.draft).expanduser()
+            out_dir = Path(args.out_dir).expanduser()
+        except (RuntimeError, OSError) as exc:
+            raise InputError(f"cannot use these paths: {exc}") from exc
         files = prepare(baseline, draft, out_dir)
+        # absolute paths, so no path can be read as a child option
+        baseline, draft, out_dir = baseline.resolve(), draft.resolve(), out_dir.resolve()
     except InputError as exc:
         sys.stderr.write(f"vp_offline_prototype: {exc}\n")
         return 2
-    # absolute paths, so no path can be read as a child option
-    baseline, draft, out_dir = baseline.resolve(), draft.resolve(), out_dir.resolve()
 
     env = child_env()
     skipped = [FINGERPRINT] if args.skip_fingerprint else []
