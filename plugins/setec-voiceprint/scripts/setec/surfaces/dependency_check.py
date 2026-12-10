@@ -727,8 +727,13 @@ def suggest_install_commands(
             r for r in tier["python_deps"]
             if not r["installed"] and not r["optional"] and not _mode_disabled(r)
         ]
+        # Under stub mode a requirements file would also install the
+        # mode-disabled libraries, so name the other packages one by one.
+        mode_disabled_here = any(
+            _mode_disabled(r) and not r["installed"] for r in tier["python_deps"]
+        )
         if missing_py_required:
-            req = tier["requirements_file"]
+            req = None if mode_disabled_here else tier["requirements_file"]
             if req:
                 # Prefer the requirements file invocation — picks up
                 # version pins and any indirect deps the registry has.
@@ -852,7 +857,14 @@ def render_human(survey: dict[str, Any]) -> str:
             )
         if tier["missing_required_count"]:
             installable = [r for r in tier["missing_required"] if not _mode_disabled(r)]
-            if installable:
+            disabled = [r for r in tier["missing_required"] if _mode_disabled(r)]
+            if installable and disabled:
+                names = ", ".join(r["name"] for r in installable)
+                lines.append(
+                    f"  → install {names} individually to fix missing required "
+                    f"deps; the rest are disabled by {MODE_ENV}={STUB}."
+                )
+            elif installable:
                 lines.append(
                     f"  → install {tier['requirements_file'] or 'individually'} "
                     "to fix missing required deps."
@@ -868,11 +880,12 @@ def render_human(survey: dict[str, Any]) -> str:
 def render_suggest(survey: dict[str, Any]) -> str:
     """Print the install commands the setup skill would propose."""
     cmds = suggest_install_commands(survey)
+    any_disabled = stub_active() and any(
+        _mode_disabled(r) and not r["installed"]
+        for t in survey["tiers"] for r in t["python_deps"]
+    )
     if not cmds:
-        if stub_active() and any(
-            _mode_disabled(r) and not r["installed"]
-            for t in survey["tiers"] for r in t["python_deps"]
-        ):
+        if any_disabled:
             return (
                 f"Nothing to install. Model libraries are reported absent because "
                 f"{MODE_ENV}={STUB} is on; unset it to use them.\n"
@@ -880,6 +893,9 @@ def render_suggest(survey: dict[str, Any]) -> str:
         return "All required dependencies are present. Nothing to install.\n"
     plat = survey["python"]["platform"]
     lines = [f"# Install commands for {plat}:", ""]
+    if any_disabled:
+        lines += [f"# Model libraries are reported absent because {MODE_ENV}={STUB} "
+                  "is on; they are not listed here. Unset it to use them.", ""]
     required = [c for c in cmds if not c["optional"]]
     optional = [c for c in cmds if c["optional"]]
     if required:

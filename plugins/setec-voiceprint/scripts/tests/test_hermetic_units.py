@@ -826,11 +826,24 @@ def test_dependency_check_gives_no_install_advice_for_mode_disabled_rows(harness
     on = harness("dependency_check.py", "--tier", "surprisal", mode="stub")
     assert "Mode: setec_hermetic_backend=stub" in on.stdout
     assert "(disabled by stub mode)" in on.stdout
-    assert "to fix missing required deps" not in on.stdout
-    assert "unset it to use this tier" in on.stdout
     sug = harness("dependency_check.py", "--tier", "surprisal", "--suggest", mode="stub")
-    assert "pip install" not in sug.stdout
     assert "setec_hermetic_backend=stub is on" in sug.stdout
+    # Other surprisal-tier packages (tokenizers, ...) depend on the host; branch on
+    # what the stub survey itself reports missing besides the disabled rows.
+    _, survey = _survey_tier(harness, "stub")
+    (tier,) = survey["tiers"]
+    others = [r["pip_name"] for r in tier["python_deps"] if not r["installed"]
+              and not r["optional"] and r["import_name"] not in hermetic.MODEL_MODULES]
+    pip_lines = [ln for ln in sug.stdout.splitlines() if ln.startswith("pip install")]
+    assert all("-r " not in ln and "torch" not in ln.split()
+               and "transformers" not in ln.split() for ln in pip_lines)
+    if others:
+        assert any(set(others) <= set(ln.split()) for ln in pip_lines)
+        assert "the rest are disabled by setec_hermetic_backend=stub" in on.stdout
+    else:
+        assert pip_lines == []
+        assert "to fix missing required deps" not in on.stdout
+        assert "unset it to use this tier" in on.stdout
     off = harness("dependency_check.py", "--tier", "surprisal", mode=None)
     assert "Mode: setec_hermetic_backend" not in off.stdout
     assert "to fix missing required deps" in off.stdout
