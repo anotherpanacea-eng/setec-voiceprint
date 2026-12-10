@@ -624,3 +624,175 @@ def test_atlas_batch_steps_mode_off_still_reach_the_sdk(monkeypatch, tmp_path, s
     with pytest.raises(_Reached):
         sa.main(argv)
     assert built == [step]
+
+
+# ---------- S3 to S5: local checkpoint loaders; S11: dependency survey ---------------
+
+def _strip_suffix(text: str) -> str:
+    assert text.endswith(hermetic.ABSENT_SUFFIX), text
+    return text[: -len(hermetic.ABSENT_SUFFIX)]
+
+
+# S3 edit_magnitude_audit (rule R)
+
+def test_edit_magnitude_loader_refuses_before_path_or_import(monkeypatch):
+    from setec.surfaces import edit_magnitude_audit as ema
+    monkeypatch.setitem(sys.modules, "transformers", None)
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(ema.EditMagnitudeModelError,
+                       match=f"^{MODE}=stub: the calibrated edit-magnitude model"):
+        ema.default_load_model("no/such/checkpoint")
+
+
+def test_edit_magnitude_model_loaded_before_the_mode_is_not_used(monkeypatch):
+    from setec.surfaces import edit_magnitude_audit as ema
+
+    class _Model:
+        def __getattr__(self, name):
+            raise AssertionError(f"tripwire: model.{name} touched")
+
+    monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setenv(MODE, "stub")
+    with pytest.raises(ema.EditMagnitudeModelError, match=f"^{MODE}=stub"):
+        ema.default_score_fn(_Model(), "A synthetic sentence.")
+
+
+def test_edit_magnitude_cli_refuses_without_import(harness):
+    (harness.work / "ckpt").mkdir()
+    proc = harness("edit_magnitude_audit.py", "target.txt", "--model", "ckpt", "--json",
+                   mode="stub")
+    assert proc.returncode == 3, proc.stderr
+    assert proc.stderr.strip() == (
+        f"error: {MODE}=stub: the calibrated edit-magnitude model is disabled.")
+    assert harness.markers() == []
+
+
+def test_edit_magnitude_cli_mode_off_still_reaches_the_import(harness):
+    (harness.work / "ckpt").mkdir()
+    proc = harness("edit_magnitude_audit.py", "target.txt", "--model", "ckpt", "--json",
+                   mode=None)
+    assert proc.returncode == 3, proc.stderr
+    assert "transformers is not installed" in proc.stderr
+    assert "transformers" in harness.markers()
+
+
+def test_edit_magnitude_uncalibrated_path_still_runs_under_the_mode(harness):
+    on = harness("edit_magnitude_audit.py", "target.txt", "--json", mode="stub")
+    off = harness("edit_magnitude_audit.py", "target.txt", "--json", mode=None)
+    assert on.returncode == off.returncode == 0, on.stderr
+    assert json.loads(on.stdout)["results"] == json.loads(off.stdout)["results"]
+
+
+# S4 biber_features (rule A)
+
+def _biber(harness, mode):
+    proc = harness("biber_features.py", "target.txt", "--json", mode=mode)
+    return proc, json.loads(proc.stdout)
+
+
+def test_biber_abstains_as_absent_without_import(harness):
+    proc, on = _biber(harness, "stub")
+    assert on["reason_category"] == "missing_dependency", on
+    assert harness.markers() == []
+    _, off = _biber(harness, None)                    # the hook makes torch unimportable
+    assert "torch" in harness.markers()
+    assert _strip_suffix(on.pop("reason")) == off.pop("reason")
+    assert on == off
+
+
+# S5 period_ruler (rule A)
+
+def _period_rows(harness):
+    def rows(field, base):
+        out = []
+        for i in range(6):
+            row = {field: base + 10 * i, "text": _doc(20 + i + (0 if field == "year" else 50)),
+                   "group": f"g{i % 3}"}
+            out.append(json.dumps(row))
+        return "\n".join(out) + "\n"
+    (harness.work / "cand.jsonl").write_text(rows("target_year", 1850), encoding="utf-8")
+    (harness.work / "ref.jsonl").write_text(rows("year", 1850), encoding="utf-8")
+
+
+def _period(harness, mode):
+    proc = harness("period_ruler.py", "--candidates", "cand.jsonl", "--reference", "ref.jsonl",
+                   "--channels", "date", "--json", mode=mode)
+    return proc, json.loads(proc.stdout)
+
+
+def test_period_ruler_abstains_as_absent_without_import(harness):
+    _period_rows(harness)
+    _, on = _period(harness, "stub")
+    assert on["reason_category"] == "missing_dependency", on
+    assert harness.markers() == []
+    _, off = _period(harness, None)
+    assert "torch" in harness.markers()
+    assert _strip_suffix(on.pop("reason")) == off.pop("reason")
+    assert on == off
+
+
+def test_period_ruler_loader_returns_absent_before_construction(monkeypatch):
+    """With torch and transformers importable (fakes), the mode returns None before
+    any instrument is built; with the mode off the instruments are built as before."""
+    import period_ruler as pr  # type: ignore
+
+    def tripwire(*_a, **_k):
+        raise AssertionError("tripwire: Chronologic instrument constructed")
+
+    monkeypatch.setitem(sys.modules, "torch", types.ModuleType("torch"))
+    monkeypatch.setitem(sys.modules, "transformers", types.ModuleType("transformers"))
+    monkeypatch.setattr(pr, "_ChronologicDate", tripwire)
+    monkeypatch.setattr(pr, "_ChronologicAuthenticity", tripwire)
+    monkeypatch.setenv(MODE, "stub")
+    assert pr._load_scorers(("date", "authenticity"), None) is None
+    monkeypatch.delenv(MODE)
+    with pytest.raises(AssertionError, match="tripwire"):
+        pr._load_scorers(("date",), None)
+
+
+# S11 dependency_check (rule A, owner default: report model libraries as absent)
+
+def _survey(harness, mode):
+    proc = harness("dependency_check.py", "--json", mode=mode)
+    return proc, json.loads(proc.stdout)
+
+
+def _deps(survey):
+    found = {}
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "import_name" in node and "installed" in node:
+                found.setdefault(node["import_name"], []).append(node)
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(survey)
+    return found
+
+
+def test_dependency_check_reports_model_libraries_absent_without_import(harness):
+    on_proc, on = _survey(harness, "stub")
+    on_torch = harness.attempts("torch")
+    assert "transformers" not in harness.markers()
+    assert "sentence_transformers" not in harness.markers()
+    off_proc, off = _survey(harness, None)            # the hook makes them unimportable
+    off_torch = harness.attempts("torch")
+    # Mode off imports torch once more than the mode on (its own probe); any other
+    # attempt comes from spaCy's thinc probe, which both runs share.
+    assert off_torch == on_torch + 1
+    assert on_proc.returncode == off_proc.returncode
+    deps = _deps(on)
+    for name in hermetic.MODEL_MODULES:
+        for row in deps[name]:
+            assert row["installed"] is False and row["version"] is None
+            assert row["error"] == f"{MODE}=stub: the {name} import is disabled."
+            row["error"] = None
+    for rows in _deps(off).values():
+        for row in rows:
+            if row["import_name"] in hermetic.MODEL_MODULES:
+                row["error"] = None
+    assert on == off

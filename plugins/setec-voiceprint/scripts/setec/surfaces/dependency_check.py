@@ -80,6 +80,7 @@ from pathlib import Path
 from typing import Any
 
 from setec.paths import find_plugin_root, scripts_dir
+from setec.core.hermetic import MODEL_MODULES, disabled_message, stub_active
 
 SCRIPT_DIR = scripts_dir()
 PLUGIN_ROOT = find_plugin_root()
@@ -555,7 +556,17 @@ TIERS = {
 
 
 def check_python_dep(dep: PythonDep) -> dict[str, Any]:
-    """Return ``{installed, version, error}`` for a Python dep."""
+    """Return ``{installed, version, error}`` for a Python dep.
+
+    Under setec_hermetic_backend=stub a model library (``MODEL_MODULES``, the set the
+    dispatcher treats as absent) is reported exactly as a missing one and is not
+    imported, so the survey is the same on every machine (CB-13 S11)."""
+    if stub_active() and dep.import_name in MODEL_MODULES:
+        return {
+            "installed": False,
+            "version": None,
+            "error": disabled_message(f"the {dep.import_name} import"),
+        }
     try:
         mod = importlib.import_module(dep.import_name)
     except ImportError as exc:
