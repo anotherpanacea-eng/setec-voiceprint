@@ -5,7 +5,7 @@
 - **Status:** Draft, planning only. Fleet card VP-APP-1.
 - **Authority:**
   - **Owner, Nov 6:** a usable offline app rather than a toolkit users must point Claude at. LuAR, LAPD and surprisal are minimum alpha requirements, not the full arsenal or final acceptance. Unresolved readiness blocks alpha acceptance; it does not move a required tool to Future.
-  - **The card's gate:** planning only. No model runs, paid services, private-text egress, implementation, publication or release. Architecture and final alpha acceptance remain owner decisions.
+  - **The card's gate:** planning only. No model runs, paid services, private-text egress, implementation, publication or release. Architecture and final alpha acceptance remain owner decisions. The owner later authorized the decision-4 hardware measurement run (2026-12-09), on public-domain text only.
 - **Linked specs:**
   - VP-HBK-1, `vp-offline-handbook.md`, the handbook
   - VP-VID-1, `vp-explainer-videos.md`, the videos
@@ -71,18 +71,62 @@ Until these blockers are resolved and its offline implementation passes acceptan
 - **Runtime:** no network. Models load from the app's local store only, never a remote hub at run time.
 - **Testing without models:** the built hermetic mode (`setec_hermetic_backend=stub`) already refuses the judge, embedding and surprisal backends before import, and CB-13 closes the remaining construction sites. App CI uses it. Hermetic tests prove refusals and plumbing, not real-model behavior.
 
-## Hardware (measured before alpha; not measured here)
+## Hardware (Code-PC measured 2026-12-09; Apple silicon still needed)
 
-This card authorizes no model runs, so every figure below is **unmeasured**. A separate, authorized measurement run fills the table before alpha acceptance.
+The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, the Windows x86 reference machine, is measured below. The Apple-silicon laptop is not yet measured, and LAPD cannot be measured until it exists. Figures are wall time per run, median of three repeats, with 4 CPU threads (see the notes).
 
-| Tool | Disk | Peak RAM | Time per 1,000 words, CPU only | Reference machines |
+| Tool | Disk | Peak RAM (Code-PC) | Time per 1,000 words, CPU only (Code-PC) | Reference machines |
 |---|---|---|---|---|
-| `voice_fingerprint` (LUAR-MUD) | weights about 330 MB, plus the runtime | unmeasured | unmeasured | an Apple-silicon laptop (Code-Mac class) and a Windows x86 desktop (Code-PC class) |
-| `surprisal_audit` (TinyLlama 1.1B) | weights about 4.4 GB, plus the runtime | unmeasured | unmeasured | same |
-| LAPD (required, blocked) | unknown pending verified artifacts | unmeasured | unmeasured | same; measurement awaits registration, weights and licensing resolution |
-| first-workflow `core` tools | small | unmeasured | unmeasured | same |
+| `voice_fingerprint` (LUAR-MUD) | weights 330 MB (`model.safetensors`; the cache also holds a 330 MB `pytorch_model.bin` the tool does not need), plus the runtime | CPU: 3.1 GB at 1,000 and 5,000 words, 6.5 GB at 20,000. GPU: 1.1 GB RAM and 3.1 to 5.5 GB GPU memory | about 1.9 s per added 1,000 draft words, on top of about 25 s fixed (start-up, model load, and embedding the 12,600-word baseline) | Code-PC measured; Apple silicon needed |
+| `surprisal_audit` (TinyLlama 1.1B) | weights 4.4 GB (fp32 `model.safetensors`), plus the runtime | CPU: 5.0 to 5.6 GB. GPU: 6.7 GB RAM during load and 2.8 to 3.5 GB GPU memory | about 11 s per 1,000 words (1,000 words is about 1,600 tokens) | Code-PC measured; Apple silicon needed |
+| LAPD (required, blocked) | unknown pending verified artifacts | not measured: blocked | not measured: blocked | measurement awaits registration, weights and licensing resolution; nothing stands in for it |
+| first-workflow `core` tools | `voice_distance`: spaCy 90 MB plus `en_core_web_sm` 15 MB. `punctuation_cadence_audit`: standard library only | `voice_distance` 0.7 to 1.1 GB; `punctuation_cadence_audit` under 0.05 GB | `voice_distance` about 0.4 s per added 1,000 draft words on top of about 23 s fixed; `punctuation_cadence_audit` 0.3 s per run at every size | Code-PC measured; Apple silicon needed |
 
-**Measurement protocol** (for the authorized run):
+### Code-PC results
+
+**Machine:** Ryzen 7 7800X3D (8 cores, 16 threads), 31 GB RAM, Radeon RX 7900 XT (20 GB), Windows 11 (10.0.26300). GPU runs: Python 3.12.10, torch 2.9.1 ROCm build (rocmsdk 2026-01-16), transformers 5.5.4. CPU-only model runs: Python 3.13.14, torch 2.12.0 CPU build, transformers 5.8.1. spaCy 3.8.14 with `en_core_web_sm` 3.8.0. Every run used `HF_HUB_OFFLINE=1` and loaded from the local cache.
+
+**Inputs:** public-domain text only. Drafts of exactly 1,000, 5,000 and 20,000 words from Oliphant's *Merkland* (Project Gutenberg #43811). Baseline for the two-corpus tools: eight excerpts from four other Oliphant novels (12,614 words), the same baseline as the prototype run.
+
+**Per run, median of three repeats (wall seconds, from process start to exit):**
+
+| Tool | Device | 1,000 words | 5,000 words | 20,000 words | Peak RAM | Peak GPU memory |
+|---|---|---|---|---|---|---|
+| `voice_fingerprint` | CPU | 26.8 | 34.4 | 61.9 | 3.1 / 3.1 / 6.5 GB | |
+| `voice_fingerprint` | GPU | 15.5 | 15.8 | 18.5 | 1.1 GB | 3.1 / 3.5 / 5.5 GB |
+| `surprisal_audit` | CPU | 18.8 | 62.9 | 227.8 | 5.0 / 5.5 / 5.6 GB | |
+| `surprisal_audit` | GPU | 14.5 | 15.0 | 16.3 | 6.7 GB | 2.8 / 3.5 / 3.5 GB |
+| `voice_distance` | CPU | 23.1 | 25.3 | 31.1 | 0.7 / 0.8 / 1.1 GB | |
+| `punctuation_cadence_audit` | CPU | 0.3 | 0.3 | 0.3 | under 0.05 GB | |
+
+All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percent, with two exceptions: the first `punctuation_cadence_audit` run (0.5 s against 0.3 s, interpreter start-up) and one CPU `surprisal_audit` run at 20,000 words (302 s against 225 and 228 s), while other sessions' jobs shared the machine. `surprisal_audit` scored 1,621, 8,081 and 31,890 tokens at the three sizes, in bf16 on the GPU and fp32 on the CPU.
+
+**Model load alone** (import, `from_pretrained`, move to device; three separate processes each):
+
+| Model | Device | First load in the session | Later loads | Peak RAM | Peak GPU memory |
+|---|---|---|---|---|---|
+| LUAR-MUD | GPU | 19.2 s | 14.0, 14.5 s | 0.9 GB | 0.34 GB |
+| LUAR-MUD | CPU build | 18.8 s | 6.8, 6.8 s | 0.4 GB | |
+| TinyLlama | GPU (bf16) | 38.1 s | 26.5, 14.0 s | 6.7 GB | 2.1 GB |
+| TinyLlama | CPU build (fp32) | 6.3 s | 6.3, 6.3 s | 0.5 GB | |
+
+The CPU TinyLlama load reads the weights lazily from the memory-mapped file, so its load time and RAM understate the real cost; the full CPU runs above, at 5.0 to 5.6 GB, show it. On the GPU the fp32 file is read and converted to bf16 in RAM first, hence 6.7 GB. "First load in the session" is not a true cold start: the weights may already have been in the OS file cache, and emptying that cache needs a reboot. Every tool run is a fresh process, and about 7 s of each GPU model run is importing torch and transformers (the warm GPU load probes' import time).
+
+**Runtime disk** (installed size on Code-PC): CPU torch build 528 MB; ROCm torch build 1,209 MB plus 3,430 MB of ROCm SDK libraries; transformers about 100 MB; spaCy 90 MB plus `en_core_web_sm` 15 MB; numpy, SciPy and scikit-learn about 195 MB.
+
+**Notes and limits.**
+- CPU figures use 4 threads (`OMP_NUM_THREADS=4`), half the physical cores, because this machine has powered off under sustained all-core load. A full-thread CPU run would likely be faster.
+- **The GPU torch build is unusable for CPU-only work here.** The ROCm wheel's CPU path has no MKL. `voice_fingerprint` on it took 608 s for the 1,000-word draft, against 26.8 s on the CPU build. That is why the CPU-only rows use a separate CPU torch build, as a CPU-only user would install. Packaging should ship a CPU-tuned torch for machines without a supported GPU.
+- `voice_fingerprint` and `voice_distance` re-read and re-embed the whole baseline on every run, so their fixed cost grows with the baseline. The per-1,000-word figures in the table above are the extra time for a longer draft.
+- GPU memory is the torch allocator's peak reservation. The driver's own overhead is not included.
+- Other sessions' CPU-light jobs ran on the machine during the measurements, as normal on this box. One set of load timings, taken while a disk-size scan ran, was discarded and repeated.
+
+**Still needed before the table is complete:**
+- **Apple-silicon laptop (Code-Mac class).** Run `tools/vp_hw_measure/measure.py --accelerator mps` with the same inputs (they are in the Dropbox card folder). It needs the two model caches (`rrivera1849/LUAR-MUD`, `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T`), and torch with MPS, transformers, einops, spaCy with `en_core_web_sm`, and psutil. MPS reports no peak memory counter; the harness records the driver allocation at exit, and RAM and GPU memory are shared.
+- **LAPD**, on both machines, once it is registered and its weights and license are verified.
+- A true cold-start load (after a reboot) on each machine, if the owner wants it; not measured here.
+
+**Measurement protocol** (followed above):
 - public-domain text only, at 1,000, 5,000 and 20,000 words;
 - three repeats each;
 - peak resident memory and wall time, CPU only, then GPU or Apple-silicon acceleration where present;
@@ -120,13 +164,13 @@ On a clean machine with networking **disabled** before install:
 | 1 | Packaging | A, a desktop shell with a Python sidecar |
 | 2 | Install route | (b) base app plus model packs, with an offline file option |
 | 3 | Additional alpha membership | Minimum fixed by the owner: LuAR, LAPD and surprisal. Proposed additions: the first workflow's core tools. Resolve LAPD readiness before alpha acceptance; it is not deferred. |
-| 4 | Authorize the hardware measurement run | A separate go, public-domain text only |
+| 4 | Authorize the hardware measurement run | **Decided 2026-12-09: authorized.** Code-PC measured (see Hardware); the Apple-silicon run and LAPD remain |
 | 5 | Acceptance bar | Disconnected real-model acceptance as above |
 
 ## Not in scope
 
 - Building the app.
-- Running models.
+- Running models, beyond the authorized decision-4 measurement run.
 - Registering LAPD.
 - Writing handbook entries or videos.
 - Publishing or releasing anything.

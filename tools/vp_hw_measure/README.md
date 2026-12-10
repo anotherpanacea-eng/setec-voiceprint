@@ -1,0 +1,30 @@
+# VP-APP-1 hardware measurement harness
+
+Fills the "Hardware" table of `specs/vp-offline-app.md` on one machine. It measures the alpha tools that exist today and records LAPD as blocked: LAPD is not registered, so nothing is measured for it and nothing stands in for it.
+
+What it measures, per the spec's protocol:
+
+- `voice_fingerprint` (LuAR), `surprisal_audit` (TinyLlama 1.1B), and the first-workflow core tools `voice_distance` and `punctuation_cadence_audit`;
+- drafts of 1,000, 5,000 and 20,000 words of public-domain text, three repeats each;
+- wall time and peak RAM per run, CPU only and then on the accelerator (`cuda:0` or `mps`), with the accelerator's peak memory where the backend reports one;
+- bare model-load time (import, `from_pretrained`, move to device), CPU and accelerator, three repeats;
+- the machine, OS, Python and package versions (`machine.json`).
+
+## Running it
+
+```
+python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator mps
+python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --summarize
+```
+
+- `INPUTS` holds `baseline/` (the eight Oliphant excerpts, about 12,600 words) and `draft_1k.txt`, `draft_5k.txt`, `draft_20k.txt` (Oliphant, *Merkland*, Project Gutenberg #43811). Use the same files on every machine so the figures compare; Code-PC's set is in the Dropbox card folder `VP-APP-1/HARDWARE/inputs/`.
+- `--accelerator` is `cuda:0`, `mps` or `none`. Use `--phase load|core|luar|surprisal` to run one part at a time; the run resumes where it stopped.
+- `--cpu-python PATH` runs the CPU-only model cases under another interpreter. Use it when the main interpreter's torch is a GPU build with a poor CPU path. On Code-PC the ROCm wheel has no MKL, and LuAR on its CPU path took 608 s for a 1,000-word draft against 27 s on a CPU torch build with MKL, so the CPU-only figures there come from a CPU torch build.
+- The weights must already be in the Hugging Face cache (`rrivera1849/LUAR-MUD`, `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T`): every case runs with `HF_HUB_OFFLINE=1`. Needs `torch`, `transformers`, `einops`, `spacy` with `en_core_web_sm`, and `psutil`.
+
+## Safety and limits
+
+- One measured process at a time. A case does not start under 4 GB free RAM and is killed under 1 GB. Heavy cases are followed by a cooldown (30 s by default).
+- Torch and BLAS threads are capped at 4 by default, because Code-PC has powered off under sustained all-core load. CPU figures are therefore for 4 threads, not the whole CPU. Pass `--threads` to change it and report the value.
+- Peak RAM is the process's lifetime peak (Windows `peak_wset`; `ru_maxrss` elsewhere). On Apple silicon RAM and GPU memory are shared, and MPS reports only the driver allocation at exit, not a peak.
+- "Cold" load needs an empty OS file cache (a fresh boot). The harness cannot empty it, so the first load in a session is only as cold as the file cache happens to be.
