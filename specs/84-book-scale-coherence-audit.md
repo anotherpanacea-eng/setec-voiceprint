@@ -330,12 +330,14 @@ plugins/setec-voiceprint/scripts/tests/.
    40,000 scales as `below_window_floor`.
 3. **Determinism.** Two M1 runs on the same input produce identical
    `results`.
-4. **Exponent pins.** A stream of n distinct tokens gives a Heaps exponent of
-   1.0 and recurrence statistics `undefined` (no token recurs); a stream of
-   one repeated token (at least 750 words) gives a Heaps exponent of 0.0, a
-   Zipf exponent `undefined`, S0 through S4 equal to 0 and every redundancy
+4. **Exponent pins.** A stream of 5,000 distinct tokens gives a Heaps
+   exponent of 1.0 and recurrence statistics `undefined` (no token recurs);
+   a stream of one token repeated 2,000 times gives a Heaps exponent of 0.0,
+   a Zipf exponent `undefined`, S0 through S4 equal to 0 and every redundancy
    `undefined`, and the whole envelope still validates (no division error, no
-   non-finite value); frequencies constructed as
+   non-finite value); an eligible 800-token text, whose prefix range from
+   1,000 tokens leaves fewer than 3 fit points, gives a Heaps exponent
+   `undefined`; frequencies constructed as
    round(C / r) give a Zipf exponent within 0.05 of 1.0.
 5. **Recurrence pins.** A strictly periodic sequence (period p) gives every
    gap equal to p, CV 0 and burstiness -1; a sequence whose gaps are 99 gaps
