@@ -3,7 +3,9 @@
 > Describe how a long text grows its vocabulary, how regularly its tokens
 > recur, and how far its meaning keeps moving into new territory or circles
 > back, at stated length scales, against an operator-supplied matched-length
-> reference. Report-only diagnostics; no verdict, no score, no reward.
+> reference. Voiceprint only measures and reports (no verdict, no combined
+> score); downstream tools may optimize toward the measures, with the Goodhart
+> cautions in § Downstream use.
 
 - **Status:** Draft (spec only; build not started).
 - **Tier:** near-term for M1 (stdlib token lens); research-grade for M2
@@ -149,6 +151,13 @@ block reports `single_occurrence_type_share`, the share of types that never
 recur and so contribute no gap. Heaps carries `status: short_range` when its
 prefixes span less than one decade (n under 10,000).
 
+**Undefined values are null, never invented.** Any descriptor whose formula
+is undefined on the input gets `value: null` and `status: undefined` with a
+`reason`: redundancy when S0 is 0 (a text of one repeated token), a Zipf or
+Heaps fit with fewer than its required points (Zipf needs at least 2 types
+with frequency 2 or more; Heaps needs 3 prefix points), and recurrence
+statistics when no token recurs. No convention such as 0/0 = 0 is applied.
+
 ### M2: semantic lens (embedding tier)
 
 **Windows.** Non-overlapping character windows at 2,048, 8,000 and 40,000
@@ -273,8 +282,9 @@ requirements from its first PR, on the `--cache-dir` pattern of
   claim that a text is machine-written or human-written; any per-passage read
   below the floors; pseudo-books concatenated from unrelated passages; quality,
   factual accuracy or comprehension (the paper's own caveat); comparison
-  across tokenizers or embedders; use of any descriptor as a training reward,
-  selection score or select-side fitness signal. Additional caveats carried
+  across tokenizers or embedders; reading any one descriptor as a quality
+  verdict. Downstream optimization is allowed (see § Downstream use) and the
+  block says so, with its cautions. Additional caveats carried
   verbatim in the block: one generator (a 7B instruct model from 2024), high
   sampling temperature, one self-conditioning framework, Project Gutenberg as
   the only natural reference (public-domain, one language, underrepresents
@@ -290,8 +300,8 @@ requirements from its first PR, on the `--cache-dir` pattern of
   sentence_transformers, numpy]`, `use_when`: manuscript- or corpus-scale
   question about vocabulary growth, recurrence regularity, or whether meaning
   keeps moving; `do_not_use_when`: passage-length text, sets of short
-  passages (use `set_level_diversity`), an authorship or AI/human question,
-  or as an optimization target. Plus the drop-in
+  passages (use `set_level_diversity`), or an authorship or AI/human
+  question. Plus the drop-in
   `plugins/setec-voiceprint/scripts/tests/_golden_capabilities/book_scale_coherence_audit.json`
   fragment; no count literals.
 - **Docs:** a signals-glossary entry in
@@ -321,7 +331,11 @@ plugins/setec-voiceprint/scripts/tests/.
 3. **Determinism.** Two M1 runs on the same input produce identical
    `results`.
 4. **Exponent pins.** A stream of n distinct tokens gives a Heaps exponent of
-   1.0; a stream of one repeated token gives 0.0; frequencies constructed as
+   1.0 and recurrence statistics `undefined` (no token recurs); a stream of
+   one repeated token (at least 750 words) gives a Heaps exponent of 0.0, a
+   Zipf exponent `undefined`, S0 through S4 equal to 0 and every redundancy
+   `undefined`, and the whole envelope still validates (no division error, no
+   non-finite value); frequencies constructed as
    round(C / r) give a Zipf exponent within 0.05 of 1.0.
 5. **Recurrence pins.** A strictly periodic sequence (period p) gives every
    gap equal to p, CV 0 and burstiness -1; a sequence whose gaps are 99 gaps
@@ -380,6 +394,36 @@ claim license.
    paragraph lens, on the same unit cache, tests 2, 7, 9 to 12 (M2 parts).
 3. **M3:** replication protocol and receipt, after the operator's go.
 
+## Downstream use: optimizing toward the measures
+
+The owner's position (2026-12-11): these measures are a different kind of
+test from AI-text detectors, closer to good writing in general (keep adding
+vocabulary, keep reaching new ideas, don't circle), so it is reasonable for a
+downstream tool to optimize toward them somewhat. Voiceprint stays a
+measurement tool under the fleet split (detection and measurement here,
+revision and optimization in setec-voicewright); nothing in this spec forbids
+a consumer from using a descriptor as a selection score, a reranking signal or
+a training reward. The claim license states that use is permitted and carries
+these cautions:
+
+- **The paper's own warning sign.** The generator that sat closest to the
+  natural books was the least conditioned one (local text only), whose text
+  "reads fluently without returning to what it established": high novelty can
+  mean wandering. Pushing novelty up without a coherence check rewards drift.
+- **Cheap ways to move a number.** Vocabulary growth and hapax share rise
+  with rare-word stuffing, name churn and synonym cycling; burstiness rises
+  with clumped repetition; low global similarity rises with topic hopping.
+  Each moves the descriptor without improving the writing.
+- **Keep a held-out check.** A consumer that optimizes on any of these should
+  judge the result on something it did not optimize (readers, a fidelity
+  check, or a descriptor left out of the target), in the spirit of the
+  select/validate split voicewright already uses. Optimize several
+  descriptors jointly and against the matched-length reference band rather
+  than pushing one without limit: the target is the natural range, and
+  overshooting it is its own departure.
+- **Scale still binds.** The measures separate only at the scales in the
+  table above; optimizing a passage-length draft on them optimizes noise.
+
 ## Out of scope / non-goals
 
 - The scaling and informational family (autocorrelation, spectral and Hurst
@@ -387,9 +431,10 @@ claim license.
   not separate the corpora.
 - The PLS-DA classifier or any trained discriminator, and any AUROC claim.
 - A shipped natural reference distribution.
-- Per-passage reads, and any use inside a training loop or selection step.
-  If setec-voicewright consumes this id later, it consumes it as a
-  report-only diagnostic.
+- Per-passage reads.
+- Any optimization machinery inside voiceprint. Voiceprint measures; a
+  consumer such as setec-voicewright decides whether and how to optimize
+  (see § Downstream use).
 
 ## Open questions
 
