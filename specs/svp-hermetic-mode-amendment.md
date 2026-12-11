@@ -57,6 +57,10 @@ boundary.
 | `plugins/setec-voiceprint/scripts/setec/calibration/storyscope_atlas.py:710, 734` | Anthropic calls |
 | `plugins/setec-voiceprint/scripts/replication/stages/a1_prompt_extraction.py:120, 149` | Anthropic and OpenAI clients |
 
+CB-13 (`specs/svp-hermetic-construction-sites.md`, draft) re-inventories these sites
+against a later main, adds the ones this table missed, and routes them through one
+boundary. Its table supersedes this one.
+
 ## 3. Consumer-case table (unit 2, then one family per PR)
 
 - **Format:** `CONSUMER_CASES` in `tools/check_zero_install.py`, rows of
