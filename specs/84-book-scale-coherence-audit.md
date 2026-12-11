@@ -104,8 +104,12 @@ paragraph lens; chapters, manuscripts and corpora of books can use the rest.
 
 ## Method
 
-Both lenses first apply the paper's normalization (S2.1): Unicode NFKC,
-collapse runs of whitespace to one space. Case and digits are kept.
+Both lenses apply the paper's normalization (S2.1): Unicode NFKC, collapse
+runs of whitespace to one space; case and digits are kept. The token lens and
+the character-window scales normalize the whole text first. The paragraph lens
+is the exception: it splits paragraphs on the raw text (the splitter needs the
+blank lines that whitespace collapse would remove), then normalizes inside
+each paragraph window.
 
 ### M1: token lens (stdlib, model-free)
 
@@ -178,7 +182,7 @@ values. If no scale reaches the floor, the envelope is `text_too_short`.
 **Exploratory paragraph lens** (`--scale paragraph`): windows are paragraphs
 from the same splitter `semantic_trajectory_audit` uses (`split_windows`
 with strategy `paragraph`, which joins very short paragraphs and splits very
-long ones). Needs at least 8 windows. Beyond the four descriptors above, each
+long ones), applied to the raw text before any whitespace collapse. Needs at least 8 windows. Beyond the four descriptors above, each
 paragraph row carries `most_similar_earlier_index` and that similarity, and
 the results list the five paragraphs with the highest similarity to an
 earlier one, in descending order. That ranking is a reading aid; it applies
@@ -200,6 +204,35 @@ the target are skipped and counted. The reference's provenance is the
 operator's responsibility and is echoed (path digest, count) in the claim
 license `comparison_set`. No reference distribution ships with the kit.
 
+### Long-running work: recoverable, visible, continuable
+
+A reference comparison means measuring the target plus at least 20 texts
+that are each at least as long, and the semantic lens embeds each one at up
+to three scales, so a run can take a long time on a CPU host. Following
+`AGENTS.md` (long-running surfaces), the build holds to all three
+requirements from its first PR, on the `--cache-dir` pattern of
+`narrative_decision_long_form`:
+
+- **Work unit.** One text (the target or one reference) measured by one lens
+  at one scale and one truncation length. Units are independent, so a crash
+  loses at most the unit in progress.
+- **Cache.** With `--cache-dir DIR`, each finished unit is written
+  atomically (temporary file, then rename) under a key that binds the text's
+  SHA-256, the lens, the tokenizer id or the embedder's model id, revision and
+  dtype, the scale, the truncation length, the normalization id and the
+  script version. Content hash alone is never the key.
+- **Resume.** `--resume` (requires `--cache-dir`) reuses every unit whose
+  stored binding equals the live binding field for field and whose stored
+  descriptor block passes the same validation as a fresh result; a mismatched
+  or malformed entry is refused with `bad_input`, never silently recomputed
+  or trusted. Without `--resume`, existing entries are ignored and
+  overwritten.
+- **Progress.** One line per unit to stderr: unit index, total units, text
+  digest prefix, lens and scale, and whether it was computed or reused. The
+  envelope reports `units_total`, `units_computed` and `units_reused`.
+- **Signals.** SIGINT and SIGTERM finish or abandon the unit in progress
+  without writing a partial entry, then exit non-zero.
+
 ## Contract (the testable interface)
 
 - **task_surface:** `smoothing_diagnosis` (existing). Rationale: the paper's
@@ -213,8 +246,8 @@ license `comparison_set`. No reference distribution ships with the kit.
   `--tokenizer {wordpunct-v1,cl100k}` (default `wordpunct-v1`),
   `--scale {2048,8000,40000,paragraph}` (repeatable; default the three
   character scales), `--model`, `--revision`, `--dtype`, `--device` (as in
-  `semantic_trajectory_audit`), `--reference-dir DIR`, `--json`, `--out`,
-  `--markdown-out`. Launcher in `plugins/setec-voiceprint/scripts/`, module
+  `semantic_trajectory_audit`), `--reference-dir DIR`, `--cache-dir DIR`,
+  `--resume`, `--json`, `--out`, `--markdown-out`. Launcher in `plugins/setec-voiceprint/scripts/`, module
   in `plugins/setec-voiceprint/scripts/setec/surfaces/`, matching the
   existing launcher pattern.
 - **JSON envelope:** built with `build_output()`; refusals use the existing
@@ -307,7 +340,17 @@ plugins/setec-voiceprint/scripts/tests/.
    percentile in [0, 100] for every descriptor with nonzero IQR; 20 copies of
    one text give `zero_iqr`; 19 usable references give `reference_too_small`;
    a reference built with a different tokenizer gives `bad_input`.
-10. **Missing dependency.** `--lens semantic` without sentence-transformers,
+10. **Paragraph boundaries survive normalization.** A text of eight
+    40-word paragraphs separated by blank lines gives eight paragraph windows
+    (and so passes the window floor), with whitespace collapsed inside each.
+11. **Resume.** A reference run with `--cache-dir` (M1 lens, synthetic or
+    public-domain texts) and a second run with `--resume` give identical
+    `results`, the second reporting every unit reused; deleting some cache
+    entries and resuming recomputes only those and still gives identical
+    `results`; resuming against a cache written under a different tokenizer
+    or embedder binding, or against a hand-edited entry, returns `bad_input`.
+    The same contract applies to the M2 lens in its build PR.
+12. **Missing dependency.** `--lens semantic` without sentence-transformers,
     and `--tokenizer cl100k` without tiktoken, each return a
     `missing_dependency` envelope; the default M1 run imports neither.
 
@@ -331,10 +374,10 @@ claim license.
 ## PR split
 
 1. **M1 build:** token lens, launcher and module, capability fragment and
-   golden, glossary entry, changelog fragment, tests 1 to 6, 8 to 10 (M1
-   parts).
+   golden, glossary entry, changelog fragment, the unit cache with
+   `--resume` and progress, tests 1 to 6, 8, 9, 11, 12 (M1 parts).
 2. **M2 build:** semantic lens with the three character scales and the
-   paragraph lens, tests 2, 7, 9, 10 (M2 parts).
+   paragraph lens, on the same unit cache, tests 2, 7, 9 to 12 (M2 parts).
 3. **M3:** replication protocol and receipt, after the operator's go.
 
 ## Out of scope / non-goals
