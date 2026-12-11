@@ -1,0 +1,505 @@
+{
+  "ai_status": null,
+  "available": true,
+  "baseline": null,
+  "claim_license": {
+    "additional_caveats": [
+      "Bands are PROVISIONAL: thresholds are fixture-derived heuristics, not anchored to any labeled corpus. calibration_anchor: user-baseline-required. Users wanting load-bearing thresholds run the \u00a76.4 fixture suite against their own baseline.",
+      "Surprisal values depend on tokenizer choice and model checkpoint. Comparisons across runs require the same model + revision; the backend identifier block records both for reproducibility.",
+      "The model's training data may have been contaminated by AI-generated web content (especially modern LMs). Older / smaller candidates (gpt2, tinyllama) are less likely to be contaminated; the operator chooses the trade-off via --model."
+    ],
+    "comparison_set": {
+      "band": "typical",
+      "model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "n_tokens_scored": 4341,
+      "revision": "59f6f375b26bde864a6ca194a9a3044570490064",
+      "series_length": 4340
+    },
+    "confidence_interval_95": null,
+    "does_not_license": "An AI-provenance verdict. Predictability uniformity is one signal among many; AI-edited prose, institutional-voice prose, and formulaic genres all produce comparable patterns. The audit does NOT license a claim that a draft is AI-generated based on surprisal stats alone.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Per-token surprisal series of the input against a causal language model, summarised as mean / SD / autocorrelation / skew / kurtosis / top-k surprising tokens. Surfaces *predictability uniformity*: how evenly the LM's surprise is distributed across the draft.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "smoothing_diagnosis"
+  },
+  "claim_license_rendered": "## What this result licenses\n\n**Task surface:** AI-prose smoothing diagnosis\n\n**Reports:** Per-token surprisal series of the input against a causal language model, summarised as mean / SD / autocorrelation / skew / kurtosis / top-k surprising tokens. Surfaces *predictability uniformity*: how evenly the LM's surprise is distributed across the draft.\n\n**Does NOT report:** An AI-provenance verdict. Predictability uniformity is one signal among many; AI-edited prose, institutional-voice prose, and formulaic genres all produce comparable patterns. The audit does NOT license a claim that a draft is AI-generated based on surprisal stats alone.\n\n### Comparison context\n\n- **band:** typical\n- **model:** TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T\n- **n tokens scored:** 4341\n- **revision:** 59f6f375b26bde864a6ca194a9a3044570490064\n- **series length:** 4340\n\n### Caveats\n\n- Bands are PROVISIONAL: thresholds are fixture-derived heuristics, not anchored to any labeled corpus. calibration_anchor: user-baseline-required. Users wanting load-bearing thresholds run the \u00a76.4 fixture suite against their own baseline.\n- Surprisal values depend on tokenizer choice and model checkpoint. Comparisons across runs require the same model + revision; the backend identifier block records both for reproducibility.\n- The model's training data may have been contaminated by AI-generated web content (especially modern LMs). Older / smaller candidates (gpt2, tinyllama) are less likely to be contaminated; the operator chooses the trade-off via --model.",
+  "results": {
+    "backend": {
+      "alias": "tinyllama",
+      "deterministic_mode": true,
+      "dtype_loaded": "fp32",
+      "dtype_requested": "fp32",
+      "id": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "method": "transformers-causal-lm",
+      "revision": "59f6f375b26bde864a6ca194a9a3044570490064"
+    },
+    "band": {
+      "band": "typical",
+      "calibration_anchor": "user-baseline-required",
+      "flags": [
+        "mean_surprisal_low"
+      ],
+      "provisional": true,
+      "thresholds_used": {
+        "acf_lag1": {
+          "smoothed_above": 0.3,
+          "typical_below": 0.1
+        },
+        "mean_surprisal_bits": {
+          "flat_below": 3.5,
+          "typical_above": 5.0
+        },
+        "sd_surprisal_bits": {
+          "flat_below": 1.5,
+          "typical_above": 2.5
+        }
+      }
+    },
+    "n_tokens_scored": 4341,
+    "series_length": 4340,
+    "sliding_window": {
+      "enabled": true,
+      "n_windows": 43,
+      "stride_tokens": 100,
+      "trajectory": [
+        {
+          "acf_lag1": -0.09075036655444858,
+          "end_index": 200,
+          "length": 200,
+          "mean": 3.3556786761470723,
+          "sd": 3.617680878394599,
+          "start_index": 0
+        },
+        {
+          "acf_lag1": -0.19570847586324994,
+          "end_index": 300,
+          "length": 200,
+          "mean": 3.4923115891635828,
+          "sd": 3.575937468227717,
+          "start_index": 100
+        },
+        {
+          "acf_lag1": -0.12641558943009848,
+          "end_index": 400,
+          "length": 200,
+          "mean": 3.458803318441933,
+          "sd": 3.642890449022178,
+          "start_index": 200
+        },
+        {
+          "acf_lag1": 0.002111177194986314,
+          "end_index": 500,
+          "length": 200,
+          "mean": 3.0520091672964917,
+          "sd": 3.2149165557054906,
+          "start_index": 300
+        },
+        {
+          "acf_lag1": -0.033088799539691724,
+          "end_index": 600,
+          "length": 200,
+          "mean": 2.8976028640363527,
+          "sd": 3.257135057245379,
+          "start_index": 400
+        },
+        {
+          "acf_lag1": -0.07297371731574939,
+          "end_index": 700,
+          "length": 200,
+          "mean": 2.5591896281950994,
+          "sd": 3.2821312366678077,
+          "start_index": 500
+        },
+        {
+          "acf_lag1": -0.03814575712525883,
+          "end_index": 800,
+          "length": 200,
+          "mean": 1.8905303021267719,
+          "sd": 2.7560208033638323,
+          "start_index": 600
+        },
+        {
+          "acf_lag1": -0.06488212441999848,
+          "end_index": 900,
+          "length": 200,
+          "mean": 2.1268500752758883,
+          "sd": 2.995443045213545,
+          "start_index": 700
+        },
+        {
+          "acf_lag1": -0.09817293396033759,
+          "end_index": 1000,
+          "length": 200,
+          "mean": 2.597781446064291,
+          "sd": 3.2498383326778364,
+          "start_index": 800
+        },
+        {
+          "acf_lag1": -0.08035575502547498,
+          "end_index": 1100,
+          "length": 200,
+          "mean": 2.767801023860902,
+          "sd": 3.2737561609464056,
+          "start_index": 900
+        },
+        {
+          "acf_lag1": -0.17347425020378096,
+          "end_index": 1200,
+          "length": 200,
+          "mean": 2.9612454003566926,
+          "sd": 3.3339594220503264,
+          "start_index": 1000
+        },
+        {
+          "acf_lag1": -0.1274365703134899,
+          "end_index": 1300,
+          "length": 200,
+          "mean": 2.834202763659878,
+          "sd": 3.3265083096077164,
+          "start_index": 1100
+        },
+        {
+          "acf_lag1": -0.04086685223369374,
+          "end_index": 1400,
+          "length": 200,
+          "mean": 2.766402797892724,
+          "sd": 3.123508323369738,
+          "start_index": 1200
+        },
+        {
+          "acf_lag1": -0.03382318433662455,
+          "end_index": 1500,
+          "length": 200,
+          "mean": 2.813764380701723,
+          "sd": 3.0989780522819292,
+          "start_index": 1300
+        },
+        {
+          "acf_lag1": -0.04241825656187122,
+          "end_index": 1600,
+          "length": 200,
+          "mean": 2.974298239600921,
+          "sd": 3.340259852171578,
+          "start_index": 1400
+        },
+        {
+          "acf_lag1": 0.02398278666319518,
+          "end_index": 1700,
+          "length": 200,
+          "mean": 3.0732234295896435,
+          "sd": 3.148899744869857,
+          "start_index": 1500
+        },
+        {
+          "acf_lag1": 0.014274358365045996,
+          "end_index": 1800,
+          "length": 200,
+          "mean": 3.142416815821371,
+          "sd": 3.3357747846600083,
+          "start_index": 1600
+        },
+        {
+          "acf_lag1": -0.07639361156668469,
+          "end_index": 1900,
+          "length": 200,
+          "mean": 3.3342700480867644,
+          "sd": 3.601239000975795,
+          "start_index": 1700
+        },
+        {
+          "acf_lag1": -0.04189141923969321,
+          "end_index": 2000,
+          "length": 200,
+          "mean": 3.0690765087883847,
+          "sd": 3.267466310816317,
+          "start_index": 1800
+        },
+        {
+          "acf_lag1": -0.07005466162089027,
+          "end_index": 2100,
+          "length": 200,
+          "mean": 3.281609364984597,
+          "sd": 3.7602653831832544,
+          "start_index": 1900
+        },
+        {
+          "acf_lag1": -0.12839700175043098,
+          "end_index": 2200,
+          "length": 200,
+          "mean": 3.6083973862290986,
+          "sd": 3.8997020025805287,
+          "start_index": 2000
+        },
+        {
+          "acf_lag1": -0.11367518803802364,
+          "end_index": 2300,
+          "length": 200,
+          "mean": 3.0009854756563072,
+          "sd": 3.2804594093758883,
+          "start_index": 2100
+        },
+        {
+          "acf_lag1": -0.07132931844236094,
+          "end_index": 2400,
+          "length": 200,
+          "mean": 3.082277086791328,
+          "sd": 3.4262268554788156,
+          "start_index": 2200
+        },
+        {
+          "acf_lag1": -0.048766637472746094,
+          "end_index": 2500,
+          "length": 200,
+          "mean": 3.28174752580042,
+          "sd": 3.3604490301476346,
+          "start_index": 2300
+        },
+        {
+          "acf_lag1": -0.013315452599962372,
+          "end_index": 2600,
+          "length": 200,
+          "mean": 3.0028852364019714,
+          "sd": 3.2193959279302744,
+          "start_index": 2400
+        },
+        {
+          "acf_lag1": 0.1220903394295444,
+          "end_index": 2700,
+          "length": 200,
+          "mean": 2.2123897082193524,
+          "sd": 3.0871152614738424,
+          "start_index": 2500
+        },
+        {
+          "acf_lag1": -0.03399636587335237,
+          "end_index": 2800,
+          "length": 200,
+          "mean": 2.054255990533311,
+          "sd": 2.973972756053117,
+          "start_index": 2600
+        },
+        {
+          "acf_lag1": -0.17900205739021394,
+          "end_index": 2900,
+          "length": 200,
+          "mean": 2.5405339698177247,
+          "sd": 3.073605674826536,
+          "start_index": 2700
+        },
+        {
+          "acf_lag1": -0.07923697164857829,
+          "end_index": 3000,
+          "length": 200,
+          "mean": 2.398009888175793,
+          "sd": 2.7560852644894105,
+          "start_index": 2800
+        },
+        {
+          "acf_lag1": -0.02437931148979456,
+          "end_index": 3100,
+          "length": 200,
+          "mean": 2.793907623977357,
+          "sd": 3.4550405371083466,
+          "start_index": 2900
+        },
+        {
+          "acf_lag1": -0.02647338737142447,
+          "end_index": 3200,
+          "length": 200,
+          "mean": 2.76799640622412,
+          "sd": 3.5416278537783907,
+          "start_index": 3000
+        },
+        {
+          "acf_lag1": -0.008414364224001708,
+          "end_index": 3300,
+          "length": 200,
+          "mean": 2.6644374679425527,
+          "sd": 3.0457224697653564,
+          "start_index": 3100
+        },
+        {
+          "acf_lag1": -0.11427559789791901,
+          "end_index": 3400,
+          "length": 200,
+          "mean": 2.99016467739224,
+          "sd": 3.322992364485542,
+          "start_index": 3200
+        },
+        {
+          "acf_lag1": -0.1383410577293532,
+          "end_index": 3500,
+          "length": 200,
+          "mean": 3.273891237122516,
+          "sd": 3.5723693332346937,
+          "start_index": 3300
+        },
+        {
+          "acf_lag1": -0.09634489024892201,
+          "end_index": 3600,
+          "length": 200,
+          "mean": 3.069696413844481,
+          "sd": 3.5403607326001296,
+          "start_index": 3400
+        },
+        {
+          "acf_lag1": -0.1559824291065425,
+          "end_index": 3700,
+          "length": 200,
+          "mean": 2.646784267525868,
+          "sd": 3.14002484774559,
+          "start_index": 3500
+        },
+        {
+          "acf_lag1": -0.023197757450046375,
+          "end_index": 3800,
+          "length": 200,
+          "mean": 2.6517446394633772,
+          "sd": 2.814460620039321,
+          "start_index": 3600
+        },
+        {
+          "acf_lag1": 0.04239680605911644,
+          "end_index": 3900,
+          "length": 200,
+          "mean": 2.981667436344287,
+          "sd": 3.3458009106086983,
+          "start_index": 3700
+        },
+        {
+          "acf_lag1": -0.0958534574316408,
+          "end_index": 4000,
+          "length": 200,
+          "mean": 3.1628477370842076,
+          "sd": 3.5664217250185053,
+          "start_index": 3800
+        },
+        {
+          "acf_lag1": -0.13397900319665365,
+          "end_index": 4100,
+          "length": 200,
+          "mean": 3.341398205155833,
+          "sd": 3.5431552732464184,
+          "start_index": 3900
+        },
+        {
+          "acf_lag1": -0.10920176131639049,
+          "end_index": 4200,
+          "length": 200,
+          "mean": 3.733966173379449,
+          "sd": 3.7249282922697775,
+          "start_index": 4000
+        },
+        {
+          "acf_lag1": -0.11464802690898765,
+          "end_index": 4300,
+          "length": 200,
+          "mean": 3.5557011378605967,
+          "sd": 3.751396068400823,
+          "start_index": 4100
+        },
+        {
+          "acf_lag1": -0.11887124050207783,
+          "end_index": 4340,
+          "length": 140,
+          "mean": 3.3793677285134827,
+          "sd": 3.9837442418980307,
+          "start_index": 4200
+        }
+      ],
+      "window_size_tokens": 200
+    },
+    "summary": {
+      "autocorrelation": {
+        "lag_1": -0.05599203639258853,
+        "lag_10": 0.027623310476020308,
+        "lag_2": -0.013869846075326688,
+        "lag_3": 0.015387127867211029,
+        "lag_5": 0.0179146098183977
+      },
+      "excess_kurtosis": 1.6988844558573613,
+      "max": 19.953393936157227,
+      "mean_surprisal_bits": 2.9493841204956373,
+      "min": 6.363344255078118e-06,
+      "position_of_max": 2032,
+      "sd_surprisal_bits": 3.377276786008017,
+      "series_too_short_for_acf": false,
+      "skew": 1.4306988307542934,
+      "variance_surprisal_bits": 11.405998489308642
+    },
+    "top_k_tokens": [
+      {
+        "position": 2033,
+        "surprisal_bits": 19.953393936157227,
+        "token_id": 12766,
+        "token_text": "CA"
+      },
+      {
+        "position": 1,
+        "surprisal_bits": 18.554683685302734,
+        "token_id": 1939,
+        "token_text": "No"
+      },
+      {
+        "position": 3361,
+        "surprisal_bits": 18.41950035095215,
+        "token_id": 8442,
+        "token_text": "centre"
+      },
+      {
+        "position": 3004,
+        "surprisal_bits": 17.273366928100586,
+        "token_id": 9973,
+        "token_text": "conven"
+      },
+      {
+        "position": 3565,
+        "surprisal_bits": 17.176069259643555,
+        "token_id": 1135,
+        "token_text": "than"
+      },
+      {
+        "position": 3586,
+        "surprisal_bits": 16.97020149230957,
+        "token_id": 2114,
+        "token_text": "fact"
+      },
+      {
+        "position": 2126,
+        "surprisal_bits": 16.958826065063477,
+        "token_id": 11105,
+        "token_text": "mask"
+      },
+      {
+        "position": 855,
+        "surprisal_bits": 16.910661697387695,
+        "token_id": 4542,
+        "token_text": "fol"
+      },
+      {
+        "position": 2078,
+        "surprisal_bits": 16.785486221313477,
+        "token_id": 18892,
+        "token_text": "relief"
+      },
+      {
+        "position": 4096,
+        "surprisal_bits": 16.622020721435547,
+        "token_id": 18669,
+        "token_text": "confl"
+      }
+    ]
+  },
+  "schema_version": "1.0",
+  "target": {
+    "path": "inputs\\federalist_10.txt",
+    "words": 4341
+  },
+  "task_surface": "smoothing_diagnosis",
+  "tool": "surprisal_audit",
+  "version": "1.0",
+  "warnings": []
+}
