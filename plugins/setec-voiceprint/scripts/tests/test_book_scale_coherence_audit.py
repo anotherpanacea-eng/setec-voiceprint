@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Behavior tests for book_scale_coherence_audit (Spec 84, M1 token lens).
+
+Numbered as in the spec's test contract. Fixtures are synthetic only."""
+
+from __future__ import annotations
+
+import json
+import random
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+
+import book_scale_coherence_audit as bsc  # type: ignore  # noqa: E402
+
+_FORBIDDEN_KEYS = frozenset({
+    "is_ai", "is_human", "verdict", "label", "class", "classification", "decision",
+    "score", "confidence", "rank", "prediction", "flag", "selection", "best", "top",
+    "selected", "pass", "fail", "passed", "combined", "composite",
+})
+
+
+def _walk_keys(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield k
+            yield from _walk_keys(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk_keys(v)
+
+
+def _prose(seed: int, n_words: int, vocab: int = 1500) -> str:
+    """Synthetic prose: Zipf-weighted invented words in sentences with commas,
+    paragraphs every ~120 words. Different seeds give different texts."""
+    rng = random.Random(seed)
+    words = [f"w{seed % 7}{i}" for i in range(vocab)]
+    weights = [1.0 / (r + 1) for r in range(vocab)]
+    out, para = [], []
+    count = 0
+    while count < n_words:
+        length = rng.randint(6, 30)
+        sent = rng.choices(words, weights=weights, k=length)
+        if length > 12:
+            sent[length // 2] += ","
+        para.append(" ".join(sent).capitalize() + ".")
+        count += length
+        if len(para) >= 6:
+            out.append(" ".join(para))
+            para = []
+    if para:
+        out.append(" ".join(para))
+    return "\n\n".join(out)
+
+
+def _write(tmp_path: Path, name: str, text: str) -> Path:
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _run(argv: list[str]) -> dict:
+    return bsc._run(bsc.build_parser().parse_args(argv))
+
+
+def _envelope(argv: list[str]) -> dict:
+    return _run(argv + ["--quiet"])
+
+
+# 1. Envelope and posture ---------------------------------------------------
+
+def test_envelope_and_posture_on_a_long_form_text(tmp_path):
+    target = _write(tmp_path, "long.txt", _prose(1, 8_000))
+    env = _envelope([str(target)])
+    assert env["available"] is True
+    assert env["task_surface"] == "smoothing_diagnosis"
+    lic = env["claim_license"]
+    assert "machine-written or human-written" in lic["does_not_license"]
+    assert "optimize" in lic["licenses"] and "Goodhart" in lic["licenses"]
+    res = env["results"]
+    assert res["scale_band"] == "long_form"
+    assert res["normalization"] == "nfkc+ws-collapse"
+    assert res["tokens"]["tokenizer"] == "wordpunct-v1"
+    assert set(res["tokens"]) >= {"distribution", "recurrence", "predictability", "token_count"}
+    assert not (set(_walk_keys(res)) & _FORBIDDEN_KEYS)
+    assert env["run"] == {"units_total": 1, "units_computed": 1, "units_reused": 0}
+
+
+# 2. Floors -------------------------------------------------------------------
+
+def test_passage_length_text_is_refused(tmp_path):
+    target = _write(tmp_path, "passage.txt", _prose(2, 400))
+    env = _envelope([str(target)])
+    assert env["available"] is False
+    assert env["reason_category"] == "text_too_short"
+    assert env["results"] == {}
+
+
+def test_scale_bands_follow_word_counts():
+    assert bsc.scale_band(750) == "short"
+    assert bsc.scale_band(7_499) == "short"
+    assert bsc.scale_band(7_500) == "long_form"
+    assert bsc.scale_band(75_000) == "book"
+
+
+# 3. Determinism --------------------------------------------------------------
+
+def test_two_runs_give_identical_results(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(3, 2_000))
+    a = _envelope([str(target)])
+    b = _envelope([str(target)])
+    assert json.dumps(a["results"], sort_keys=True) == json.dumps(b["results"], sort_keys=True)
+
+
+# 4. Exponent pins ------------------------------------------------------------
+
+def test_all_distinct_tokens_give_heaps_one_and_no_recurrence():
+    block = bsc.token_descriptors([f"t{i}" for i in range(5_000)])
+    assert block["distribution"]["heaps_exponent"]["value"] == pytest.approx(1.0)
+    rec = block["recurrence"]
+    for key in ("mean_gap", "median_log2_gap", "gap_cv", "burstiness"):
+        assert rec[key]["value"] is None and rec[key]["status"] == "undefined"
+
+
+def test_one_repeated_token_gives_zeros_and_undefined_without_breaking_the_envelope(tmp_path):
+    block = bsc.token_descriptors(["a"] * 2_000)
+    assert block["distribution"]["heaps_exponent"]["value"] == 0.0
+    assert block["distribution"]["zipf_exponent"]["status"] == "undefined"
+    orders = block["predictability"]["orders"]
+    assert [o["conditional_entropy_bits"]["value"] for o in orders] == [0.0] * 5
+    assert all(o["redundancy"]["status"] == "undefined" for o in orders[1:])
+    env = _envelope([str(_write(tmp_path, "one.txt", "a " * 2_000))])
+    assert env["available"] is True
+    assert env["results"]["tokens"]["predictability"]["orders"][1]["redundancy"]["value"] is None
+
+
+def test_text_too_short_for_three_heaps_points_leaves_heaps_undefined():
+    heaps = bsc.distribution([f"t{i % 300}" for i in range(800)])["heaps_exponent"]
+    assert heaps["value"] is None and heaps["status"] == "undefined"
+
+
+def test_harmonic_frequencies_give_zipf_near_one():
+    tokens = [f"w{r}" for r in range(1, 400) for _ in range(round(1000 / r))]
+    zipf = bsc.distribution(tokens)["zipf_exponent"]
+    assert zipf["value"] == pytest.approx(1.0, abs=0.05)
+
+
+# 5. Recurrence pins ----------------------------------------------------------
+
+def test_periodic_sequence_is_regular():
+    rec = bsc.recurrence(list("abcdefg") * 200)
+    assert rec["mean_gap"]["value"] == 7
+    assert rec["gap_cv"]["value"] == 0.0
+    assert rec["burstiness"]["value"] == -1.0
+
+
+def test_one_long_gap_among_short_ones_is_bursty():
+    tokens = ["A"] * 100 + [f"f{i}" for i in range(9_999)] + ["A"]
+    rec = bsc.recurrence(tokens)
+    assert rec["gap_count"] == 100
+    assert rec["burstiness"]["value"] > 0
+
+
+# 6. Predictability pins ------------------------------------------------------
+
+def test_deterministic_cycle_has_zero_first_order_entropy():
+    pred = bsc.predictability(list("abcd") * 300)
+    assert pred["orders"][1]["conditional_entropy_bits"]["value"] == 0.0
+
+
+def test_short_random_stream_is_undersampled_at_order_four():
+    rng = random.Random(0)
+    pred = bsc.predictability([rng.choice("abcdefghij") for _ in range(500)])
+    assert pred["orders"][4]["conditional_entropy_bits"]["status"] == "plug_in_undersampled"
+    assert pred["orders"][4]["contexts_per_occurrence"] < 2
+
+
+# 8. Duplication fixture -----------------------------------------------------
+
+def test_doubling_the_distinct_stream_keeps_vocabulary_and_lowers_heaps():
+    dist = bsc.distribution([f"t{i}" for i in range(5_000)] * 2)
+    assert dist["vocabulary_size"]["value"] == 5_000
+    assert dist["heaps_exponent"]["value"] == pytest.approx(0.77, abs=0.01)
+
+
+# 9. Reference positions ------------------------------------------------------
+
+def _refs(tmp_path: Path, texts: list[str], manifest: dict | None = None) -> Path:
+    ref = tmp_path / "refs"
+    ref.mkdir()
+    for i, text in enumerate(texts):
+        _write(ref, f"r{i:02d}.txt", text)
+    if manifest is not None:
+        _write(ref, "reference.json", json.dumps(manifest))
+    return ref
+
+
+def test_twenty_distinct_references_give_positions(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(200 + i, 1_300) for i in range(20)] + [_prose(999, 300)])
+    env = _envelope([str(target), "--reference-dir", str(ref)])
+    block = env["results"]["reference"]
+    assert block["status"] == "ok" and block["n_used"] == 20 and block["n_skipped_short"] == 1
+    finite = [d for d in block["descriptors"].values() if d["status"] == "ok"]
+    assert finite
+    for d in finite:
+        assert isinstance(d["position"], float)
+        assert 0 <= d["percentile"] <= 100
+    assert env["claim_license"]["comparison_set"]["n_used"] == 20
+
+
+def test_identical_references_give_zero_iqr(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(300, 1_300)] * 20)
+    block = _envelope([str(target), "--reference-dir", str(ref)])["results"]["reference"]
+    assert block["status"] == "ok"
+    defined = [d for d in block["descriptors"].values() if d["status"] != "reference_too_small"]
+    assert defined and all(d["status"] in ("zero_iqr", "undefined") for d in defined)
+    assert all(d["position"] is None for d in defined)
+
+
+def test_nineteen_references_are_too_few(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(400 + i, 1_300) for i in range(19)])
+    block = _envelope([str(target), "--reference-dir", str(ref)])["results"]["reference"]
+    assert block["status"] == "reference_too_small"
+    assert block["descriptors"] == {}
+
+
+def test_reference_built_with_another_tokenizer_is_bad_input(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(500 + i, 1_300) for i in range(20)], {"tokenizer": "cl100k"})
+    env = _envelope([str(target), "--reference-dir", str(ref)])
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
+# 11. Resume ------------------------------------------------------------------
+
+def _reference_run(tmp_path: Path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(600 + i, 1_300) for i in range(20)])
+    cache = tmp_path / "cache"
+    return [str(target), "--reference-dir", str(ref), "--cache-dir", str(cache)], cache
+
+
+def test_resume_reuses_every_unit_and_recomputes_only_missing_ones(tmp_path, capsys):
+    argv, cache = _reference_run(tmp_path)
+    first = _run(argv)
+    assert first["run"] == {"units_total": 21, "units_computed": 21, "units_reused": 0}
+    assert "[unit 21/21]" in capsys.readouterr().err
+    entries = sorted(cache.glob("*.json"))
+    assert len(entries) == 21 and not list(cache.glob(".tmp-*"))
+
+    second = _envelope(argv + ["--resume"])
+    assert second["results"] == first["results"]
+    assert second["run"] == {"units_total": 21, "units_computed": 0, "units_reused": 21}
+
+    for path in entries[:5]:
+        path.unlink()
+    third = _envelope(argv + ["--resume"])
+    assert third["results"] == first["results"]
+    assert third["run"] == {"units_total": 21, "units_computed": 5, "units_reused": 16}
+
+
+def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
+    argv, cache = _reference_run(tmp_path)
+    _envelope(argv)
+    entries = sorted(cache.glob("*.json"))
+
+    entry = json.loads(entries[0].read_text())
+    entry["binding"]["tokenizer"] = "cl100k"
+    entries[0].write_text(json.dumps(entry))
+    env = _envelope(argv + ["--resume"])
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+    _envelope(argv)  # rewrite the cache cleanly (no --resume overwrites)
+    entry = json.loads(entries[1].read_text())
+    entry["descriptors"]["distribution"]["vocabulary_size"]["value"] += 1
+    entries[1].write_text(json.dumps(entry))
+    env = _envelope(argv + ["--resume"])
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
+def test_resume_without_cache_dir_is_bad_input(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    env = _envelope([str(target), "--resume"])
+    assert env["reason_category"] == "bad_input"
+
+
+def test_an_interrupted_write_leaves_no_partial_entry(tmp_path, monkeypatch):
+    cache = bsc.UnitCache(tmp_path / "cache", resume=False)
+    binding = bsc._binding("0" * 64, "wordpunct-v1", "full")
+
+    def boom(*_a, **_k):
+        raise bsc.Interrupted(2)
+
+    monkeypatch.setattr(bsc.json, "dump", boom)
+    with pytest.raises(bsc.Interrupted):
+        cache.store(binding, bsc.token_descriptors(list("abcabc")))
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+# 12. Missing dependency ------------------------------------------------------
+
+def test_cl100k_without_tiktoken_is_missing_dependency(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "tiktoken", None)
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    env = _envelope([str(target), "--tokenizer", "cl100k"])
+    assert env["available"] is False and env["reason_category"] == "missing_dependency"
+
+
+def test_default_run_imports_no_optional_dependency(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    code = (
+        "import sys, book_scale_coherence_audit as b;"
+        f"rc = b.main([{str(target)!r}, '--quiet', '--out', '/dev/null']);"
+        "print(rc, sorted(m for m in ('tiktoken', 'sentence_transformers', 'numpy') if m in sys.modules))"
+    )
+    out = subprocess.run([sys.executable, "-c", code], cwd=SCRIPTS, capture_output=True, text=True,
+                         check=True)
+    assert out.stdout.strip() == "0 []"

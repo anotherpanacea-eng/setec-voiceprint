@@ -209,7 +209,10 @@ the results give the reference median, IQR, the target's position
 and the number of references used. Fewer than 20 usable references gives
 `status: reference_too_small` and no positions; a descriptor whose reference
 IQR is 0 gets `status: zero_iqr` and no position. Reference texts shorter than
-the target are skipped and counted. The reference's provenance is the
+the target are skipped and counted. An optional `reference.json` in the
+folder declares the reference set's `tokenizer` (and, for M2, embedder) and
+`provenance`; a declared tokenizer that differs from the run's is refused
+with `bad_input`. The reference's provenance is the
 operator's responsibility and is echoed (path digest, count) in the claim
 license `comparison_set`. No reference distribution ships with the kit.
 
@@ -256,9 +259,9 @@ requirements from its first PR, on the `--cache-dir` pattern of
   `--scale {2048,8000,40000,paragraph}` (repeatable; default the three
   character scales), `--model`, `--revision`, `--dtype`, `--device` (as in
   `semantic_trajectory_audit`), `--reference-dir DIR`, `--cache-dir DIR`,
-  `--resume`, `--json`, `--out`, `--markdown-out`. Launcher in `plugins/setec-voiceprint/scripts/`, module
-  in `plugins/setec-voiceprint/scripts/setec/surfaces/`, matching the
-  existing launcher pattern.
+  `--resume`, `--quiet` (no progress lines), `--json`, `--out`,
+  `--markdown-out`. One stdlib script in `plugins/setec-voiceprint/scripts/`,
+  as `text_distortion_distance` is; M1 accepts only `--lens tokens`.
 - **JSON envelope:** built with `build_output()`; refusals use the existing
   error kinds `text_too_short`, `missing_dependency` and `bad_input`.
   `results` keys:
