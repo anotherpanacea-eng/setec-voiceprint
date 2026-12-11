@@ -37,7 +37,6 @@ import argparse
 import hashlib
 import json
 import math
-import os
 import random
 import statistics
 import sys
@@ -45,6 +44,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
+from setec.core.hermetic import stub_active  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
 
 TASK_SURFACE = "period_register"
@@ -247,7 +247,7 @@ class _CausalLMBpb:
 
 
 def _load_scorer(model_id, *, device, max_tokens, trust_remote_code) -> BpbScorer | None:
-    if os.environ.get("setec_hermetic_backend") == "stub":
+    if stub_active():
         return None
     try:
         return _CausalLMBpb(model_id, device=device, max_tokens=max_tokens,
