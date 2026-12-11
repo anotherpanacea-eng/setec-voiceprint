@@ -43,6 +43,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from setec.core.textprims import _normws as _collapse
 from setec.paths import scripts_dir
 
 FINGERPRINT = "voice_fingerprint"
@@ -97,10 +98,6 @@ class InputError(Exception):
 def _baseline_files(baseline: Path) -> list[Path]:
     # Same convention as the tools: non-recursive *.txt then *.md.
     return sorted(baseline.glob("*.txt")) + sorted(baseline.glob("*.md"))
-
-
-def _collapse(text: str) -> str:
-    return " ".join(text.split())
 
 
 def validate_inputs(baseline: Path, draft: Path, out_dir: Path) -> list[Path]:
