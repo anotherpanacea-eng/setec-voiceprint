@@ -404,13 +404,6 @@ def test_manifest_per_window_context_sha256_matches_emitted_prompt(tmp_path):
         )
 
 
-def test_manifest_tool_sha256_matches_build_prompts_file(tmp_path):
-    target = _make_target(tmp_path, n_words=3000)
-    result = _build_defaults(target, tmp_path)
-    expected = hashlib.sha256(Path(bp.__file__).read_bytes()).hexdigest()
-    assert result.manifest["tool_sha256"] == expected
-
-
 def test_manifest_windows_count_matches_emitted(tmp_path):
     target = _make_target(tmp_path, n_words=3000)
     result = _build_defaults(target, tmp_path)

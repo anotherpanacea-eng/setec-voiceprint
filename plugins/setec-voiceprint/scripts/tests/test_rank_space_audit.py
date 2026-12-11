@@ -14,20 +14,13 @@ loaded or run. They fold the review findings on the surface:
     ``len(token_ids) > len(log_probs) + 1`` — is REFUSED with a specific
     ``text_too_long`` message naming the scorer context window, NOT a silent
     mis-rank and NOT the generic scorer-blaming "rank computation failed" string.
-  * The actual import footprint of ``rank_space_audit`` is pinned so the module
-    docstring's import claim can't drift: the genuinely stdlib-clean helper is
-    ``rank_space_signals`` (torch-free), while ``rank_space_audit`` pulls
-    ``stylometry_core`` (and transitively torch) at import — the tocsin sibling's
-    footprint — so the rank math runs model-free over injected stubs but the
-    module itself is NOT torch-free.
+  * The torch-free import footprint of the ``rank_space_signals`` helper is
+    checked in ``test_rank_space_signals.py``.
 """
 
 from __future__ import annotations
 
 import math
-import subprocess
-import sys
-import textwrap
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -207,28 +200,6 @@ def test_text_too_long_is_input_error_subclass():
     assert issubclass(ra.RankSpaceTextTooLongError, ra.RankSpaceInputError)
 
 
-# Pin the actual import footprint so the module docstring's import claim can't
-# drift. rank_space_signals is genuinely torch-free; rank_space_audit is NOT
-# (it pulls stylometry_core -> torch via the word_tokens import). Asserting both
-# in one subprocess keeps the docstring honest.
-def test_import_footprint_is_pinned():
-    code = textwrap.dedent(
-        f"""
-        import sys
-        sys.path.insert(0, {str(SCRIPTS)!r})
-        import rank_space_signals  # the stdlib-clean helper
-        assert "torch" not in sys.modules, (
-            "rank_space_signals must stay torch-free"
-        )
-        import rank_space_audit  # the registered surface
-        assert "stylometry_core" in sys.modules, (
-            "rank_space_audit imports stylometry_core (word_tokens) at module top"
-        )
-        print("ok")
-        """
-    )
-    proc = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert "ok" in proc.stdout
+# rank_space_signals is the stdlib-clean helper: importing it in a fresh
+# process must not pull in torch. (What rank_space_audit itself imports, and
+# when, is an implementation choice and is not pinned here.)
