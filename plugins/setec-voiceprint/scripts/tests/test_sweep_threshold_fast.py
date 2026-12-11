@@ -81,27 +81,51 @@ def _tied_score_pairs(n: int, *, direction: str, seed: int = 42):
 # --------------- Dispatch ---------------------------------------
 
 
-def test_dispatch_threshold_constant_exists():
-    assert hasattr(ct, "_SWEEP_THRESHOLD_FAST_DISPATCH_N")
-    assert isinstance(ct._SWEEP_THRESHOLD_FAST_DISPATCH_N, int)
-    assert ct._SWEEP_THRESHOLD_FAST_DISPATCH_N > 0
+def _mixed_tie_pairs(n: int, *, direction: str):
+    """Hand-built: the best feasible point (TPR 2/3, FPR 0) sits at a
+    score shared by one positive and two negatives, and calling that tie
+    positive would push FPR to 0.2, over the 0.1 target. ``n`` is
+    ignored; the case is fixed so its optimum is known to be nonzero."""
+    sign = 1 if direction == "gt" else -1
+    positives = [5, 5, 3]
+    negatives = [3, 3] + [1] * 8
+    return [(1, sign * s) for s in positives] + [(0, sign * s) for s in negatives]
 
 
-def test_small_n_uses_loop_path():
-    """Below dispatch threshold: loop path. The marker is the
-    presence of the ``candidates`` log on failure (only the loop
-    path emits this)."""
-    pairs = _separable_pairs(
-        ct._SWEEP_THRESHOLD_FAST_DISPATCH_N - 100, direction="gt",
-    )
-    # Force the failure branch with an unreachable FPR target.
-    result = ct.sweep_threshold(pairs, "gt", fpr_target=1e-12)
-    # Sub-resolution FPR: short-circuits BEFORE either dispatch
-    # path runs. Don't use this case for dispatch detection.
-    # Instead, run a feasible target and confirm available=True
-    # and the result shape is the loop path's (no quirks).
-    result = ct.sweep_threshold(pairs, "gt", fpr_target=0.05)
+@pytest.mark.parametrize("direction", ["gt", "lt"])
+@pytest.mark.parametrize(
+    "make_pairs,target",
+    [(_separable_pairs, 0.05), (_mixed_tie_pairs, 0.1)],
+)
+def test_small_n_operating_point_is_best_feasible(direction, make_pairs, target):
+    """The documented contract, checked from outside: the returned
+    threshold meets the FPR target, its reported rates are the rates
+    that threshold actually gives on the pairs, and no observed score
+    used as a threshold reaches a higher TPR within the target.
+    ('gt' calls a pair positive when score > threshold; 'lt' when
+    score < threshold.)"""
+    pairs = make_pairs(300, direction=direction)
+    result = ct.sweep_threshold(pairs, direction, fpr_target=target)
     assert result["available"] is True
+
+    def rates(t):
+        pos = [(s > t) if direction == "gt" else (s < t) for _, s in pairs]
+        n_pos = sum(1 for y, _ in pairs if y == 1)
+        n_neg = len(pairs) - n_pos
+        tp = sum(1 for (y, _), p in zip(pairs, pos) if p and y == 1)
+        fp = sum(1 for (y, _), p in zip(pairs, pos) if p and y == 0)
+        return tp / n_pos, fp / n_neg
+
+    tpr, fpr = rates(result["threshold"])
+    assert fpr <= target
+    assert result["fpr"] == pytest.approx(fpr)
+    assert result["tpr"] == pytest.approx(tpr)
+    best_feasible_tpr = max(
+        t_tpr for t_tpr, t_fpr in (rates(s) for _, s in pairs) if t_fpr <= target
+    )
+    assert result["tpr"] == pytest.approx(best_feasible_tpr)
+    if make_pairs is _mixed_tie_pairs:
+        assert best_feasible_tpr == pytest.approx(2 / 3)
 
 
 # --------------- Operating-point equivalence ---------------------
