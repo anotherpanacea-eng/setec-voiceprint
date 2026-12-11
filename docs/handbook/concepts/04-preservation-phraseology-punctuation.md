@@ -16,7 +16,7 @@ The earlier signal families ask about voice: does this text still sound like its
 
 The measurement needs two texts, a "before" and an "after". The tool is `semantic_preservation_check`, run with `--before` and `--after` files. It counts three substantive things in each version and reports the change: declarative sentences (a rough proxy for claims), named entities (people, places, organizations), and citation or attribution frames. It also tracks four lexical categories: stance markers, modal verbs, causal-claim markers and hedges. This page covers the three that the glossary documents. The other four work the same way, on short word lists.
 
-A concrete picture of what the counts can show. Suppose a sentence reads "According to a named court decision, the agency exceeded its statutory authority." A later version reads "The agency may have acted improperly." The sentence still has a subject and a verb. The named source is gone, and so is the specific finding. The three counts register the loss of a citation frame and a named entity even though the sentence count may not move. The page describes how that kind of change is measured. It does not say what caused it.
+A concrete picture of what the counts can show. Suppose a sentence reads "According to the Halvorsen ruling, the agency exceeded its statutory authority." A later version reads "The agency may have acted improperly." The sentence still has a subject and a verb. The named source is gone, and so is the specific finding. The three counts register the loss of a citation frame and a named entity even though the sentence count may not move. The page describes how that kind of change is measured. It does not say what caused it.
 
 Some points apply to all three signals.
 
@@ -78,7 +78,7 @@ Matching is by regex, so coverage is limited to these templates. Phrases outside
 
 Notice that template 4 matches generic sources too. "Research shows" counts as a frame even though it names nobody. So the signal counts attribution-shaped wording, and it cannot tell whether a frame points at a real, checkable source. A text can swap named attributions for generic ones and keep the same citation count. Pair this signal with named-entity preservation: a drop in both says the text now names fewer sources and fewer particulars.
 
-**How to read it.** Read the list of dropped and added frames, not the total alone. Where citations are part of the argument, any large drop deserves a look at the text. For counts of five or more, a `shifted_dropped` label needs a count ratio below minus 0.20 (a drop of exactly 20 percent does not qualify) and more dropped than added items.
+**How to read it.** Read the list of dropped and added frames, not the total alone. The lists hold template labels (such as `according to X`) and counts, so swapping one named source for another under the same template does not show up here. Where citations are part of the argument, any large drop deserves a look at the text. For counts of five or more, a `shifted_dropped` label needs a count ratio below minus 0.20 (a drop of exactly 20 percent does not qualify) and more dropped than added items.
 
 **Caveats.** Pattern coverage is limited. The signal records that attribution wording changed. Whether the new wording is accurate is a question for the author.
 

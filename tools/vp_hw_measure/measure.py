@@ -310,6 +310,10 @@ def run_config(inputs: Path, scripts: Path, threads: int, cpu_python: str,
     return {"inputs": str(inputs.resolve()), "input_files": files,
             "interpreters": interpreters, "measure_py": _tree_files(Path(__file__).parent),
             "scripts": str(scripts.resolve()), "script_files": _tree_files(scripts),
+            "device_visibility": {
+                name: os.environ.get(name)
+                for name in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
+            },
             "threads_cap": threads, "cpu_python": cpu_python}
 
 
@@ -353,7 +357,8 @@ def child_env(device: str, threads: str) -> dict:
     env.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
                 "PYTHONIOENCODING": "utf-8", "OMP_NUM_THREADS": threads,
                 "MKL_NUM_THREADS": threads, "OPENBLAS_NUM_THREADS": threads,
-                "VECLIB_MAXIMUM_THREADS": threads, "SETEC_SURPRISAL_DEVICE": device})
+                "VECLIB_MAXIMUM_THREADS": threads, "RAYON_NUM_THREADS": threads,
+                "SETEC_SURPRISAL_DEVICE": device})
     return env
 
 
@@ -362,6 +367,11 @@ def succeeded(rec: dict) -> bool:
     if rec.get("returncode") != 0 or rec.get("aborted") or child.get("exit_code") != 0:
         return False
     if rec["kind"] != "load" and rec.get("tool_available") is not True:
+        return False
+    # The punctuation audit stays "available" with an empty baseline; without a
+    # baseline comparison it did less work than the case claims, so retry it.
+    if (rec.get("script") == "punctuation_cadence_audit.py"
+            and rec.get("comparison_available") is not True):
         return False
     return True
 
@@ -430,6 +440,9 @@ def run_case(case: dict, out: Path, scripts: Path, threads: str, cpu_python: str
             env = json.loads(envelope.read_text(encoding="utf-8"))
             rec["tool_available"] = env.get("available")
             res = env.get("results") if isinstance(env.get("results"), dict) else {}
+            comparison = res.get("baseline_comparison")
+            if isinstance(comparison, dict):
+                rec["comparison_available"] = comparison.get("available")
             backend = res.get("backend") if isinstance(res.get("backend"), dict) else {}
             if case["kind"] == "surprisal":
                 rec["n_tokens_scored"] = res.get("n_tokens_scored")

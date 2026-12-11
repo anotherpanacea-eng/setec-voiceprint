@@ -122,7 +122,7 @@ Each per-paper row pairs the target's 22 windows with one centroid (the Hamilton
   - In `two_corpus` mode, `results.per_window` has one value per target window, in text order.
   - In `single` mode, `results.per_window` has one value per **pair** of windows, so it doesn't map onto passages one-to-one.
   - In `n_way` mode, the target's series is `results.target_vs_candidate.per_window`.
-- **`results.model_id`:** the encoder. Only compare cosines from the same `model_id`.
+- **`results.model_id`:** the encoder. Compare cosines from the same encoder revision and windowing setup. Verify the revision separately, because the envelope records only `model_id`.
 - **`n_way` mode** adds `target_vs_candidate` and `target_vs_impostors` (pooled and per impostor). Compare where the candidate distribution sits against the impostors'. It gives no win/loss proportion; use `general_imposters` for that.
 - **Signals:** the glossary has no signal row for this cosine yet. It is mentioned only in the `embedding_attribution` note. `cosine_explanation` puts the cosine beside named, inspectable features.
 

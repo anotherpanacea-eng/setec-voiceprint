@@ -51,7 +51,7 @@ The raw entropy of a document can be computed without a baseline. KL divergence 
 
 ### POS-bigram KL divergence
 
-**Signal path**: `baseline_divergences.pos_bigrams.kl` · **Family**: tier2-syntax · **Polarity**: ↑ · **Status**: `literature_anchored` · **Provenance**: `pos_bigram_kl_distributional_diagnostics`
+**Signal path**: glossary id `baseline_divergences.pos_bigrams.kl`; emitted at `results.baseline_divergences.pos_bigrams.kl_to_baseline` · **Family**: tier2-syntax · **Polarity**: ↑ · **Status**: `literature_anchored` · **Provenance**: `pos_bigram_kl_distributional_diagnostics`
 
 **What it captures.** How far the document's POS-bigram distribution sits from a baseline distribution.
 

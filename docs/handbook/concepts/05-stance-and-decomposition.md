@@ -142,9 +142,9 @@ These markers are the writer's epistemic discipline made visible: this evidence 
 
 ### The idea
 
-The POS-bigram KL divergence signal (`baseline_divergences.pos_bigrams.kl`, family tier2-syntax, in `variance_audit`) gives one number for how far a document's syntactic-template distribution sits from a baseline. The glossary gives it a length floor of 500 tokens and says it requires a baseline. That single number says a shift exists. It does not say which patterns shifted or in which direction.
+The POS-bigram KL divergence signal (glossary id `baseline_divergences.pos_bigrams.kl`, emitted at `results.baseline_divergences.pos_bigrams.kl_to_baseline`, family tier2-syntax, in `variance_audit`) gives one number for how far a document's syntactic-template distribution sits from a baseline. The glossary gives it a length floor of 500 tokens and says it requires a baseline. That single number says a shift exists. It does not say which patterns shifted or in which direction.
 
-The bigram-diff tool (`bigram_diff.py`, surface `smoothing_diagnosis`, requires spaCy and `en_core_web_sm`) breaks the total into per-bigram contributions. The decomposition is the difference between knowing the distribution moved and knowing where it moved.
+The bigram-diff tool (`bigram_diff.py`, surface `smoothing_diagnosis`, requires spaCy and `en_core_web_sm`) breaks the total into per-bigram contributions. In pooled mode, with the same counts, default smoothing and no count filtering, its contributions sum to the rounded `variance_audit` total; mean mode gives a different number. The decomposition is the difference between knowing the distribution moved and knowing where it moved.
 
 ### Per-bigram KL contribution
 
@@ -197,7 +197,7 @@ The glossary states the range as `[0, ∞)` and the filter as `min_ratio ≥ 1.0
 
 For each candidate word, the tool slides a window through the document (300 tokens by default, `--cluster-window`) and counts occurrences of the word in each window. The cluster maximum is the largest count found in any window. If the document is shorter than the window, it is the total count. The glossary describes it as "maximum occurrences of a word in any 300-token sliding window" and as a diagnostic for concentrated versus distributed repetition.
 
-The signal complements the ratio. A topical word can have an unremarkable global rate and still sit many times in one passage. The cluster maximum points a reader to that passage directly, which saves scanning the whole document.
+The signal complements the ratio. A topical word can have an unremarkable global rate and still sit many times in one passage. The cluster maximum identifies words worth searching for in the source text.
 
 **How to read it.** Use it for inspection, not for thresholding. The candidate value itself has no cutoff, but the text renderer's separate clustered-words summary lists only words with `cluster_max` of at least 3. Look at the words with the highest values and read the passages where they cluster. The concentration is usually obvious on reading.
 

@@ -119,7 +119,7 @@ A Delta near zero means the draft's function-word profile matches the baseline c
 
 The number of function words is a code default. `voice_distance.py` takes `--function-top` with default 100. Too few words makes the estimate unstable. Too many drifts toward content words, which carry topic.
 
-**How to read it.** The most defensible read anchors on the writer's own spread. Compute Delta for each baseline document against the rest of the baseline (leave-one-out), build a distribution of within-writer Deltas, and ask where the draft falls in it. The shipped `voice_distance` audit also offers a bootstrap comparison for this purpose, because the code notes that "is this Delta large?" has no calibrated universal answer: Delta scales with text length and feature depth. The code reports an overall `results.overall.weighted_delta` and a verbal band across feature families, with the band described in the code as heuristic.
+**How to read it.** The most defensible read anchors on the writer's own spread. Compute Delta for each baseline document against the rest of the baseline (leave-one-out), build a distribution of within-writer Deltas, and ask where the draft falls in it. The code notes that "is this Delta large?" has no calibrated universal answer: Delta scales with text length and feature depth. Separately, `voice_distance --bootstrap` reports a percentile for function-word Manhattan distance against length-matched baseline windows. The percentile applies to that statistic. The code reports an overall `results.overall.weighted_delta` and a verbal band across feature families, with the band described in the code as heuristic.
 
 **Caveats.** A heterogeneous baseline (blog posts, fiction and academic prose mixed together) inflates Delta against natural register shift, which can mislabel legitimate variation as distance. Baseline size and register matching matter more than any threshold. A high Delta says the draft sits far from the baseline on function words. It does not say why.
 
@@ -175,7 +175,7 @@ Which features land at the stable end varies by writer and baseline. Function-wo
 
 The stability report is a description of the writer's own record. It can also help interpret a voice-distance result, since a draft that moves on stable features is moving on dimensions the writer's history shows they rarely change. It is a context for the distance score and not a verdict on its cause.
 
-**How to read it.** As with drift, read the ranking. Check the per-period values the report includes, since a low CV on few periods is weak evidence.
+**How to read it.** As with drift, read the ranking. Read it alongside the number of periods. A low CV across only a few periods is weak evidence.
 
 **Caveats.** Same date-tagging requirement as drift. Baselines with two or three documents per year give noisy rankings even when total volume is high. The default minimum is 2 documents per period.
 

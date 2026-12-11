@@ -317,18 +317,12 @@ def test_fast_path_under_1_second_at_50k_pairs(direction):
     must complete in well under 1 second. Production loop path
     at this scale was on the order of ~minute."""
     pairs = _separable_pairs(50_000, direction=direction)
-    n_pos = sum(1 for y, _ in pairs if y == 1)
-    n_neg = sum(1 for y, _ in pairs if y == 0)
-    fpr_resolution = 1.0 / n_neg
-    t0 = time.time()
-    result = ct._sweep_threshold_fast(
-        pairs, direction, fpr_target=0.05,
-        n_pos=n_pos, n_neg=n_neg, fpr_resolution=fpr_resolution,
-    )
-    elapsed = time.time() - t0
+    t0 = time.perf_counter()
+    result = ct.sweep_threshold(pairs, direction, fpr_target=0.05)
+    elapsed = time.perf_counter() - t0
     assert result["available"] is True
     assert elapsed < 1.0, (
-        f"_sweep_threshold_fast on n=50K took {elapsed:.3f}s; "
+        f"sweep_threshold on n=50K took {elapsed:.3f}s; "
         f"production calibration on MAGE / RAID assumes sub-second "
         f"per-signal sweep"
     )
