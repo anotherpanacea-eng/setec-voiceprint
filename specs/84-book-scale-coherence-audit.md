@@ -349,8 +349,11 @@ plugins/setec-voiceprint/scripts/tests/.
    novelty 0 for every i > 1; mutually orthogonal vectors give novelty 1 and
    global similarity 0; permuting window order leaves `global_similarity`
    unchanged and changes the novelty series.
-8. **Metamorphic token test.** Concatenating a text with itself leaves V
-   unchanged and lowers the Heaps exponent.
+8. **Duplication fixture.** The 5,000-distinct-token stream from test 4,
+   concatenated with itself, keeps V at 5,000 and lowers the Heaps exponent
+   from 1.0 to about 0.77 (checked against the 32-point fit above). This is a
+   pinned fixture, not a general metamorphic property: for other inputs,
+   doubling n moves the sampled prefixes and the exponent can rise.
 9. **Reference positions.** A reference folder of 20 distinct public-domain
    texts, each longer than the target, gives a finite position and a
    percentile in [0, 100] for every descriptor with nonzero IQR; 20 copies of
