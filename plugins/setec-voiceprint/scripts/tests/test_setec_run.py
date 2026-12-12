@@ -168,8 +168,11 @@ def test_version_satisfies_floor_semver():
     assert setec_run.version_satisfies_floor("1.107.0", "1.107.0")
     assert not setec_run.version_satisfies_floor("1.0.0", "1.107.0")
     assert setec_run.version_satisfies_floor("2.0.0", "1.999.0")
-    # pre-release / build metadata is tolerated (stripped to the triple)
-    assert setec_run.version_satisfies_floor("1.112.0-rc1", "1.112.0")
+    # build metadata is ignored; a prerelease of the floor release does NOT
+    # meet it (SemVer precedence), matching the consumers' meets_floor.
+    assert setec_run.version_satisfies_floor("1.112.0+build.7", "1.112.0")
+    assert not setec_run.version_satisfies_floor("1.134.0-rc.1", "1.134.0")
+    assert setec_run.version_satisfies_floor("1.134.0-rc.1", "1.133.0")
 
 
 # ---- R3: missing_dependency --------------------------------------------
@@ -959,3 +962,35 @@ class TestErrorBuilder:
                 reason="x", reason_category="bad_input",
                 extra={"available": "stomp"},
             )
+
+
+# ---- stdout surfaces: script-emitted refusal on a nonzero exit ----------
+
+@pytest.mark.parametrize("surface,args", [
+    ("argument_certainty_calibration", ["--target", "{doc}", "--judge", "mock"]),
+    ("cross_doc_argument_consistency",
+     ["--focal", "{doc}", "--reference-dir", "{refdir}", "--judge", "mock"]),
+])
+def test_stdout_surface_keeps_refusal_category_on_nonzero_exit(
+    surface, args, manifest, tmp_path,
+):
+    """Both argument surfaces print a structured text_too_short envelope and
+    exit nonzero on a short document (real script, no fake subprocess). The
+    dispatcher must pass that category through (a reliability refusal), not
+    collapse it to internal_error."""
+    doc = tmp_path / "short.txt"
+    doc.write_text("Too short to read.\n", encoding="utf-8")
+    refdir = tmp_path / "refs"
+    refdir.mkdir()
+    for i in range(3):
+        (refdir / f"r{i}.txt").write_text(
+            "Lower taxes raise investment because firms keep more profit. " * 20,
+            encoding="utf-8",
+        )
+    argv = [a.format(doc=doc, refdir=refdir) for a in args]
+    rc, env = _dispatch_capture(
+        surface, argv, manifest=manifest, observed_version="1.134.0",
+    )
+    assert env["available"] is False
+    assert env["reason_category"] == "text_too_short"
+    assert rc == setec_run._CATEGORY_DEFAULT_EXIT["text_too_short"]

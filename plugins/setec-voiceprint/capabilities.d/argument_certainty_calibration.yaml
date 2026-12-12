@@ -56,7 +56,6 @@ entries:
   - flag: target
     type: path
     required: false
-    group: target
   - flag: --target
     type: path
     required: false

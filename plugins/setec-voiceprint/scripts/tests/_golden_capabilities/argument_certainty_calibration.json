@@ -29,8 +29,7 @@
     {
       "flag": "target",
       "type": "path",
-      "required": false,
-      "group": "target"
+      "required": false
     },
     {
       "flag": "--target",
