@@ -335,5 +335,22 @@ def test_a_utf8_bom_does_not_change_the_measures(tmp_path):
     bom.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
     a = _envelope([str(plain)])["results"]["tokens"]
     b = _envelope([str(bom)])["results"]["tokens"]
-    assert a["token_count"] == b["token_count"]
-    assert a["distribution"] == b["distribution"]
+    assert a == b
+
+
+def test_a_bom_does_not_let_a_short_reference_qualify(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    n = _envelope([str(target)])["results"]["tokens"]["token_count"]
+    ref = _refs(tmp_path, [_prose(200 + i, 1_300) for i in range(20)])
+    (ref / "short.txt").write_bytes(b"\xef\xbb\xbf" + " ".join(f"x{i}" for i in range(n - 1)).encode("utf-8"))
+    block = _envelope([str(target), "--reference-dir", str(ref)])["results"]["reference"]
+    assert block["n_used"] == 20 and block["n_skipped_short"] == 1
+
+
+def test_a_bom_prefixed_reference_manifest_is_read(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(500 + i, 1_300) for i in range(20)])
+    (ref / "reference.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"tokenizer": "cl100k"}).encode("utf-8"))
+    env = _envelope([str(target), "--reference-dir", str(ref)])
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+    assert "built with tokenizer" in json.dumps(env)

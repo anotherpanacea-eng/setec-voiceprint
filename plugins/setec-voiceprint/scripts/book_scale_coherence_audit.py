@@ -447,7 +447,7 @@ class UnitCache:
         if not path.exists():
             return None
         try:
-            entry = json.loads(path.read_text(encoding="utf-8"))
+            entry = json.loads(_read_text(path))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AuditError(f"cache entry {path.name} is unreadable: {exc}") from exc
         if not isinstance(entry, dict) or entry.get("binding") != binding:
@@ -537,7 +537,7 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
     mpath = ref_dir / REFERENCE_MANIFEST
     if mpath.exists():
         try:
-            manifest = json.loads(mpath.read_text(encoding="utf-8"))
+            manifest = json.loads(_read_text(mpath))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AuditError(f"{REFERENCE_MANIFEST} is unreadable: {exc}") from exc
         if not isinstance(manifest, dict):
