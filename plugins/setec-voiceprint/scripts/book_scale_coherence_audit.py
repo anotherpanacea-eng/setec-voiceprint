@@ -522,7 +522,8 @@ def _claim_license() -> dict[str, str]:
 # Run
 
 def _read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+    # utf-8-sig: a leading BOM would otherwise count as a token.
+    return path.read_text(encoding="utf-8-sig")
 
 
 def _sha(text: str) -> str:

@@ -6,6 +6,8 @@ Numbered as in the spec's test contract. Fixtures are synthetic only."""
 from __future__ import annotations
 
 import json
+import math
+import os
 import random
 import subprocess
 import sys
@@ -208,7 +210,7 @@ def test_twenty_distinct_references_give_positions(tmp_path):
     finite = [d for d in block["descriptors"].values() if d["status"] == "ok"]
     assert finite
     for d in finite:
-        assert isinstance(d["position"], float)
+        assert isinstance(d["position"], float) and math.isfinite(d["position"])
         assert 0 <= d["percentile"] <= 100
     assert env["claim_license"]["comparison_set"]["n_used"] == 20
 
@@ -220,6 +222,7 @@ def test_identical_references_give_zero_iqr(tmp_path):
     assert block["status"] == "ok"
     defined = [d for d in block["descriptors"].values() if d["status"] != "reference_too_small"]
     assert defined and all(d["status"] in ("zero_iqr", "undefined") for d in defined)
+    assert any(d["status"] == "zero_iqr" for d in defined)
     assert all(d["position"] is None for d in defined)
 
 
@@ -317,9 +320,20 @@ def test_default_run_imports_no_optional_dependency(tmp_path):
     target = _write(tmp_path, "t.txt", _prose(100, 900))
     code = (
         "import sys, book_scale_coherence_audit as b;"
-        f"rc = b.main([{str(target)!r}, '--quiet', '--out', '/dev/null']);"
+        f"rc = b.main([{str(target)!r}, '--quiet', '--out', {os.devnull!r}]);"
         "print(rc, sorted(m for m in ('tiktoken', 'sentence_transformers', 'numpy') if m in sys.modules))"
     )
     out = subprocess.run([sys.executable, "-c", code], cwd=SCRIPTS, capture_output=True, text=True,
                          check=True)
     assert out.stdout.strip() == "0 []"
+
+
+def test_a_utf8_bom_does_not_change_the_measures(tmp_path):
+    text = _prose(100, 900)
+    plain = _write(tmp_path, "plain.txt", text)
+    bom = tmp_path / "bom.txt"
+    bom.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+    a = _envelope([str(plain)])["results"]["tokens"]
+    b = _envelope([str(bom)])["results"]["tokens"]
+    assert a["token_count"] == b["token_count"]
+    assert a["distribution"] == b["distribution"]
