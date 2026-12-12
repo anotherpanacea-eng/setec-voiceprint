@@ -158,16 +158,46 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
     return True
 
 
-_FIELD_RE = r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):"
-_CLOSERS = {'"': ('"',), "“": ("”", '"')}
+_FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
+_FIELD_AFTER_MARK = re.compile(r"\s*" + _FIELD_RE.pattern)
+_QUOTE_MARK = re.compile(r'["“”]')
+_CLOSERS = {'"': '"', "“": "”"}
 
 
-def _quote_open(value: str) -> bool:
-    """True when a QUOTE value opens with a quotation mark that has not closed yet."""
-    value = value.lstrip()
-    if not value or value[0] not in _CLOSERS:
-        return False
-    return not any(c in value[1:] for c in _CLOSERS[value[0]])
+def _quote_end(chunk: str, start: int) -> int:
+    """Find the outer closer, keeping paired quotes of the other style in the evidence."""
+    closer = _CLOSERS.get(chunk[start])
+    if not closer:
+        raise ReadError("a QUOTE begins with a closing quotation mark")
+    inner = None
+    for token in _QUOTE_MARK.finditer(chunk, start + 1):
+        mark = token.group()
+        if inner:
+            if mark != inner:
+                raise ReadError("mismatched quotation marks in a QUOTE")
+            inner = None
+        elif mark == closer:
+            return token.start()
+        elif mark in _CLOSERS and mark != chunk[start]:
+            # Two mismatched fields (e.g. “one" QUOTE: "two”) can look like nesting.
+            # Keep the legacy “text." WHY: form only if the next mark cannot
+            # complete a nested pair or close the original curly quotation.
+            field = _FIELD_AFTER_MARK.match(chunk, token.end())
+            if mark == '"' and field:
+                left_space = chunk[token.start() - 1].isspace()
+                right_space = chunk[token.end()].isspace()
+                if left_space and not right_space:  # e.g. She read "WHY: wait"
+                    inner = '"'
+                    continue
+                following = _QUOTE_MARK.search(chunk, field.end())
+                if (not left_space and right_space and field.group(1) == "WHY"
+                        and (not following or following.group() == "“")):
+                    return token.start()
+                raise ReadError("ambiguous field boundary in a QUOTE")
+            inner = _CLOSERS[mark]
+        else:
+            raise ReadError("ambiguous quotation marks in a QUOTE")
+    raise ReadError("a QUOTE in the reader answer never closes its quotation mark")
 
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
@@ -181,20 +211,26 @@ def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
         fields: dict[str, list[str]] = {"CLAIM": []}
         key = "CLAIM"
         pos = 0
-        for fm in re.finditer(_FIELD_RE, chunk):
-            # A field name inside a quoted QUOTE value ("... WHY: ...") is part of the quote.
-            if key == "QUOTE" and _quote_open(chunk[pos: fm.start()]):
-                continue
-            fields.setdefault(key, []).append(chunk[pos: fm.start()].strip())
+        while True:
+            if key == "QUOTE" and _QUOTE_MARK.match(chunk, pos):
+                end = _quote_end(chunk, pos)
+                value = chunk[pos + 1:end].strip()
+                fm = _FIELD_RE.search(chunk, end + 1)
+                if chunk[end + 1:fm.start() if fm else None].strip():
+                    raise ReadError("unexpected text after a quoted QUOTE")
+            else:
+                fm = _FIELD_RE.search(chunk, pos)
+                value = chunk[pos:fm.start() if fm else None].strip()
+                if key == "QUOTE":   # an unquoted value keeps the old stray-mark trim
+                    value = value.strip('"“”').strip()
+            fields.setdefault(key, []).append(value)
+            if not fm:
+                break
             key, pos = fm.group(1), fm.end()
-        if key == "QUOTE" and _quote_open(chunk[pos:]):
-            raise ReadError("a QUOTE in the reader answer never closes its quotation mark")
-        fields.setdefault(key, []).append(chunk[pos:].strip())
-        quotes = [q.strip().strip('"“”').strip() for q in fields.get("QUOTE", [])]
         item: dict[str, Any] = {
             "claim": " ".join(fields["CLAIM"]).strip(),
             "strength": (fields.get("STRENGTH", [""])[0].split() or [None])[0],
-            "quotes": [q for q in quotes if q],
+            "quotes": [q for q in fields.get("QUOTE", []) if q],
             "why": " ".join(fields.get("WHY", [])).strip() or None,
         }
         if "LEANS" in fields:

@@ -286,6 +286,38 @@ def test_field_name_inside_a_quote_is_kept_or_refused():
     assert mixed[0]["why"] == "The phrase “road was closed” is explicit."
 
 
+@pytest.mark.parametrize("value, expected", [
+    ('“She said "wait" WHY: the tide.”', 'She said "wait" WHY: the tide.'),
+    ('“The board read "WHY: wait"”', 'The board read "WHY: wait"'),
+    ('"The board read “QUOTE: wait”"', 'The board read “QUOTE: wait”'),
+])
+def test_nested_quotes_keep_literal_fields_and_stop_before_the_next_quote(value, expected):
+    item, = zsp._parse_items(
+        f'OBSERVATION: x. QUOTE: {value} QUOTE: "next" WHY: “wait” repeats.', "OBSERVATION")
+    assert item["quotes"] == [expected, "next"]
+    assert item["why"] == "“wait” repeats."
+
+
+def test_unquoted_quote_value_still_drops_a_stray_closing_mark():
+    item, = zsp._parse_items('OBSERVATION: x. QUOTE: the road was closed” WHY: plain.', "OBSERVATION")
+    assert item["quotes"] == ["the road was closed"]
+
+
+@pytest.mark.parametrize("value", [
+    '"She said "wait" WHY: the tide." WHY: outside.',  # ambiguous straight nesting
+    '"Stop.” WHY: The word "go" follows.',             # a later straight mark cannot close it
+    '“first" QUOTE: "next” WHY: outside.',             # two mismatches cannot form one quote
+    '“first " WHY: "next”',
+    '“The sign read:" WHY: none" was all.” WHY: outside.',
+    '“She said "wait" WHY: outside.',                   # missing outer closer
+    '“She said "wait.” WHY: outside.',                  # missing inner closer
+    '”Missing opener” WHY: outside.',
+])
+def test_ambiguous_or_unterminated_quote_is_refused(value):
+    with pytest.raises(zsp.ReadError):
+        zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+
+
 # ---- RV-1 review fixes ----
 
 def test_saved_answer_is_unverified_unless_attested(tmp_path):
