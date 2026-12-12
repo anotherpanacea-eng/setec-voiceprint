@@ -494,10 +494,8 @@ def _claim_license() -> dict[str, str]:
             "inventory (vocabulary size, type-token ratio, hapax shares, Zipf), token recurrence (repeat "
             "gaps, burstiness) and local predictability (plug-in conditional entropies of order 0 to 4), "
             "and, with an operator-supplied reference truncated to the same token count, the target's "
-            "position among those references. Downstream tools may optimize toward these measures "
-            "(Spec 84, downstream use) with Goodhart cautions: high novelty or a wide vocabulary can "
-            "mean wandering, rare-word stuffing or name churn; keep a held-out check; aim at the natural "
-            "range of a matched reference, not a maximum; the scale floors still bind."
+            "position among those references. The measures are descriptive; any downstream use is "
+            "outside this license. The scale floors still bind."
         ),
         "does_not_license": (
             "This does NOT say a text is machine-written or human-written, and it does not judge "

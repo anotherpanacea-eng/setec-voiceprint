@@ -82,7 +82,8 @@ def test_envelope_and_posture_on_a_long_form_text(tmp_path):
     assert env["task_surface"] == "smoothing_diagnosis"
     lic = env["claim_license"]
     assert "machine-written or human-written" in lic["does_not_license"]
-    assert "optimize" in lic["licenses"] and "Goodhart" in lic["licenses"]
+    assert "downstream use is outside this license" in lic["licenses"]
+    assert "optimize" not in lic["licenses"]
     res = env["results"]
     assert res["scale_band"] == "long_form"
     assert res["normalization"] == "nfkc+ws-collapse"
