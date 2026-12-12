@@ -6,7 +6,18 @@
   "available": true,
   "results_excerpt": {
     "comma_period_share": 0.924,
-    "n_sentence_final": 97
+    "n_sentence_final": 97,
+    "sentence_final_distribution": {
+      "period": 0.9484536082474226,
+      "question": 0.05154639175257732,
+      "exclamation": 0.0
+    },
+    "raw_counts.comma": 224,
+    "raw_counts.semicolon": 24,
+    "raw_counts.colon": 2,
+    "raw_counts.em_dash": 0,
+    "raw_counts.parenthesis": 0,
+    "raw_counts.ellipsis": 0
   },
   "warnings": [],
   "claim_license": {

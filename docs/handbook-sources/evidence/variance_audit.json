@@ -6,7 +6,12 @@
   "available": true,
   "results_excerpt": {
     "audit.tier1.sentence_length.sd": 19.25365250704895,
-    "audit.tier1.sentence_length.mean": 31.346938775510203
+    "audit.tier1.sentence_length.mean": 31.346938775510203,
+    "windows.n_windows": 6,
+    "windows.results.1.audit.tier1.sentence_length.sd": 14.90829107769039,
+    "windows.results.3.audit.tier1.sentence_length.sd": 24.49489742783178,
+    "windows.results.4.start_word": 2400,
+    "windows.results.5.start_word": 2472
   },
   "warnings": [],
   "claim_license": {

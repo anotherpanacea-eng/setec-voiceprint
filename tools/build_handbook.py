@@ -34,7 +34,7 @@ def read(path):
 
 def public_cards(manifest):
     return {row["id"]: row for row in manifest["entries"]
-            if row["handoff"] != "internal" and row["id"] not in HIDDEN}
+            if row.get("handoff") != "internal" and row["id"] not in HIDDEN}
 
 
 def inventory(cards, folders):
@@ -167,7 +167,7 @@ def setup(card, run):
                      for dep in spec["python_deps"])]
     tier = card["compute"]["tier"]
     scope = "Required for alpha · candidate only" if key in ALPHA_SCOPE else "Optional scope · app inclusion unconfirmed"
-    mode = "Local inputs. Verify any required resources before disconnecting."
+    mode = "Verify the input source and required resources before disconnecting."
     if tier == "api_llm" or key == "cross_doc_argument_consistency":
         mode = "Live API calls need a network connection."
         if key in {"narrative_decision_audit", "argument_decision_audit"}:

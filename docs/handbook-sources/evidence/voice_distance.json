@@ -5,7 +5,10 @@
   "task_surface": "voice_coherence",
   "available": true,
   "results_excerpt": {
-    "overall.weighted_delta": 0.9576715622763694
+    "overall.weighted_delta": 0.9576715622763694,
+    "families.pronoun_modal_negation.burrows_delta": 1.0739301101202583,
+    "families.char_ngrams_5.burrows_delta": 0.8951791926680197,
+    "families.function_words.burrows_delta": 0.9309355617515562
   },
   "warnings": [
     "Some baseline files are under 1,000 words: federalist_13_hamilton."

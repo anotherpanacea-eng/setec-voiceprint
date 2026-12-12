@@ -50,7 +50,7 @@ For derived inputs, redirect the full JSON output of [variance](variance_audit.h
 The machine had a four-CPU quota and a 16 GiB memory limit. Those are test conditions, not minimum requirements. Installed file sizes below sum the package’s own distribution records, excluding bytecode, on this Linux host. They exclude other distributions and caches. The model figures on the two earlier entries are separate Windows measurements.
 
 | Distribution | Version | Bytes |
-|---|---|---:|
+|---|---|---|
 | NumPy | 2.3.5 | 57,548,074 |
 | SciPy | 1.17.0 | 113,801,798 |
 | scikit-learn | 1.8.0 | 30,298,551 |
@@ -66,7 +66,7 @@ Some examples ran before spaCy and its English model were installed. In particul
 
 The remaining library examples use `hours.txt` and the supplied annotation files. The certainty and cross-document exercises lower the word floor to 20 to demonstrate the mechanics. The text is too short for a dependable comparison. In the certainty example, check how the machine treats “may” against the reading supplied to the move scan. Keep the disagreement visible.
 
-For the viewpoint and drift examples, copy `federalist_oracle/`, `federalist_pov_manifest.jsonl` and `federalist_drift_manifest.jsonl` from the scripts directory’s `test_data/` into the scratch directory. The two writers stand in for fictional viewpoints. The date split separates the writers as well as the periods. It cannot demonstrate a change within one writer.
+For the validation, viewpoint and drift examples, copy `federalist_oracle/`, `federalist_pov_manifest.jsonl` and `federalist_drift_manifest.jsonl` from the scripts directory’s `test_data/` into the scratch directory. The two writers stand in for fictional viewpoints. The date split separates the writers as well as the periods. It cannot demonstrate a change within one writer.
 
 For agreement, pair the characters in `1111100000` and `1111000001` in order. Save ten JSON lines in `labels.jsonl`, each with the first string’s character as `framework` and the second’s as `human`. These are synthetic labels.
 
@@ -77,7 +77,7 @@ For the editor example make copies of the first three baseline files in filename
 The repository’s offline app measurements (`specs/vp-offline-app.md`, revision `cc8371a6`) used cached models. The following are CPU peak RAM observations across 1,000, 5,000 and 20,000 words, in GiB.
 
 | Tool | Windows Ryzen 7 7800X3D | Apple M3, 16 GiB |
-|---|---:|---:|
+|---|---|---|
 | LuAR fingerprint | 3.1 to 6.5 | 3.5 to 5.9 |
 | TinyLlama surprisal | 5.0 to 5.6 | 5.0 to 5.8 |
 | Voice distance | 0.7 to 1.1 | 0.5 to 1.0 |

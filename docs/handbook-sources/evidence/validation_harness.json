@@ -1,0 +1,37 @@
+{
+  "arguments": "federalist_pov_manifest.jsonl --use voice_profile --no-tier2 --no-tier3 --seed 42 --json",
+  "tool": "validation_harness",
+  "version": "1.0",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "slices.overall.ranking": {
+      "n_scored": 6,
+      "n_positive": 0,
+      "n_negative": 6,
+      "roc_auc": null,
+      "average_precision": null,
+      "method": "not_computable",
+      "reason": "ranking metrics require at least one positive and one negative scored record"
+    },
+    "warnings": [
+      "Manifest validator emitted 12 warnings. They are included in manifest_validation.",
+      "Aggregate FPR is annotated native-only: no non-native / L2 / translated entries are present, so the aggregate says nothing about SETEC's false-positive rate on non-native prose (the documented failure mode, Liang et al. 2023).",
+      "Underpowered/empty language_status slice(s) `native`: their FPR is reported as an explicit caveat, not a silent 0. Evaluative/disciplinary use of those slices is not licensed (see claim_license.language_status_slice)."
+    ]
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "This report describes how the evaluated SETEC surface performed on this manifest's labeled validation entries, in the reported register, length, AI-status, and language-status slices.",
+    "does_not_license": "It does not prove provenance for any individual document, does not generalize outside this manifest, and does not publish a single aggregate accuracy number. Thresholded rates are only reported when an explicit FPR target is supplied.",
+    "comparison_set": {},
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [],
+    "references": []
+  }
+}
