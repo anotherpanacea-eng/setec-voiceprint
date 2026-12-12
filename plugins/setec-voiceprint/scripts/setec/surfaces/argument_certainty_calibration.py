@@ -734,11 +734,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _emit(env: dict[str, Any], args: argparse.Namespace) -> None:
-    out = json.dumps(env, indent=2, ensure_ascii=False)
     if getattr(args, "out", None):
+        out = json.dumps(env, indent=2, ensure_ascii=False)
         Path(args.out).write_text(out + "\n", encoding="utf-8")
     else:
-        sys.stdout.write(out + "\n")
+        # ASCII-escaped on stdout: `setec run` captures this with the locale
+        # encoding, which is cp1252 on native Windows, so a raw non-ASCII
+        # character would crash the write. The parsed JSON is identical.
+        sys.stdout.write(json.dumps(env, indent=2) + "\n")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,8 @@ EXPECTED_SURFACES = {
     "position_pair_register": ("position_pair_register.py", "stdout"),
     "agd_move_scan": ("agd_move_scan.py", "stdout"),
     "s5_distance": ("s5_distance.py", "stdout"),
+    "argument_certainty_calibration": ("argument_certainty_calibration.py", "stdout"),
+    "cross_doc_argument_consistency": ("cross_doc_argument_consistency.py", "stdout"),
 }
 
 

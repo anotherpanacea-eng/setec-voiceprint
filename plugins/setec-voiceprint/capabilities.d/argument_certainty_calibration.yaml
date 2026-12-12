@@ -4,7 +4,10 @@ entries:
   surface: argument_calibration
   status: heuristic
   handoff: none
-  consumers: []
+  consumers:
+  - apodictic
+  min_setec_version: "1.134.0"
+  json_delivery: stdout
   family: argument-calibration
   purpose: 'Per-claim argument certainty calibration (overclaim profile): for ONE
     argument-shaped document, profile — per load-bearing claim — whether the claim''s
@@ -47,14 +50,42 @@ entries:
   - You want to know whether a claim is TRUE — this measures certainty↔support
     alignment, not truth, and never supplies evidence or rewrites the claim
   - You don't have an LLM judge or a pre-computed claim manifest
+  required_groups:
+  - target
   inputs:
-    target: a positional path or --target (single file; required)
-    judge: --judge mock (M1, deterministic CI) | manifest | anthropic (M2,
-      lazy/fail-loud) with --judge-model / --judge-manifest
-    support_loci: --support-loci (optional JSON sidecar of candidate
-      defended_elsewhere supporting loci keyed by topic_ref; validated against the
-      document — a fabricated locus is a build error)
-    knobs: --length-floor-words (default 50)
+  - flag: target
+    type: path
+    required: false
+    group: target
+  - flag: --target
+    type: path
+    required: false
+    group: target
+  - flag: --judge
+    type: enum
+    required: false
+    values:
+    - mock
+    - manifest
+    - anthropic
+    - openai
+    - gemini
+    - agent_host
+  - flag: --judge-model
+    type: string
+    required: false
+  - flag: --judge-manifest
+    type: path
+    required: false
+  - flag: --support-loci
+    type: path
+    required: false
+  - flag: --length-floor-words
+    type: int
+    required: false
+  - flag: --json
+    type: bool
+    required: false
   outputs:
     schema_version: '1.0'
     artifacts:

@@ -4,7 +4,10 @@ entries:
   surface: argument_consistency
   status: heuristic
   handoff: none
-  consumers: []
+  consumers:
+  - apodictic
+  min_setec_version: "1.134.0"
+  json_delivery: stdout
   family: argument-consistency
   purpose: 'Cross-document argument-consistency map: given an author''s corpus of argument-shaped
     pieces (a FOCAL document vs the rest of a supplied pool), produces a DESCRIPTIVE map of where the
@@ -45,13 +48,45 @@ entries:
     names classes of resolution only, it does not adjudicate or rewrite
   - You have a single document (this is a CROSS-document surface; use within_doc_segmentation for a
     single text), or the documents are below the length floor (default 50 words each)
+  required_groups:
+  - pool
   inputs:
-    focal: a --focal path (the document compared against the rest of the pool; required)
-    pool: a --reference-manifest (JSONL; id + text|text_path) OR a --reference-dir of texts (.txt/.md,
-      recursive)
-    knobs: --judge mock (M1, deterministic CI) | manifest | anthropic/openai/gemini (M2, fail-loud),
-      --judge-model (for an API judge), --judge-manifest, --max-docs (default 5), --length-floor-words
-      (default 50)
+  - flag: --focal
+    type: path
+    required: true
+  - flag: --reference-dir
+    type: path
+    required: false
+    group: pool
+  - flag: --reference-manifest
+    type: path
+    required: false
+    group: pool
+  - flag: --judge
+    type: enum
+    required: false
+    values:
+    - mock
+    - manifest
+    - anthropic
+    - openai
+    - gemini
+    - agent_host
+  - flag: --judge-model
+    type: string
+    required: false
+  - flag: --judge-manifest
+    type: path
+    required: false
+  - flag: --max-docs
+    type: int
+    required: false
+  - flag: --length-floor-words
+    type: int
+    required: false
+  - flag: --json
+    type: bool
+    required: false
   outputs:
     schema_version: '1.0'
     artifacts:

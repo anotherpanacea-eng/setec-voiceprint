@@ -1,0 +1,5 @@
+### Changed
+
+**`argument_certainty_calibration` and `cross_doc_argument_consistency` are now consumer surfaces for apodictic (R1 bundle).** Both fragments list `apodictic` in `consumers`, carry `json_delivery: stdout` and `min_setec_version: "1.134.0"`, and replace the prose `inputs` mapping with typed `inputs[]`: a `required_groups` entry covers the positional-or-`--target` choice on the first and the `--reference-dir` / `--reference-manifest` choice on the second. `setec run <id> --json` now dispatches both. On stdout, both surfaces now emit ASCII-escaped JSON (the parsed envelope is unchanged), so `setec run` no longer fails on native Windows, where the child's stdout is cp1252. `--out` files stay UTF-8.
+
+Both surfaces get R5 golden envelopes in `references/contract_fixtures/`, built by `gen_contract_fixtures.py` through each surface's own `compose_envelope` and deterministic mock judge, using the committed test fixtures. `gen_contract_fixtures.py --write` now writes LF on Windows; before, it rewrote every `-text` golden with CRLF.
