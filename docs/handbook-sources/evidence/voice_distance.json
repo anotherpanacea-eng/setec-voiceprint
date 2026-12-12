@@ -1,0 +1,37 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "voice_distance",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "overall.weighted_delta": 0.9576715622763694
+  },
+  "warnings": [
+    "Some baseline files are under 1,000 words: federalist_13_hamilton."
+  ],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Stylometric distance from a target text to a writer / register baseline. Reports per-family distances (function words, character n-grams, POS trigrams, dependency n-grams) plus a weighted overall distance and a verbal drift band. The point of the audit is voice-coherence comparison: does this draft look like prior work from the same writer or the same register?",
+    "does_not_license": "An AI-provenance verdict. High distance can come from register shift, audience shift, time drift, deliberate stylistic experiment, AI editing, or any combination. Bands are heuristic; the literature reference values for Burrows Delta and per-feature cosine apply to specific corpora and may not generalize to the user's comparison. The differential diagnosis of cause is the confounder audit's job.",
+    "comparison_set": {
+      "n_baseline_files": 8,
+      "baseline_words": 17168,
+      "target_words": 3072,
+      "band": "Light drift (provisional thresholds; calibration pending)",
+      "weighted_delta": 0.9576715622763694,
+      "register_match": "unavailable"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Voice distance is sensitive to baseline size. Below ~20K baseline words the variance bands widen and the comparison becomes less stable; pair small-baseline runs with `--bootstrap` to surface the uncertainty.",
+      "Register match is a heuristic indicator, not a validation. The register classifier is itself a heuristic; a register mismatch warning means the comparison is suspect, not that the score is wrong.",
+      "Per-family distances can disagree. When the function-word and character-n-gram families point opposite directions, the differential diagnosis matters more than the weighted overall."
+    ],
+    "references": []
+  }
+}

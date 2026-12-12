@@ -1,0 +1,25 @@
+{
+  "arguments": "--target essay.txt --baseline baseline --json",
+  "tool": "text_distortion_distance",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "text_distortion.metric": "delta",
+    "text_distortion.distance": 0.8121464438306379
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "This does NOT attribute authorship, detect AI involvement or judge quality. A small distance says the masked structure (function-word placement, word lengths, punctuation) resembles the baseline; it says nothing about content or fidelity. Distances depend on length, the kept-word set and the baseline chosen; against a baseline pooled from many authors, Delta rewards texts that sit near the pool's average, so a real member of the period can score farther than a rewrite. No cut-off is calibrated; calibration is PROVISIONAL.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "A distance (Burrows-style Delta, or cosine) between the target's and the baseline's character n-gram profiles after Stamatatos text distortion (non-kept words masked), per target document and pooled, with the baseline's own leave-one-out spread when it has three or more documents, and the masked n-grams that differ most.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}

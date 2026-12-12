@@ -1,0 +1,35 @@
+{
+  "arguments": "--before essay.txt --after revised.txt --json",
+  "tool": "semantic_preservation_check",
+  "version": "1.0",
+  "task_surface": "craft_restoration",
+  "available": true,
+  "results_excerpt": {
+    "categories.claim_inventory.count_before": 93,
+    "categories.claim_inventory.count_after": 93
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "craft_restoration",
+    "licenses": "A semantic-preservation comparison between an original (pre-restoration) text and a revised (post-restoration) text across seven categories: claim inventory, named entities, citations and authorities, stance markers, modal verbs, causal claims, and hedges. For each category the report names the items dropped, the items added, the items shared, and a preservation verdict. The overall verdict aggregates conservatively.",
+    "does_not_license": "A judgment that the revision is \"better\" or \"worse.\" The check reports preservation, not quality. A revision that reduces hedges might be more concise OR less careful — the framework refuses to choose. The author's call. Likewise, a `shifted_added` causal-claims verdict is a **flag for the author to audit**, not evidence of fabrication. Voice restoration may legitimately introduce a causal connector the author would endorse on review; this check ensures the author actually reviews it.",
+    "comparison_set": {
+      "n_categories": 7,
+      "n_shifted_categories": 0,
+      "overall_verdict": "preserved",
+      "spacy_available": true
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Lexical inventories are heuristic and English-only. Causal connectors and stance markers in other languages are not detected.",
+      "The named-entity diff falls back to a capitalized-phrase regex when spaCy is unavailable; expect false positives on sentence-initial common nouns.",
+      "The check operates at the lexical / count level; it cannot detect semantic equivalence at the phrase or proposition level. \"Ten percent\" → \"approximately one-tenth\" reads as no change to the hedges category but a stylistic equivalent. The author's review remains the load-bearing step.",
+      "The verdict thresholds are heuristic (default 20% ratio movement, 5-item small-count floor). Calibration-pending against labeled before/after-restoration corpora."
+    ],
+    "references": []
+  }
+}

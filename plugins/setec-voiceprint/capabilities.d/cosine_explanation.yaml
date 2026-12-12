@@ -54,7 +54,7 @@ entries:
   compute:
     tier: optional
     cost_note: the named side-by-side is CPU/stdlib; the real-input path loads the LUAR
-      style encoder via voice_fingerprint (~0.5–1.4 GB), so --inputs-json (precomputed)
+      style encoder via voice_fingerprint (330 MB weights measured on Windows ROCm, plus torch, transformers and NumPy), so --inputs-json (precomputed)
       runs with no model
     length_floor_words: 0
   registers:

@@ -4,6 +4,8 @@
 
 SETEC Voiceprint is an open-source Python framework for measuring patterns in a writer's prose: how varied their sentences are, how diverse their vocabulary is, which rhetorical moves they reach for, and how all of that compares to a baseline corpus of writing (their own, or someone else's). It runs on any laptop. It ships as a Claude Code / Cowork plugin and as standalone CLI scripts.
 
+**[Offline handbook (draft)](docs/handbook-sources/README.md)** · Build a searchable guide to the tools and their limits, then open `build/handbook/index.html` in a browser.
+
 I call it "glass-box" because every step it takes is exposed and inspectable. You can see which measurement runs, which baseline it compares against, what each number lets you say, and what the next number forbids you from saying. It's slower than a single AI-detection percentage. The slowness is the point. It lets you argue with each step.
 
 One naming note. "Voiceprint" here is the term-of-art from authorship-attribution stylometry (Burrows Delta, function-word fingerprints, the "voice" essayists and developmental editors talk about). It has nothing to do with audio voice identification, speaker recognition, or vocal spectography. Anyone arriving from an audio-AI search will not find what they came for. The "SETEC" tips its hat to *Sneakers* (1992): SETEC ASTRONOMY, "too many secrets." That's a reminder, not a flourish. Authorial-voice profiles are voice-cloning inputs at the prose level. A profile built from a writer's corpus can be used to impersonate that writer's prose, the same way an audio voiceprint can be used for audio impersonation.

@@ -1,0 +1,26 @@
+{
+  "arguments": "--corpus-dir baseline --json",
+  "tool": "corpus_novelty_audit",
+  "version": "1.0",
+  "task_surface": "set_level_diversity",
+  "available": true,
+  "results_excerpt": {
+    "n_documents": 8,
+    "novelty_distribution.min": 0.990712,
+    "novelty_distribution.max": 0.997085
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human determination (low novelty is NOT 'AI'; high novelty is NOT 'human' — a tight prompt, a shared genre, a single common source, or a house style all lower novelty legitimately). Any plagiarism, derivative-work, or copyright determination — this is a span-coverage measurement, not a legal claim. Any selection / ranking-as-decision of documents (the tables are read by the human, never an automated filter). Thresholds are operator-side / PROVISIONAL; the surface emits no verdict.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The distribution of DJ-Search reconstructibility across the named corpus (each document vs the rest, leave-one-out), with a per-document table — how mutually reconstructible the set is, reported as a {min/p25/median/p75/max/mean/sd + histogram} distribution over per-document `originality = 1 - coverage`.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "set_level_diversity"
+  }
+}

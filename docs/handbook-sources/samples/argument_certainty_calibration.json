@@ -1,0 +1,12 @@
+{
+  "claims": [
+    {
+      "topic_ref": "demand",
+      "statement": "Opening later might help workers visit.",
+      "support": "gestured",
+      "start_char": 81,
+      "end_char": 137,
+      "quote": "A later closing time may give workers a chance to visit."
+    }
+  ]
+}

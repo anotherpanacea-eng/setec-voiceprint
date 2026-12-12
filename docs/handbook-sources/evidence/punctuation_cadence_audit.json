@@ -1,0 +1,32 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "punctuation_cadence_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "comma_period_share": 0.924,
+    "n_sentence_final": 97
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Punctuation cadence and interruption-grammar profile of the input: per-mark density, sentence-final distribution, parenthetical / em-dash / appositive interruption rates, punctuation bigram inventory. Surfaces *what kind* of punctuation rhythm the writer uses, including patterns that often regularize before lexical-diversity signals fire.",
+    "does_not_license": "An AI-provenance verdict. Heavy regularization is characteristic of professional copyediting, institutional house style, AI-edited drafts, and writers in low-interruption-grammar genres alike. The differential diagnosis of cause is the confounder audit's job.",
+    "comparison_set": {
+      "n_words": 3075,
+      "band": "Lightly regularized"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Pattern matching is regex over English orthography; non-standard mark conventions (e.g. typewriter dashes vs. em-dashes vs. en-dashes) collapse into the same category. Foreign-language quotation marks are approximated, not exact.",
+      "Heuristic thresholds (band call) are calibration-pending; treat the band as a cue, not a verdict.",
+      "Punctuation is genre-bound: a heavily-regularized punctuation cadence can be entirely correct for memo / brief / press-release prose. Read alongside register match."
+    ],
+    "references": []
+  }
+}

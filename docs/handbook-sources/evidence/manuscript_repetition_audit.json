@@ -1,0 +1,32 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "manuscript_repetition_audit",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "n_chapters": 1
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Manuscript-aggregate vocabulary over-representation report. Names habit-words elevated against an external baseline (dispersed across many chapters at moderate ratio) and concentrated spikes (high ratio in a few chapters). Pairs with `chapter_distinctiveness_audit` (internal leave-one-out baseline) for the complementary diagnostic.",
+    "does_not_license": "An authorship verdict. Habit-vocabulary at the manuscript level reflects topic, register, genre conventions, and deliberate craft choice as much as drift. The audit's job is to make habit-words visible; the writer adjudicates whether each is earned.",
+    "comparison_set": {
+      "n_chapters": 1,
+      "n_baseline_files": 8,
+      "baseline_words": 17167,
+      "total_target_words": 3072
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Skipped baseline files inflate ratios; the warnings field carries the count.",
+      "Dispersed-habit ranking uses n_chapters × median_ratio (not mean), so a single large spike does not dominate the dispersed list; concentrated spikes have their own section."
+    ],
+    "references": []
+  }
+}

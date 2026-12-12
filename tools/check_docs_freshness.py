@@ -17,6 +17,8 @@ Checks:
      so the gate works on branches where that doc hasn't merged yet. Once present
      on `main`, the sub-check activates automatically.
 
+  3. **Handbook coverage.** Match the published dispositions to authored entries.
+
 Exit codes (mirrors check_capabilities_drift.py):
 
     0 — docs fresh
@@ -124,9 +126,12 @@ def run(manifest_path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:
     missing = changelog_coverage(manifest_path, CHANGELOG)
     fragment_problems = changelog_fragment_problems()
     readiness_status, readiness_detail = readiness_freshness()
-    ok = (not missing) and (not fragment_problems) and readiness_status != "stale"
+    from build_handbook import coverage
+    _, _, handbook_errors = coverage(load_manifest(manifest_path))
+    ok = not handbook_errors and (not missing) and (not fragment_problems) and readiness_status != "stale"
     return {
         "ok": ok,
+        "handbook_errors": handbook_errors,
         "changelog_missing": missing,
         "changelog_fragment_problems": fragment_problems,
         "readiness": {"status": readiness_status, "detail": readiness_detail},
@@ -164,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
         for p in problems:
             print(f"  - {p}")
 
+    for error in result["handbook_errors"]:
+        print(f"Handbook: {error}")
     rs = result["readiness"]
     print(f"Readiness matrix: {rs['status']} — {rs['detail']}")
 

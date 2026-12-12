@@ -1,0 +1,25 @@
+{
+  "arguments": "essay.txt --reference-dir baseline --background-dir background --json",
+  "tool": "lambdag_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "lambda_g": -19.80843,
+    "lambda_g_per_token": -0.005613
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "A same-author / different-author determination — lambda_g is a relative likelihood against THIS pair of corpora, not a verdict; the human adjudicates. An AI/human provenance call (grammar LR is an authorship signal, not an AI-detector). The LR is corpus-relative: a thin, small, or register-mismatched reference or background inflates or flips the sign, and topic/register/genre confound grammar (a reference author writing in a different register can score below background). Thresholds and bands are operator-side / PROVISIONAL; the surface emits no decision. Calibration (an FPR-targeted same-vs-different-author study) is the validation harness's job.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "A grammar likelihood-ratio (LambdaG, arXiv:2403.08462): how much more probable the query document's POS-sequence grammar is under an n-gram language model trained on the named reference-author corpus than under one trained on the named background corpus, reported as a signed log-ratio (lambda_g, length-normalized lambda_g_per_token) plus a per-sentence and per-n-gram decomposition. The point is voice-comparison: does this document's grammar lean toward the reference author or the population?",
+    "references": [],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "arguments": "--target essay.txt --json",
+  "tool": "enthymeme_gapflag",
+  "version": "1.0",
+  "task_surface": "argument_pattern_scan",
+  "available": true,
+  "results_excerpt": {
+    "ground_window": 3,
+    "content_overlap_ceiling": 0.6
+  },
+  "warnings": [
+    "Marker-based structural prior, not a parser: misses unmarked non-terminal conclusions, over-flags stylistic connectives, and is English-only (v1). A flag is a candidate LOCATION for a human, never a ruling that a premise is missing."
+  ],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Does NOT author, fill, suggest, or reconstruct the missing/suppressed premise — M1 emits WHERE a warrant looks elided, never the premise text; the generative DeepA2 reconstruction is a separate, gated M2. Does NOT license any 'the argument is incomplete / unsound / weak / fallacious' determination, nor a completeness / soundness / quality label, score, or aggregate — and emits none. A flagged jump is frequently legitimate: most arguments leave most warrants implicit because they are shared with the reader, so a higher gap_density is NOT 'worse'. Absence of flags does NOT mean every warrant is stated; presence of flags does NOT mean the argument is bad. Marker-based structural prior, not a parser (English-only, v1); thresholds are operator-side / PROVISIONAL and the surface ships `uncalibrated` — it emits no verdict and does not substitute for a human reading the argument in context.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The LOCATION of candidate enthymematic JUMPS in an argument-shaped nonfiction passage: conclusion-marked (or paragraph-terminal-assertion) sentences whose inferential support in the local window is NOT bridged by an explicit warrant / connective marker and whose content is not a mere restatement of the grounds. Each flag is a candidate suppressed-premise LOCATION — a span pointer plus the structural evidence (the matched conclusion marker, the absence of a warrant bridge, the ground window, the content-overlap value) — emitted in document order for a human to examine (DeepA2 split, Betz & Richardson 2021, arXiv:2110.01509).",
+    "references": [],
+    "register_match": [],
+    "task_surface": "argument_pattern_scan"
+  }
+}

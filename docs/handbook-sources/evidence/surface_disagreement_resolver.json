@@ -1,0 +1,33 @@
+{
+  "arguments": "--variance-json windows.json --voice-distance-json voice.json --json",
+  "tool": "surface_disagreement_resolver",
+  "version": "1.0",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "n_known_readings": 0,
+    "n_matches": 0
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "A meta-interpretation of cross-surface disagreement patterns. For each disagreement pattern that matches the observed surface readings, the resolver names the interpretation (\"high smoothing + low voice drift → edited authorial voice\") and lists the supporting evidence.",
+    "does_not_license": "A verdict on which interpretation is correct. Multiple interpretations are typically jointly compatible — the framework declines to pick one. This is the meta-version of the confounder audit's stance: surface the differential, not the verdict. The interpretations are descriptive cues, not calibrated probabilities.",
+    "comparison_set": {
+      "n_matched_interpretations": 0,
+      "n_known_readings": 0,
+      "inputs_used": "variance, voice_distance"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "The pattern catalog is heuristic and curated, not labeled-corpus-validated. Treat each match as a design hypothesis the maintainer found useful, not as a calibrated diagnostic.",
+      "Surfaces marked `unknown` (no input supplied) only match the wildcard `*`; patterns that depend on a missing surface won't fire. The resolver degrades gracefully but reports fewer interpretations on thinner inputs.",
+      "Multiple matches are common and expected. The framework refuses to rank them as if one were the answer."
+    ],
+    "references": []
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "arguments": "--baseline-dir baseline --allow-public-output --json",
+  "tool": "voice_profile",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "baseline_summary.n_files": 8,
+    "baseline_summary.mean_words": 2146.0
+  },
+  "warnings": [
+    "Some baseline files are under 1,000 words: federalist_13_hamilton."
+  ],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "A private stylometric profile of the supplied baseline corpus: per-family feature inventory (function words, character n-grams, POS trigrams, dependency n-grams), with each feature's baseline mean, standard deviation, and coefficient of variation. The profile is intended as a within-author reference for downstream voice-coherence work (voice_distance, idiolect_detector, mimicry_cosplay_audit).",
+    "does_not_license": "An authorship verdict. The profile is descriptive, not diagnostic. CRITICAL: the profile is voice-cloning-grade input. Treat it as private to the author / workspace; do not share outside the author's control. The script enforces this by refusing public output paths unless `--allow-public-output` is explicitly passed (see is_private_output_path).",
+    "comparison_set": {
+      "n_files": 8,
+      "total_words": 17168,
+      "mean_words": 2146.0,
+      "features_retained": {
+        "char_ngrams_3": 200,
+        "char_ngrams_4": 200,
+        "char_ngrams_5": 200,
+        "dependency_ngrams": 300,
+        "function_words": 100,
+        "paragraph_dialogue": 7,
+        "pos_trigrams": 300,
+        "pronoun_modal_negation": 9,
+        "punctuation": 11
+      }
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Voice profiles are durable inputs for impersonation. If the profile is shared, the author's voiceprint is shared — the same way a fingerprint database is shared. Default policy: keep under ai-prose-baselines-private/, sibling to the SETEC repo, not inside it.",
+      "Feature stability (CV) varies sharply across families. Function-word ratios are usually the most stable; character-n-gram inventories the least. Read most-stable feature lists alongside topic-and-register consistency in the corpus.",
+      "POS and dependency families require spaCy + en_core_web_sm. Profile built with `--no-spacy` carries fewer feature families."
+    ],
+    "references": []
+  }
+}

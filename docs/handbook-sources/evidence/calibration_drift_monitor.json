@@ -1,0 +1,14 @@
+{
+  "tool": "calibration_drift_monitor",
+  "task_surface": "validation",
+  "version": "1.0",
+  "claim_license": {
+    "rendered": "## What this result licenses\n\n**Task surface:** validation / labeled-corpus harness\n\n**Reports:** An infrastructure-drift report comparing the framework's outputs on a fixed benchmark set between a recorded snapshot and the current dependency stack. For each per-benchmark per-signal value the report shows the snapshot value, the current value, the delta, the noise floor used, and a stable / drifted verdict. Framework threshold constants and dependency-stack metadata are compared separately.\n\n**Does NOT report:** A judgment that the framework's results are correct, calibrated, or fit for any specific use. The drift monitor reports REPRODUCIBILITY across the dependency stack — whether the framework's outputs are byte-stable from one run to another. It does NOT validate the underlying calibration. A snapshot with miscalibrated thresholds remains miscalibrated; the monitor only flags when those miscalibrated values move further.\n\n### Comparison context\n\n- **constant changes:** []\n- **n benchmarks unmeasured:** 0\n- **n signals drifted:** 0\n- **n signals schema changed:** 0\n- **recalibration recommended:** False\n- **stack changes:** []\n\n### Caveats\n\n- The noise-floor thresholds are heuristic. Per-signal floors are conservative defaults; CI users should tune them to the noise band they consider material.\n- Threshold-constant changes detect deliberate code changes, not infrastructure drift. They are reported because both shape framework outputs from the user's perspective.\n- The drift monitor's value scales with the size and diversity of the benchmark set. A single-benchmark run answers \"does this benchmark reproduce?\"; a multi-benchmark run answers \"is the framework reproducible across realistic inputs?\""
+  },
+  "arguments": "check --benchmark-dir baseline --no-tier2 --json --snapshot snapshot.json",
+  "results_excerpt": {
+    "n_signals_stable": 925,
+    "n_signals_drifted": 0,
+    "n_benchmarks_unmeasured": 0
+  }
+}
