@@ -36,6 +36,7 @@ This skill primarily measures whether a target document occupies a narrower-than
 | `chapter_distinctiveness_audit.py` | Manuscript, vocabulary level | Surfacing words distinctive to one chapter against the rest of the manuscript (leave-one-out) |
 | `bigram_diff.py` | Single document vs. cluster, syntactic level | The variance audit's POS-bigram KL elevated against a baseline and you want to know which specific POS-bigrams are driving the divergence |
 | `manuscript_bigram_diff.py` | Corpus A vs. corpus B, syntactic level | Comparing the syntactic-template footprint of two corpora (e.g. AI-collaborated cohort vs. pre-AI archive) at the aggregate level |
+| `book_scale_coherence_audit.py` | One long text (750 words floor; book scale is 75,000+), token level | Vocabulary growth (Heaps), Zipf, repeat-gap regularity and local predictability across a manuscript, positioned against same-length references you supply. Not for passages, sets of short passages, or an AI/human call |
 
 ## Quick CLI
 
@@ -90,6 +91,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/manuscript_bigram_diff.py" \
     --corpus-a-dir path/to/post_ai/ --label-a "post-ai" \
     --corpus-b-dir path/to/pre_ai/  --label-b "pre-ai" \
     --top 20 --min-count 10
+
+# Book-scale token statistics against 20+ same-length references (resumable)
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/book_scale_coherence_audit.py" path/to/manuscript.txt \
+    --reference-dir path/to/references/ --cache-dir .bsc-cache --resume --json
 ```
 
 ## Setup prerequisite
