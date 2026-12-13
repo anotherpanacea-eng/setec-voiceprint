@@ -4,6 +4,9 @@ The architectural narrative and the path from MVP to validated framework. Intern
 
 ## Status reconciliation (2026-12-13)
 
+- **VP-APP-1 scaffold.** The [Tauri desktop shell](desktop/README.md)
+  bundles the Python bridge and plugin. Surprisal dispatch, platform runtimes,
+  Code-PC LAPD measurement and disconnected alpha acceptance remain open.
 - **VP-COLAB-1 M1 built.** The [attended notebook](notebooks/README.md)
   supports surprisal, Binoculars and LAPD with explicit local consent,
   checkpoint recovery and validated import. M2/M3 GPU parity awaits

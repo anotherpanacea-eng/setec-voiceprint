@@ -1,0 +1,20 @@
+[package]
+name = "setec-voiceprint-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dunce = "1"
+sha2 = "0.10"
+hex = "0.4"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
