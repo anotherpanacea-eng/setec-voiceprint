@@ -8,6 +8,7 @@ entries:
   consumers:
   - diveye_signals
   - variance_audit
+  json_delivery: stdout
   family: surprisal
   purpose: Standalone causal-LM surprisal audit (default TinyLlama). Reports the
     per-token surprisal series summary (mean, SD/variance, lag-k autocorrelation,

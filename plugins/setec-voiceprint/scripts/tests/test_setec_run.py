@@ -65,6 +65,7 @@ EXPECTED_SURFACES = {
     "pov_voice_profile": ("pov_voice_profile.py", "file"),
     "voice_fingerprint": ("voice_fingerprint.py", "stdout"),
     "mimicry_cosplay_audit": ("mimicry_cosplay_audit.py", "stdout"),
+    "surprisal_audit": ("surprisal_audit.py", "stdout"),
     "binoculars_audit": ("binoculars_audit.py", "stdout"),
     "lapd_audit": ("lapd_audit.py", "stdout"),
     "general_imposters": ("general_imposters.py", "file"),
@@ -198,17 +199,21 @@ def test_missing_dependency_exit_3(manifest, monkeypatch):
     assert env["missing_dependency"] == {"python": ["scipy"]}
 
 
-def test_hermetic_stub_refuses_model_deps_even_when_installed(manifest, monkeypatch):
+@pytest.mark.parametrize(("surface", "disabled"), [
+    ("voice_fingerprint", ["transformers"]),
+    ("surprisal_audit", ["transformers", "torch"]),
+])
+def test_hermetic_stub_refuses_model_deps_even_when_installed(manifest, monkeypatch, surface, disabled):
     # The refusal must not depend on the machine: transformers looks installed.
     monkeypatch.setattr(capabilities, "is_installed", lambda mod: True)
     monkeypatch.setenv("setec_hermetic_backend", "stub")
     rc, env = _dispatch_capture(
-        "voice_fingerprint", ["--help"],
+        surface, ["--help"],
         manifest=manifest, observed_version=capabilities.setec_version(),
     )
     assert rc == setec_run.EXIT_CONTRACT == 3
     assert env["reason_category"] == "missing_dependency"
-    assert env["missing_dependency"] == {"python": ["transformers"]}
+    assert env["missing_dependency"] == {"python": disabled}
     assert "setec_hermetic_backend=stub" in env["reason"]
 
 

@@ -42,6 +42,7 @@ import gen_contract_fixtures as gen  # type: ignore  # noqa: E402
 # fragment `surface` value each script declares as TASK_SURFACE).
 EXPECTED_TASK_SURFACE = {
     "author_corpus_export": "voice_coherence_acquisition",
+    "surprisal_audit": "smoothing_diagnosis",
     "variance_audit": "smoothing_diagnosis",
     "manuscript_audit": "smoothing_diagnosis",
     "repetition_audit": "smoothing_diagnosis",
@@ -90,6 +91,21 @@ NON_GOLDEN_FIXTURE_STEMS = frozenset({
 
 def test_generator_knows_every_surface():
     assert gen.surfaces() == ALL_SURFACES
+
+
+def test_surprisal_golden_matches_model_free_audit():
+    import surprisal_audit as audit
+
+    report = audit.audit_surprisal(
+        "A bell rang twice.",
+        score_fn=lambda text, return_top_k: [2.0, 4.0, 2.0, 4.0, 3.0],
+        top_k=0,
+    )
+    report["backend"] = audit.SurprisalBackend(
+        model_id=audit.DEFAULT_MODEL, revision="<fixture>",
+    ).identifier_block()
+    payload = audit.build_audit_payload(report, target_path=Path("<fixture>"))
+    assert gen.normalize(payload) == gen.load_golden("surprisal_audit")
 
 
 def test_author_corpus_fixture_preserves_null_target_path():

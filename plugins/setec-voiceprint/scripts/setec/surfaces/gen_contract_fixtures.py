@@ -3,9 +3,7 @@
 
 Implements R5 of ``references/setec-normalized-entrypoint-spec.md`` §6.
 
-For every consumer surface (a fragment in ``capabilities.d/`` that carries
-``min_setec_version`` and lists at least one consumer — the nine apodictic
-surfaces plus the four setec-voicewright fitness surfaces) this module
+For every surface registered in SURFACE_BUILDERS this module
 produces ONE canonical ``schema_version: 1.0`` envelope and writes it to
 ``references/contract_fixtures/<surface>.json``.
 
@@ -754,6 +752,34 @@ def _build_general_imposters() -> dict[str, Any]:
     return m._build_envelope(result)
 
 
+def _build_surprisal_audit() -> dict[str, Any]:
+    from setec.contract.output_schema import build_output
+    from setec.core.surprisal_backend import DEFAULT_MODEL, SurprisalBackend
+    from setec.core.surprisal_report import output_fields, provisional_band
+
+    # Synthetic scores [2, 4, 2, 4, 3]. Use the production band, license and
+    # field selection without importing the CLI or loading the lazy backend.
+    summary = {
+        "mean_surprisal_bits": 3.0,
+        "sd_surprisal_bits": 1.0,
+        "variance_surprisal_bits": 1.0,
+        "min": 2.0, "max": 4.0,
+        "autocorrelation": {f"lag_{k}": None for k in (1, 2, 3, 5, 10)},
+        "skew": 0.0, "excess_kurtosis": -2.2,
+        "position_of_max": 1, "series_too_short_for_acf": True,
+    }
+    backend = SurprisalBackend(model_id=DEFAULT_MODEL, revision="<fixture>")
+    audit = {
+        "n_words": 4, "n_tokens_scored": 6, "series_length": 5,
+        "summary": summary, "top_k_tokens": [], "sliding_window": {"enabled": False},
+        "band": provisional_band(summary), "backend": backend.identifier_block(),
+    }
+    return build_output(
+        tool="surprisal_audit", version=VERSION_SENTINEL, target_path=Path("<fixture>"),
+        **output_fields(audit, task_surface="smoothing_diagnosis"),
+    )
+
+
 def _build_binoculars_audit() -> dict[str, Any]:
     import binoculars_audit as m  # type: ignore
 
@@ -1129,6 +1155,7 @@ SURFACE_BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
     "voice_fingerprint": _build_voice_fingerprint,
     "mimicry_cosplay_audit": _build_mimicry_cosplay_audit,
     "general_imposters": _build_general_imposters,
+    "surprisal_audit": _build_surprisal_audit,
     "binoculars_audit": _build_binoculars_audit,
     "argument_decision_audit": _build_argument_decision_audit,
     "position_pair_register": _build_position_pair_register,
