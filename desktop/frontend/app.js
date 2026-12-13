@@ -174,7 +174,7 @@ function connect(formId, outputId, action) {
     setBusy(true);
     byId("status").textContent = "Working locally…";
     try {
-      await action(output);
+      await action(output, event.submitter);
       byId("status").textContent = "Finished. See the results below the form.";
     } catch (error) {
       byId("status").textContent = String(error);
@@ -216,28 +216,43 @@ connect("suggest", "suggestions", async output => {
   }
 });
 
-connect("inventory", "inventory-output", async output => {
-  const {packs, pack_dir: dir} = await invoke("get_model_pack_status", {packDir: byId("cache").value || null});
-  output.append(element("p", dir));
-  const rows = Object.values(packs).map(pack => [
-    pack.files.map(f => f.repo).join("\n"), pack.approx_size, pack.license,
-    pack.available ? "Files present" : "Missing files",
-  ]);
-  output.append(table("Local weights", ["Model", "Pack size", "License", "Files"], rows));
-  for (const file of Object.values(packs).flatMap(pack => pack.files)) {
+connect("inventory", "inventory-output", async (output, submitter) => {
+  const verify = submitter?.value === "manifest";
+  const command = verify ? "verify_model_pack_manifest" : "get_model_pack_status";
+  const args = {packDir: byId("cache").value || null};
+  if (verify) {
+    args.pack = null;
+    byId("status").textContent = "Verifying pinned files locally…";
+  }
+  const result = await invoke(command, args);
+  output.replaceChildren(element("p", result.pack_dir));
+  const packs = Object.values(result.packs);
+  if (verify) {
+    output.append(element("strong", result.ok ? "All pinned files verified." : "Some files failed verification."));
+  } else {
+    const rows = packs.map(pack => [
+      [...new Set(pack.files.map(f => f.repo))].join("\n"), pack.approx_size, pack.license,
+      pack.available ? "Present · unchecked" : "Missing files",
+    ]);
+    output.append(table("Local packs", ["Model", "Pack size", "License", "Files"], rows));
+  }
+  for (const file of packs.flatMap(pack => pack.files)) {
+    const status = verify ? (file.ok ? "Pass" : "Fail · " + file.error)
+      : (file.present ? "Present" : "Missing");
     const info = element("details");
-    info.append(element("summary", file.repo), element("p", file.path),
-      element("p", file.sha256 || "No reference digest supplied."));
-    if (file.sha256) {
-      const use = element("button", "Use for verification");
-      use.addEventListener("click", () => {
-        byId("verification").replaceChildren();
-        byId("weights").value = file.path;
-        byId("digest").value = file.sha256;
-        byId("digest").focus();
-      });
-      info.append(use);
-    }
+    info.append(element("summary", status + " · " + file.repo + " / " + file.filename),
+      element("p", file.path),
+      element("p", (file.custom_code ? "Custom code · " : "") + file.expected_bytes + " bytes expected"),
+      element("p", "Expected SHA-256 " + file.sha256));
+    if (file.actual_sha256) info.append(element("p", "Actual SHA-256 " + file.actual_sha256));
+    const use = element("button", "Use for verification");
+    use.addEventListener("click", () => {
+      byId("verification").replaceChildren();
+      byId("weights").value = file.path;
+      byId("digest").value = file.sha256;
+      byId("digest").focus();
+    });
+    info.append(use);
     output.append(info);
   }
 });

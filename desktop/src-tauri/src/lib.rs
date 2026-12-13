@@ -1,9 +1,34 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs::File, io::Read, path::PathBuf, process::Command};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    process::Command,
+};
 use tauri::{AppHandle, Manager};
 
 type Reply = Result<Value, String>;
+
+fn resolve_python(resources: &Path, env_python: Option<OsString>, is_windows: bool) -> OsString {
+    let bundled = resources.join(if is_windows {
+        "python/python.exe"
+    } else {
+        "python/bin/python3"
+    });
+    if bundled.is_file() {
+        return bundled.into_os_string();
+    }
+    env_python
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| if is_windows { "python" } else { "python3" }.into())
+}
+
+fn allowed_pack(key: &str) -> bool {
+    matches!(key, "luar_mud" | "tinyllama_1_1b" | "lapd_qwen25_0_5b")
+}
 
 fn offline_env() -> BTreeMap<&'static str, &'static str> {
     BTreeMap::from([
@@ -74,8 +99,7 @@ async fn sidecar(app: AppHandle, args: Vec<String>) -> Reply {
     let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let root = dunce::simplified(&resources);
-        let python = std::env::var_os("SETEC_PYTHON")
-            .unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
+        let python = resolve_python(root, std::env::var_os("SETEC_PYTHON"), cfg!(windows));
         let output = Command::new(python)
             .arg("-I")
             .arg(root.join("sidecar/vp_sidecar.py"))
@@ -113,6 +137,25 @@ async fn get_model_pack_status(app: AppHandle, pack_dir: Option<String>) -> Repl
     let mut args = vec!["model-packs".into()];
     if let Some(dir) = pack_dir {
         args.push(format!("--pack-dir={dir}"));
+    }
+    sidecar(app, args).await
+}
+
+#[tauri::command]
+async fn verify_model_pack_manifest(
+    app: AppHandle,
+    pack_dir: Option<String>,
+    pack: Option<String>,
+) -> Reply {
+    let mut args = vec!["verify-manifest".into()];
+    if let Some(dir) = pack_dir {
+        args.push(format!("--pack-dir={dir}"));
+    }
+    if let Some(key) = pack {
+        if !allowed_pack(&key) {
+            return Err("Unsupported model pack.".into());
+        }
+        args.push(format!("--pack={key}"));
     }
     sidecar(app, args).await
 }
@@ -195,6 +238,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_health,
             get_model_pack_status,
+            verify_model_pack_manifest,
             verify_model_pack_sha256,
             recommend_tools,
             run_first_workflow,
@@ -207,6 +251,45 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interpreter_prefers_bundle_then_override_then_platform_default() {
+        let root = std::env::temp_dir().join(format!("vp-python-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir_all(root.join("python/bin")).unwrap();
+        for (windows, relative, fallback) in [
+            (false, "python/bin/python3", "python3"),
+            (true, "python/python.exe", "python"),
+        ] {
+            assert_eq!(resolve_python(&root, None, windows), fallback);
+            assert_eq!(
+                resolve_python(&root, Some(OsString::new()), windows),
+                fallback
+            );
+            let custom = Some(OsString::from("custom python"));
+            assert_eq!(
+                resolve_python(&root, custom.clone(), windows),
+                "custom python"
+            );
+            let bundled = root.join(relative);
+            File::create(&bundled).unwrap();
+            assert_eq!(
+                resolve_python(&root, custom, windows),
+                bundled.into_os_string()
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_known_pack_keys_are_accepted() {
+        for key in ["luar_mud", "tinyllama_1_1b", "lapd_qwen25_0_5b"] {
+            assert!(allowed_pack(key));
+        }
+        for key in ["", "--help", "../luar_mud", "luar_mud --pack-dir=x"] {
+            assert!(!allowed_pack(key));
+        }
+    }
 
     #[test]
     fn offline_flags_override_inherited_values() {

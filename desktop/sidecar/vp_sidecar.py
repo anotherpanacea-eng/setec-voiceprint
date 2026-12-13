@@ -11,6 +11,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 
 OFFLINE = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "SETEC_LOCAL_FILES_ONLY": "1"}
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "plugins" / "setec-voiceprint"
@@ -21,41 +22,40 @@ TOOLS = {
     "surprisal_audit": "tinyllama_1_1b",
     "lapd_audit": "lapd_qwen25_0_5b",
 }
-TINY_REVISION = "59f6f375b26bde864a6ca194a9a3044570490064"
-BASE_REVISION = "060db6499f32faf8b98477b0a26969ef7d8b9987"
-ALIGNED_REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
-PACKS = {
-    "luar_mud": ("330 MB", [
-        ("rrivera1849/LUAR-MUD", "f1db50251805ed69b43cf4f72ea2f0e231f36a1c", None),
-    ]),
-    "tinyllama_1_1b": ("4.4 GB", [
-        ("TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
-         TINY_REVISION, None),
-    ]),
-    "lapd_qwen25_0_5b": ("1.98 GB", [
-        ("Qwen/Qwen2.5-0.5B", BASE_REVISION,
-         "88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342"),
-        ("Qwen/Qwen2.5-0.5B-Instruct", ALIGNED_REVISION,
-         "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"),
-    ]),
-}
+PACKS = json.loads(Path(__file__).resolve().with_name("pack_manifest.json").read_text(encoding="utf-8"))
+
+
+def hub_cache(directory=None):
+    if directory is not None:
+        return Path(directory).expanduser().resolve()
+    # Match huggingface_hub's expansion order without importing model dependencies.
+    cache = os.environ.get("XDG_CACHE_HOME", "~/.cache")
+    home = os.environ.get("HF_HOME", os.path.join(cache, "huggingface"))
+    home = os.path.expandvars(os.path.expanduser(home))
+    legacy = os.environ.get("HUGGINGFACE_HUB_CACHE", os.path.join(home, "hub"))
+    hub = os.environ.get("HF_HUB_CACHE", legacy)
+    return Path(os.path.expandvars(os.path.expanduser(hub))).resolve()
+
+
+def pack_files(root, key):
+    for model in PACKS[key]["models"].values():
+        repo, revision = model["repo"], model["revision"]
+        snapshot = root / ("models--" + repo.replace("/", "--")) / "snapshots" / revision
+        for pin in model["files"]:
+            path = snapshot / pin["filename"]
+            yield {"repo": repo, "revision": revision, "filename": pin["filename"],
+                   "sha256": pin["sha256"], "expected_bytes": pin["bytes"],
+                   "custom_code": pin.get("custom_code", False), "path": str(path),
+                   "present": path.is_file() and path.stat().st_size > 0}
 
 
 def pack_status(directory=None):
-    cache = Path(os.environ.get("XDG_CACHE_HOME", "~/.cache"))
-    home = Path(os.environ.get("HF_HOME", cache / "huggingface"))
-    hub = os.environ.get("HUGGINGFACE_HUB_CACHE", home / "hub")
-    root = Path(directory or os.environ.get("HF_HUB_CACHE", hub)).expanduser().resolve()
+    root = hub_cache(directory)
     packs = {}
-    for key, (size, models) in PACKS.items():
-        files = []
-        for repo, revision, digest in models:
-            repo_dir = root / ("models--" + repo.replace("/", "--"))
-            path = repo_dir / "snapshots" / revision / "model.safetensors"
-            files.append({"repo": repo, "revision": revision, "sha256": digest,
-                          "path": str(path), "present": path.is_file() and path.stat().st_size > 0})
-        packs[key] = {"license": "Apache-2.0", "approx_size": size, "files": files,
-                      "available": all(f["present"] for f in files)}
+    for key, pack in PACKS.items():
+        files = list(pack_files(root, key))
+        packs[key] = {"license": pack["license"], "approx_size": pack["approx_size"],
+                      "files": files, "available": all(f["present"] for f in files)}
     return {"pack_dir": str(root), "packs": packs}
 
 
@@ -74,13 +74,48 @@ def verify_pack(path, expected):
             "expected_sha256": expected.lower(), "bytes": size}
 
 
-def launch(root, script, *argv, stdin=None, surprisal_device=None):
+def verify_file(file):
+    try:
+        result = verify_pack(Path(file["path"]), file["sha256"])
+    except (OSError, ValueError) as exc:
+        return {**file, "ok": False, "error": str(exc) if file["present"] else "Missing file"}
+    result["ok"] = result["ok"] and result["bytes"] == file["expected_bytes"]
+    if not result["ok"]:
+        result["error"] = "SHA-256 or byte count mismatch"
+    return {**file, **result}
+
+
+def verify_manifest(directory=None, pack=None):
+    root = hub_cache(directory)
+    packs = {}
+    for key in ([pack] if pack else PACKS):
+        files = [verify_file(file) for file in pack_files(root, key)]
+        packs[key] = {"files": files, "ok": all(file["ok"] for file in files)}
+    return {"pack_dir": str(root), "packs": packs, "ok": all(p["ok"] for p in packs.values())}
+
+
+def check_luar_code(cache):
+    failures = []
+    for file in pack_files(cache, "luar_mud"):
+        if file["custom_code"]:
+            result = verify_file(file)
+            if not result["ok"]:
+                failures.append(f"{file['filename']}: {result['error']}")
+    if failures:
+        raise ValueError("LuAR custom code verification failed. Restore the pinned local pack "
+                         f"in {cache}. " + ", ".join(failures))
+
+
+def launch(root, script, *argv, stdin=None, surprisal_device=None, modules_cache=None, cache=None):
     env = {**os.environ, **OFFLINE, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    if modules_cache:
+        env["HF_MODULES_CACHE"] = modules_cache
+        env["HF_HUB_CACHE"] = env["TRANSFORMERS_CACHE"] = str(cache)
     if surprisal_device:
         env["SETEC_SURPRISAL_DEVICE"] = surprisal_device
     result = subprocess.run(
         [sys.executable, str(root / "scripts" / script), *argv],
-        env=env,
+        env=env, cwd=modules_cache,
         input=stdin, text=True, encoding="utf-8", capture_output=True,
     )
     # setec_run also writes envelopes on nonzero exits. Never discard a refusal.
@@ -147,22 +182,37 @@ def run_tool(root, tool, draft, baseline_dir=None, *, pair="qwen25_0_5b", max_to
         args.append("--no-spacy")
     if tool == "voice_fingerprint":
         check_luar_baseline(draft, baseline_dir)
+        model = PACKS["luar_mud"]["models"]["encoder"]
+        args.extend(["--model", model["repo"], "--revision", model["revision"], "--local-files-only"])
         if sys.platform == "darwin" and platform.machine() == "arm64":
             device = "cpu"
             notes.append("LuAR uses --device cpu on Apple silicon because MPS fails during scoring.")
     if tool == "surprisal_audit":
-        args.extend(["--revision", TINY_REVISION])
+        model = PACKS["tinyllama_1_1b"]["models"]["scorer"]
+        args.extend(["--model", model["repo"], "--revision", model["revision"]])
     if tool == "lapd_audit":
         if max_tokens < 2:
             raise ValueError("--max-tokens must be at least 2.")
         args.extend(["--local-files-only", f"--pair={pair}", "--max-tokens", str(max_tokens)])
         if pair == "qwen25_0_5b":
-            args.extend(["--base-revision", BASE_REVISION, "--aligned-revision", ALIGNED_REVISION])
+            models = PACKS["lapd_qwen25_0_5b"]["models"]
+            args.extend(["--base-revision", models["base"]["revision"],
+                         "--aligned-revision", models["aligned"]["revision"]])
     if device and tool in ("voice_fingerprint", "lapd_audit"):
         args.append(f"--device={device}")
 
-    envelope = launch(root, "setec_run.py", *args, "--json",
-                      surprisal_device=device if tool == "surprisal_audit" else None)
+    if tool == "voice_fingerprint" and os.environ.get("setec_hermetic_backend") != "stub":
+        cache = hub_cache()
+        if os.path.expandvars(str(cache)) != str(cache):
+            raise ValueError("Set HF_HUB_CACHE to an absolute path without nested variables.")
+        check_luar_code(cache)
+        # Transformers can reuse an old executable copy in its modules cache.
+        # Start empty and avoid resolving a relative model ID against the caller's cwd.
+        with tempfile.TemporaryDirectory() as modules:
+            envelope = launch(root, "setec_run.py", *args, "--json", modules_cache=modules, cache=cache)
+    else:
+        envelope = launch(root, "setec_run.py", *args, "--json",
+                          surprisal_device=device if tool == "surprisal_audit" else None)
     explanation = launch(root, "explain.py", "-", stdin=json.dumps(envelope))
     return {"tool": tool, "envelope": envelope, "warnings": envelope.get("warnings", []),
             "claim_license": envelope.get("claim_license"), "explanation": explanation,
@@ -180,6 +230,9 @@ def parse(argv):
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("health")
     sub.add_parser("model-packs").add_argument("--pack-dir", type=Path)
+    manifest = sub.add_parser("verify-manifest")
+    manifest.add_argument("--pack-dir", type=Path)
+    manifest.add_argument("--pack", choices=PACKS)
     verify = sub.add_parser("verify-pack")
     verify.add_argument("--file", type=Path, required=True)
     verify.add_argument("--expected-sha256", required=True)
@@ -207,6 +260,8 @@ def dispatch(args):
                 "plugin_root": str(root)}
     if args.command == "model-packs":
         return pack_status(args.pack_dir)
+    if args.command == "verify-manifest":
+        return verify_manifest(args.pack_dir, args.pack)
     if args.command == "verify-pack":
         return verify_pack(args.file, args.expected_sha256)
     if args.command == "recommend":
