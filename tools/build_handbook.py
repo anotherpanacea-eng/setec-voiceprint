@@ -8,6 +8,7 @@ import sys
 from collections import defaultdict
 from html import escape
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,8 +25,9 @@ HIDDEN = {
     "compose_evidence_pack", "length_bootstrap", "train_xgboost",
     "acquire_imessage_sent_atomic",
 }
-ALPHA_SCOPE = {"surprisal_audit", "voice_fingerprint", "cosine_explanation",
-               "voice_distance", "punctuation_cadence_audit"}
+# LAPD is also required but has no capability card yet.
+ALPHA_MINIMUM = {"surprisal_audit", "voice_fingerprint"}
+ALPHA_PROPOSED = {"cosine_explanation", "voice_distance", "punctuation_cadence_audit"}
 
 
 def read(path):
@@ -54,26 +56,61 @@ def inventory(cards, folders):
 
 
 def run_record(key, path):
+    def invalid(field):
+        raise ValueError(f"{path.name}: missing or invalid {field} for {key}")
+
+    def nonempty(value):
+        return isinstance(value, str) and bool(value.strip())
+
     data = json.loads(read(path))
-    license_block = data.get("claim_license")
     # The drift monitor has a top-level report and rendered license, not a v1 envelope.
     legacy = key == "calibration_drift_monitor"
-    if (data.get("tool") != key or data.get("available", legacy) is not True
-            or not data.get("version") or not isinstance(license_block, dict)
-            or not license_block.get("rendered" if legacy else "does_not_license")
-            or not (data.get("results_excerpt") or data.get("results"))):
-        raise ValueError(f"{path.name}: invalid run or missing license for {key}")
+    if not isinstance(data, dict) or data.get("tool") != key or data.get("available", legacy) is not True:
+        invalid("run")
+    if not nonempty(data.get("version")):
+        invalid("version")
+    license_block = data.get("claim_license")
+    license_fields = ("rendered",) if legacy else ("licenses", "does_not_license")
+    for field in license_fields:
+        if not isinstance(license_block, dict) or not nonempty(license_block.get(field)):
+            invalid(f"claim_license.{field}")
+    # Pilot commands live in the entry prose. Like the cosine replay, these are full envelopes.
+    full = path.parent == PILOT / "examples" or key == "cosine_explanation"
+    result_field = "results" if full else "results_excerpt"
+    if not isinstance(data.get(result_field), dict) or not data[result_field]:
+        invalid(result_field)
+    if not full and not nonempty(data.get("arguments")):
+        invalid("arguments")
+    if "demonstration" in data and not isinstance(data["demonstration"], str):
+        invalid("demonstration")
+    warnings = data.get("warnings", [])
+    if not isinstance(warnings, list) or not all(isinstance(w, str) for w in warnings):
+        invalid("warnings")
     return data
+
+
+def pilot_examples(key):
+    prefix = "surprisal_tinyllama_" if key == "surprisal_audit" else "voice_fingerprint_"
+    return sorted((PILOT / "examples").glob(prefix + "*.json"))
 
 
 def coverage(manifest):
     cards = public_cards(manifest)
     sources, errors = inventory(cards, [PILOT / "entries", SOURCE / "entries", SOURCE / "operators"])
+    runs = []
     for file in sorted((SOURCE / "evidence").glob("*.json")):
         key = file.stem
         if key not in cards or cards[key]["status"] == "todo":
             errors.append(f"unexpected run {key}")
             continue
+        runs.append((key, file))
+    for key, path in sources.items():
+        if path.parent == PILOT / "entries":
+            examples = pilot_examples(key)
+            if not examples:
+                errors.append(f"No examples for {key}")
+            runs.extend((key, file) for file in examples)
+    for key, file in runs:
         try:
             run_record(key, file)
         except ValueError as exc:
@@ -104,13 +141,27 @@ def signal_owners(path, family):
     }[family]
 
 
+class Signal(NamedTuple):
+    title: str
+    family: str
+    polarity: str
+    status: str
+    note: str
+    definition: str
+    scope: str
+
+
 def glossary(text):
     """Each glossary metadata row carries a path, family, polarity and status."""
-    title = ""
+    title = scope = ""
     signals = {}
     lines = text.splitlines()
     for index, line in enumerate(lines):
-        if line.startswith("### "):
+        if line.startswith("## "):
+            title, scope = line[3:], ""
+        elif line.startswith("**Comparison scope.**"):
+            scope = line
+        elif line.startswith("### "):
             title = line[4:]
         if not line.startswith(("`", "- `")) or " · " not in line:
             continue
@@ -123,7 +174,8 @@ def glossary(text):
         for path in paths:
             if path in signals:
                 raise ValueError(f"duplicate signal {path}")
-            signals[path] = (title, family, polarity, status.strip("*"), " · ".join(notes), definition)
+            signals[path] = Signal(title, family, polarity, status.strip("*"), " · ".join(notes),
+                                   definition, scope)
     return signals
 
 
@@ -166,7 +218,12 @@ def setup(card, run):
               if any({dep.import_name, dep.pip_name.replace("-", "_")} & packages
                      for dep in spec["python_deps"])]
     tier = card["compute"]["tier"]
-    scope = "Required for alpha · candidate only" if key in ALPHA_SCOPE else "Optional scope · app inclusion unconfirmed"
+    if key in ALPHA_MINIMUM:
+        scope = "Required for alpha · minimum candidate, readiness unconfirmed"
+    elif key in ALPHA_PROPOSED:
+        scope = "Proposed alpha companion · pending owner decision"
+    else:
+        scope = "Optional scope · app inclusion unconfirmed"
     mode = "Verify the input source and required resources before disconnecting."
     if tier == "api_llm" or key == "cross_doc_argument_consistency":
         mode = "Live API calls need a network connection."
@@ -198,7 +255,17 @@ def setup(card, run):
 def inputs(card):
     floor = card["compute"].get("length_floor_words")
     minimum = f"{floor:,} words" if isinstance(floor, int) else "No word floor specified"
-    return f'<p>{minimum} in the card.</p>' + describe(card["inputs"])
+    body = f'<p>{minimum} in the card.</p>'
+    remaining = card["inputs"]
+    groups = card.get("required_groups")
+    if not groups:
+        return body + describe(remaining)
+    for group in groups:
+        choices = [f'{item["flag"]} ({item.get("type", "input")})'
+                   for item in remaining if item.get("group") == group]
+        body += f'<p>Required group <strong>{escape(group)}</strong> · choose exactly one</p>' + describe(choices)
+        remaining = [item for item in remaining if item.get("group") != group]
+    return body + (describe(remaining) if remaining else "")
 
 
 def evidence(key, run):
@@ -226,16 +293,16 @@ def evidence(key, run):
 def render_signals(signals, cards, md):
     by_tool = defaultdict(list)
     sections = []
-    for path, (title, family, polarity, status, note, definition) in signals.items():
-        owners = signal_owners(path, family)
+    for path, signal in signals.items():
+        owners = signal_owners(path, signal.family)
         for key in owners:
             if key not in cards:
                 raise ValueError(f"{path}: unknown tool {key}")
             by_tool[key].append(path)
-        sections.append(f'<section id="{escape(path)}"><h2>{escape(title)}</h2>'
-                        + signal_link(path) + f'<p>{escape(family)} · {escape(polarity)} · '
-                        + f'{escape(status)}</p><p>{escape(note)}</p>'
-                        + md(definition) + ' · '.join(link(k) for k in owners) + '</section>')
+        sections.append(f'<section id="{escape(path)}"><h2>{escape(signal.title)}</h2>'
+                        + signal_link(path) + f'<p>{escape(signal.family)} · {escape(signal.polarity)} · '
+                        + f'{escape(signal.status)}</p>' + md(signal.scope) + f'<p>{escape(signal.note)}</p>'
+                        + md(signal.definition) + ' · '.join(link(k) for k in owners) + '</section>')
     return by_tool, ''.join(sections)
 
 
@@ -247,6 +314,8 @@ def sections(path):
         parts = re.split(r'^## [1-9]\. .*\n', body, flags=re.M)
         if len(parts) != 10:
             raise ValueError(f"expected nine sections in {path}")
+        # Keep the dated pilot provenance with the example, independent of the build version.
+        parts[4] = parts[0].split("\n\n", 1)[1] + parts[4]
         # Keep the pilot's hardware table and mode notes but not superseded card estimates.
         parts[2] = re.sub(r"^(?:- \*\*(?:Tier|Card status|Compute tier):|  The card's ).*$",
                           "", parts[2], flags=re.M)
@@ -277,20 +346,19 @@ def paper(key, card, path, run, cards, sigs, signals, md, catalog):
     licenses = []
     example = md(parts[4]) if parts[4] else evidence(key, run)
     if path.parent == PILOT / "entries":
-        prefix = "surprisal_tinyllama_" if key == "surprisal_audit" else "voice_fingerprint_"
-        for file in sorted((PILOT / "examples").glob(prefix + "*.json")):
+        for file in pilot_examples(key):
             record = run_record(key, file)
-            licenses.append(details(file.name, block(record["claim_license"])))
-        if not licenses:
-            raise ValueError(f"No examples for {key}")
+            licenses.append(details(f'{file.name} · script {record["version"]}', block(record["claim_license"])))
     elif run:
         licenses.append(block(run["claim_license"]))
     else:
         licenses.append("<p>No run license to quote. No inference is licensed by this guide.</p>")
     calibration = f'<p>Tool status · <strong>{escape(card["status"])}</strong> (capability card)</p>'
     if sigs:
+        for scope in dict.fromkeys(signals[s].scope for s in sigs if signals[s].scope):
+            calibration += md(scope)
         calibration += '<ul>' + ''.join(
-            f'<li>{signal_link(s)} · {escape(signals[s][3])} {escape(signals[s][4])}</li>'
+            f'<li>{signal_link(s)} · {escape(signals[s].status)} {escape(signals[s].note)}</li>'
             for s in sigs) + '</ul>'
     related = [link(k) for k, c in cards.items() if k != key and c["status"] != "todo"
                and (c["family"] == card["family"] or c["surface"] == card["surface"])]
@@ -378,8 +446,10 @@ def render():
             group = "Blocked"
         elif path.parent.name == 'operators':
             group = "Operators"
-        elif key in ALPHA_SCOPE:
-            group = "Alpha candidates"
+        elif key in ALPHA_MINIMUM:
+            group = "Alpha minimum candidates"
+        elif key in ALPHA_PROPOSED:
+            group = "Proposed alpha companions"
         else:
             group = "Other analyses"
         groups[group].append(f'<li>{link(key, title)}<span>{escape(question)}</span></li>')
@@ -388,7 +458,8 @@ def render():
                 gaps["Observed output without a claim license"].append(link(key))
             elif not run:
                 gaps["Missing worked run and license"].append(link(key))
-            elif run.get('demonstration') or run.get('results', {}).get('inputs_source') == 'injected':
+            elif run.get('demonstration') or (
+                    key == "cosine_explanation" and run["results"].get("inputs_source") == "injected"):
                 gaps["Demonstrations only"].append(link(key))
     page("evidence", "Evidence gaps",
          '<p>Coverage includes blocked tools and short operator guides. Even a successful CLI example '
@@ -400,7 +471,8 @@ def render():
     files['index.js'] = "const handbook = " + json.dumps(search, ensure_ascii=False) + ";\n"
     browse = ''.join(f'<h2>{group} ({len(groups[group])})</h2><ul class="directory">'
                      + ''.join(groups[group]) + '</ul>'
-                     for group in ("Alpha candidates", "Other analyses", "Operators", "Blocked"))
+                     for group in ("Alpha minimum candidates", "Proposed alpha companions",
+                                   "Other analyses", "Operators", "Blocked"))
     page("index", "A reader’s guide to Voiceprint",
          f'<p>Start with a question or browse {len(cards)} tools. Reading and search work offline. '
          'Individual tools have their own setup requirements.</p>'
@@ -408,7 +480,7 @@ def render():
          '<input type="search" id="query" autocomplete="off" placeholder="Try rhythm, LuAR or tier4.surprisal.mean">'
          '<p role="status"></p><ul id="matches"></ul></div><div id="browse">'
          '<h2>Reading and concepts</h2><ul><li>' + '</li><li>'.join(chapters) + '</li></ul>'
-         '<p class="notice">No app release is certified here. LAPD remains blocked pending registration, '
+         '<p class="notice">No app release is certified here. LAPD is required for alpha and remains blocked pending registration, '
          'model redistribution clearance and an offline Mac demonstration. Videos are not bundled.</p>'
          + browse + '</div>')
     return files

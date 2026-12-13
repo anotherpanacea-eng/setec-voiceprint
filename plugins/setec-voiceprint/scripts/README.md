@@ -1814,7 +1814,7 @@ the populated report should look like after the LLM pass.
 
 ## voice_fingerprint.py
 
-Run from this directory with the encoder, tokenizer, any required model code and weights already cached for offline use. Check the surprisal dependency group for torch and transformers. LuAR also needs NumPy. Use one encoder and windowing strategy throughout a comparison.
+Run from this directory with the encoder, tokenizer, any required model code and weights already cached for offline use. Check the surprisal dependency group for torch and transformers. Install NumPy and `einops` as well for LUAR-MUD. Use one encoder and windowing strategy throughout a comparison.
 
 ```bash
 python3 voice_fingerprint.py essay.txt --json
@@ -1847,7 +1847,7 @@ python3 surprisal_audit.py target.txt \
 
 ### Notes
 
-- **Model aliases.** `gpt2`, `llama32_1b`, `llama32_3b`, `olmo2_1b`, `openelm_1b`, `qwen25_1_5b`, `qwen3_1_7b`, `smollm2_1_7b`, `tinyllama`. Resolves to a HuggingFace ID via `surprisal_backend.MODEL_ALIASES`. HF IDs also accepted directly. An uncached alias can trigger a first-use download. For offline use, stage the model and tokenizer first and set `HF_HUB_OFFLINE=1`.
+- **Model aliases.** `gpt2`, `gpt2_medium`, `llama32_1b`, `llama32_3b`, `olmo2_1b`, `openelm_1b`, `qwen25_1_5b`, `qwen3_1_7b`, `smollm2_1_7b`, `tinyllama`. Resolves to a HuggingFace ID via `surprisal_backend.MODEL_ALIASES`. HF IDs also accepted directly. An uncached alias can trigger a first-use download. For offline use, stage the model and tokenizer first and set `HF_HUB_OFFLINE=1`.
 - **Dtype.** `--surprisal-dtype auto` resolves at load time per host capability (CUDA bf16 if supported, otherwise CUDA fp16, MPS fp32, CPU fp32). Explicit values (`fp32` / `fp16` / `bf16`) override; useful for cross-host comparison. The `log_softmax` step is always computed in fp32 so the surprisal-series numerical contract is stable across dtype choices (1.93.0+). The Markdown header surfaces `loaded` vs `requested` so operators see resolution decisions inline.
 - **Output format.** `--json` selects JSON; default is Markdown. `--out` writes to the given path; without it, output goes to stdout. There is no separate `--out-md` — format is selected by `--json`, location by `--out`.
 - **No CLI thresholds.** This script reports the surprisal-series envelope; threshold-band verdicts on derived signals belong to `variance_audit.py` (Tier 4 signals against the calibrated registry) and `binoculars_audit.py` (the discrimination surface). Standalone surprisal audits are descriptive, not adjudicative.

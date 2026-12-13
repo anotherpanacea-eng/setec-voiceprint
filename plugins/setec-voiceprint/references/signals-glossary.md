@@ -10,7 +10,7 @@ Each entry block carries the signal's metadata on a single line:
 
     `signal.path` · family · polarity · **status** · provenance note
 
-**Polarity arrows.** `↓` low = more AI-like; `↑` high = more AI-like; `↔` both extremes diagnostic; `—` no polarity (diagnostic / baseline-relative only).
+**Polarity arrows.** Read `↓` as lower values, `↑` as higher values, `↔` as either extreme and `—` as no specified direction. Each arrow describes a measured property in the stated comparison. It cannot establish authorship or AI use.
 
 **Status (4-tier + 1, retiered v1.66.0 per `internal/SPEC_calibration_status_retier.md`).**
 
@@ -96,7 +96,7 @@ Information entropy of word-frequency distribution: `H = −Σ p_i log₂ p_i`. 
 
 `tier1.fkgl.sd` · tier1-variance · ↓ · **empirically_oriented** · editlens_v1_findings_2026-05-10 (da_AUC 0.635)
 
-Per-sentence FKGL = `0.39 × W + 11.8 × (Sy/W) − 15.59` then SD across sentences. Range `[0, ∞)` grade levels. Length floor 200 tokens. Human prose 3-5; LLM 0.8-1.5.
+Per-sentence FKGL = `0.39 × W + 11.8 × (Sy/W) − 15.59` then SD across sentences. Range `[0, ∞)` grade levels. Length floor 200 tokens. Lower values mean less variation in grade level between sentences.
 
 ### Connective density
 
@@ -126,7 +126,7 @@ Shannon entropy over POS-bigram (e.g., DET-NOUN, ADJ-NOUN) frequency distributio
 
 `baseline_divergences.pos_bigrams.kl` · tier2-syntax · ↑ · **literature_anchored** · pos_bigram_kl_distributional_diagnostics
 
-`KL(target ‖ baseline) = Σ p(b) log₂(p(b)/q(b))` with Laplace smoothing. Range `[0, ∞)` bits. Length floor 500 tokens. Cross-human KL typically < 0.05; human-vs-LLM 0.10-0.30. Requires baseline.
+`KL(target ‖ baseline) = Σ p(b) log₂(p(b)/q(b))` with Laplace smoothing. Range `[0, ∞)` bits. Length floor 500 tokens. Higher values mean a larger departure from the baseline distribution of POS bigrams.
 
 ### Mean dependency distance SD (MDD SD)
 
@@ -215,7 +215,9 @@ Linear regression of adjacent-window cosine against window position. Slope ∈ �
 
 ## Tier 4: Surprisal signals
 
-Per-token surprisal under a causal LM (default TinyLlama). The signals have a DivEye literature anchor (Basani & Chen, TMLR 2026). The provisional variance thresholds have separate `empirically_oriented` provenance (`mage_5k_polarity_audit_2026-05-18`). The arrows describe smoothing. The MAGE comparator reverses all three directions. Standalone `surprisal_audit` has no word floor.
+Per-token surprisal under a causal LM (default TinyLlama). The signals have a DivEye literature anchor (Basani & Chen, TMLR 2026). The provisional variance thresholds have separate `empirically_oriented` provenance (`mage_5k_polarity_audit_2026-05-18`). Standalone `surprisal_audit` has no word floor.
+
+**Comparison scope.** The Tier 4 surprisal arrows describe smoothing for a particular model and register. The MAGE comparator reverses all three directions.
 
 ### Per-token surprisal mean
 
@@ -277,7 +279,7 @@ Image-conjunction and prestige-metaphor scatter detectors. Enable via `variance_
 
 `aic_8_9.image_conjunction_density.value` · aic-8-laundering · ↑ · **heuristic**
 
-Abstract-concrete word pairs from dependency parse, filtered by concreteness gap ≥ T1 (default 2.5) AND embedding cosine ≤ T2 (default 0.4). Density per 1000 tokens. Length floor 400. The compound filter isolates AI image conjunctions from conventional idioms; spec's T1/T2 don't crisply separate the two on Brysbaert data — calibration is pending.
+Abstract-concrete word pairs from dependency parse, filtered by concreteness gap ≥ T1 (default 2.5) AND embedding cosine ≤ T2 (default 0.4). Density per 1000 tokens. Length floor 400. Conventional idioms can pass both filters on Brysbaert data. Calibration is pending.
 
 ### Prestige-metaphor scatter
 
@@ -301,19 +303,25 @@ Proportion of paragraphs whose final sentence is kicker-shaped: ≤ 15 words, de
 
 ## Voice-distance signals
 
-Compare a draft against a personal or register-matched baseline. From `voice_distance.py`.
+Compare a draft against a personal or register-matched baseline. In `voice_distance.py`, replace `<family>` with a feature family such as `function_words`.
 
-### Burrows Delta (function-word)
+### Burrows Delta by feature family
 
-`voice_distance:deltas.function_words` · voice-distance · ↑ · **empirically_oriented** · voice_profile_aggregation_v1
+`voice_distance:families.<family>.burrows_delta` · voice-distance · ↑ · **empirically_oriented** · voice_profile_aggregation_v1
 
-Mean absolute z-score across function words with positive baseline SD. Standardized distance units. Requires baseline ≥ 20K words; topic-and-register-matched for tight bounds.
+Mean absolute z-score across features with positive baseline SD. Match the baseline by topic and register. Below about 20,000 baseline words the comparison becomes less stable and the uncertainty bands widen. For a separate check, `--bootstrap` compares function-word distance with length-matched baseline windows.
 
-### Per-feature cosine distance
+### Cosine distance to the baseline centroid
 
-`voice_distance:cosines.function_words` (and other feature families) · voice-distance · ↑ · **empirically_oriented** · voice_profile_aggregation_v1
+`voice_distance:families.<family>.cosine_distance_to_centroid` · voice-distance · ↑ · **empirically_oriented** · voice_profile_aggregation_v1
 
-`1 − cosine_similarity(draft, baseline)` per feature-family vector. Range `[0, 1]`. Complement to Burrows Delta; cosine catches relative-shape changes, Delta catches magnitude changes.
+`1 − cosine_similarity(draft, centroid)` for the feature family. The centroid averages the baseline vectors before measuring distance. Higher values indicate a greater difference in direction.
+
+### Mean cosine distance to individual baseline documents
+
+`voice_distance:families.<family>.cosine_distance_to_baseline_mean` · voice-distance · ↑ · **empirically_oriented** · voice_profile_aggregation_v1
+
+Mean of the defined cosine distances from the draft to each baseline document in the feature family. This can differ from the distance to the centroid.
 
 ### Grammar likelihood-ratio (LambdaG)
 
@@ -481,7 +489,7 @@ From `punctuation_cadence_audit.py`. Voice-bearing punctuation profile.
 
 `punctuation_cadence_audit:sentence_final_distribution` · punctuation · — · **heuristic**
 
-Relative frequency of period / question / exclamation / ellipsis / em-dash / quote at sentence boundary. Range `[0, 1]` per mark.
+Shares of sentence-final marks in three categories, `period`, `question` and `exclamation`. Each ranges from 0 to 1. With no matching marks the audit defaults to a period share of 1.
 
 ### Punctuation bigrams
 
@@ -583,13 +591,15 @@ Maximum occurrences of a word in any 300-token sliding window. Diagnostic for co
 
 ## Narrative-decision signals
 
-Discourse-level narrative-decision features from Russell et al. 2026 ("StoryScope", arXiv:2604.03136v4). Distinct from the texture-level AIC families above: these score *what* the story decides to do, not *how* the prose phrases it. Computed via an LLM judge (pluggable backend; default reads pre-computed values from a JSON manifest) over the whole document at once. Length floor 2000 tokens; degrades silently on shorter prose and on non-fiction registers. Polarity arrows below reflect the *paper's* reported direction on long-form fiction; the 2026-05-28 cross-corpus polarity check is the audit step that confirms or inverts each one on register-specific corpora.
+Discourse-level narrative-decision features from Russell et al. 2026 ("StoryScope", arXiv:2604.03136v4). Distinct from the texture-level AIC families above: these score *what* the story decides to do, not *how* the prose phrases it. Computed via an LLM judge (pluggable backend; default reads pre-computed values from a JSON manifest) over the whole document at once.
+
+**Comparison scope.** The arrows compare group means in Russell et al.’s long-form fiction sample. Features can degrade below about 2,000 words or in nonfiction. Check direction in the target register before interpreting a shift. The comparisons are uncalibrated.
 
 Full surface spec at `references/narrative-decision-audit-spec.md`. Schema at `scripts/narrative_feature_schema.py` (importable; carries paper-reported human / AI group means for every signal). Audit at `scripts/narrative_decision_audit.py`. Polarity check at `scripts/calibration/narrative_polarity_audit.py`.
 
-The 30 features produce 33 signals because three categorical features ("Subplot Integration", "Reference Explicitness", "Dominant Emotional Expression") carry both an AI-elevated option and a human-elevated option (paper Table 12). Signal paths follow the form `narrative.<bundle>.<feature_key>[.<option>]`.
+The 30 features produce 33 signals because three categorical features ("Subplot Integration", "Reference Explicitness", "Dominant Emotional Expression") each contribute two options with opposite directions in the reference sample (paper Table 12). Signal paths follow the form `narrative.<bundle>.<feature_key>[.<option>]`.
 
-### AI-elevated: thematic over-determination (6)
+### Thematic over-determination (6)
 
 - `narrative.thematic_over_determination.thematic_explicitness_and_moralizing` · narrative-decision · ↑ · **literature_anchored** · Russell et al. 2026 Table 12 (H=3.28, AI=3.94)
 - `narrative.thematic_over_determination.moral_philosophical_weighting` · narrative-decision · ↑ · **literature_anchored** · (H=3.26, AI=3.68)
@@ -598,7 +608,7 @@ The 30 features produce 33 signals because three categorical features ("Subplot 
 - `narrative.thematic_over_determination.dialogue_function.philosophical_debate` · narrative-decision · ↑ · **literature_anchored** · (H=34%, AI=59%)
 - `narrative.thematic_over_determination.reference_explicitness.implicit_echoes` · narrative-decision · ↑ · **literature_anchored** · (H=50%, AI=72%)
 
-### AI-elevated: sensory & embodied performativity (6)
+### Sensory & embodied performativity (6)
 
 - `narrative.sensory_embodied_performativity.dominant_emotional_expression.embodied_metaphors` · narrative-decision · ↑ · **literature_anchored** · (H=38%, AI=81%)
 - `narrative.sensory_embodied_performativity.setting_as_psychological_mirror` · narrative-decision · ↑ · **literature_anchored** · (H=3.58, AI=4.07)
@@ -607,7 +617,7 @@ The 30 features produce 33 signals because three categorical features ("Subplot 
 - `narrative.sensory_embodied_performativity.sensory_density` · narrative-decision · ↑ · **literature_anchored** · (H=3.66, AI=3.93)
 - `narrative.sensory_embodied_performativity.depth_of_interior_access` · narrative-decision · ↑ · **literature_anchored** · (H=3.67, AI=3.93)
 
-### AI-elevated: structural streamlining (8)
+### Structural streamlining (8)
 
 - `narrative.structural_streamlining.continuity_of_main_causal_chain` · narrative-decision · ↑ · **literature_anchored** · (H=3.92, AI=4.20)
 - `narrative.structural_streamlining.spatial_granularity_level` · narrative-decision · ↑ · **literature_anchored** · (H=2.27, AI=2.53)
@@ -618,24 +628,24 @@ The 30 features produce 33 signals because three categorical features ("Subplot 
 - `narrative.structural_streamlining.opening_spatial_grounding` · narrative-decision · ↑ · **literature_anchored** · (H=2.12, AI=2.33)
 - `narrative.structural_streamlining.pre_threat_character_investment` · narrative-decision · ↑ · **literature_anchored** · (H=2.76, AI=2.99)
 
-### Human-elevated: intertextual richness (2)
+### Intertextual richness (2)
 
 - `narrative.intertextual_richness.intertextual_strategy_types.explicit_named` · narrative-decision · ↓ · **literature_anchored** · (H=47%, AI=24%)
 - `narrative.intertextual_richness.reference_explicitness.balanced_mix` · narrative-decision · ↓ · **literature_anchored** · (H=37%, AI=16%)
 
-### Human-elevated: reader engagement (2)
+### Reader engagement (2)
 
 - `narrative.reader_engagement.fourth_wall_permeability` · narrative-decision · ↓ · **literature_anchored** · (H=0.67, AI=0.39; 0–3 ordinal)
 - `narrative.reader_engagement.frequency_of_direct_reader_address` · narrative-decision · ↓ · **literature_anchored** · (H=0.28, AI=0.07; 0–2 ordinal)
 
-### Human-elevated: temporal complexity (4)
+### Temporal complexity (4)
 
 - `narrative.temporal_complexity.depth_of_recontextualization_after_surprise` · narrative-decision · ↓ · **literature_anchored** · (H=3.28, AI=2.95)
 - `narrative.temporal_complexity.degree_of_chronological_discontinuity` · narrative-decision · ↓ · **literature_anchored** · (H=2.40, AI=2.12)
 - `narrative.temporal_complexity.nonlinear_framing_for_delayed_disclosure` · narrative-decision · ↓ · **literature_anchored** · (H=1.96, AI=1.68)
 - `narrative.temporal_complexity.anachrony_intensity` · narrative-decision · ↓ · **literature_anchored** · (H=2.58, AI=2.31)
 
-### Human-elevated: narrative diversity (5)
+### Narrative diversity (5)
 
 - `narrative.narrative_diversity.location_variety_scope` · narrative-decision · ↓ · **literature_anchored** · (H=1.34, AI=1.08; 0–3 ordinal)
 - `narrative.narrative_diversity.dialogue_to_narration_proportion` · narrative-decision · ↓ · **literature_anchored** · (H=2.95, AI=2.70)
@@ -645,7 +655,7 @@ The 30 features produce 33 signals because three categorical features ("Subplot 
 
 ### Aggregate
 
-- `narrative.aggregate.literature_anchored_score` · narrative-decision · ↓ · **literature_anchored** · mean over all evaluated signals in human-z-units (1.0 = paper's human mean; 0.0 = paper's AI mean). Lower scores are more AI-like. Verdict band ships as `uncalibrated`; per-corpus thresholds via operator-side polarity check.
+- `narrative.aggregate.literature_anchored_score` · narrative-decision · ↓ · **literature_anchored** · mean over all evaluated signals in human-z-units (1.0 = paper's human mean; 0.0 = paper's AI mean). Neither reference mean is a cutoff. The band ships as `uncalibrated`.
 
 ---
 
@@ -653,19 +663,19 @@ The 30 features produce 33 signals because three categorical features ("Subplot 
 
 Discourse-level argument-decision features from Kim, Chang, Pham & Iyyer 2026 ("Argument Collapse: LLMs Flatten Long-Form Public Debate", arXiv:2606.01736v3, §4.1–4.2 + Tables 26/27). The argument-domain sibling of the narrative-decision signals above: these score how an *argument* is structurally built — paragraph-role transition rates (B1) and discourse-mode mix (B2) — not how the prose phrases it. Computed via a pluggable per-paragraph LLM judge (`argument_judge`; default reads pre-computed labels from a JSON manifest) over the paragraph-role sequence.
 
-**Register-bound anchors.** The human / LLM means are public-debate-forum numbers (NYT *Room for Debate* ~352w; *Boston Review* ~1,150w); the paper's Limitations warn they may not transfer to research / legal / policy writing. The surface ships an unconditional `uncalibrated` band with a `register_match: ["op-ed"]` list — the arrows below are the paper's *directional* reference, never thresholds. Not a provenance detector and not a quality judgment (the paper measures argumentative *diversity*; no "human = better").
+**Comparison scope.** The reference means come from op-ed and public-debate writing (NYT *Room for Debate*, about 352 words, and *Boston Review*, about 1,150). Directions may not transfer to research, legal or policy writing. The band is always `uncalibrated`. Arrows indicate direction only and give no threshold, provenance or quality judgment.
 
 Full surface spec at `.argscope-spec/argscope-layer-a-SPEC.md`. Schema at `scripts/argument_feature_schema.py` (importable; carries the paper's human / LLM means). Audit at `scripts/argument_decision_audit.py`. Signal keys are flat (the surface emits them as `results.contributions[].signal_key`).
 
 ### B1 — Structural arc (paragraph-role transitions) (3)
 
-- `support_to_proposal_rate` · argument-decision · ↑ · **literature_anchored** · Kim et al. 2026 (H=0.123, AI=0.294; NYT *Room for Debate*) — LLM-elevated: jumps support→proposal more often
-- `support_to_support_rate` · argument-decision · ↓ · **literature_anchored** · (H=0.525, AI=0.329; reported-range midpoints) — human-elevated: humans sustain longer support chains
-- `thesis_opening_tendency` · argument-decision · ↑ · **literature_anchored** · directional only — no numeric anchor; reported as a tendency (LLMs open thesis-first more often), not scored against a mean and excluded from the aggregate
+- `support_to_proposal_rate` · argument-decision · ↑ · **literature_anchored** · Kim et al. 2026 (H=0.123, AI=0.294; NYT *Room for Debate*) — higher rates indicate more transitions from support to a proposal
+- `support_to_support_rate` · argument-decision · ↓ · **literature_anchored** · (H=0.525, AI=0.329; reported-range midpoints) — lower rates indicate fewer consecutive support paragraphs
+- `thesis_opening_tendency` · argument-decision · ↑ · **literature_anchored** · frequency of thesis-first openings in the reference comparison. Direction only, with no numeric anchor. Excluded from the aggregate
 
 ### B2 — Discourse-mode mix (1)
 
-- `argumentation_share` · argument-decision · ↑ · **literature_anchored** · (H=0.715, AI=0.897) — LLM-elevated argumentation discourse-mode share
+- `argumentation_share` · argument-decision · ↑ · **literature_anchored** · (H=0.715, AI=0.897) — share of paragraphs in argumentation mode
 
 ### B5 — Collapse dynamics (within-document) (2)
 
@@ -676,7 +686,7 @@ Two arc-level (cross-paragraph) collapse-dynamics signals the per-paragraph {rol
 
 ### Aggregate
 
-- `argument.aggregate.literature_anchored_score` · argument-decision · ↓ · **literature_anchored** · mean over the numerically anchored signal contributions in human-z-units (1.0 = paper's human mean; 0.0 = paper's LLM mean). Lower scores are more AI-like. Ships `uncalibrated`; `thesis_opening_tendency` (directional) is not in the aggregate.
+- `argument.aggregate.literature_anchored_score` · argument-decision · ↓ · **literature_anchored** · mean over the numerically anchored signal contributions in human-z-units (1.0 = paper's human mean; 0.0 = paper's LLM mean). Neither reference mean is a cutoff. The band remains `uncalibrated`. The aggregate excludes directional-only features such as `thesis_opening_tendency`.
 
 ---
 

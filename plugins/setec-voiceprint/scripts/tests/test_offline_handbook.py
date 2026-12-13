@@ -1,8 +1,10 @@
 """The offline guide must track public dispositions and work through file URLs."""
+from html import escape
 from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -31,15 +33,104 @@ def test_public_inventory_rejects_both_directions_of_drift(tmp_path):
     assert not book.inventory(cards, [tmp_path])[1]
 
 
+@pytest.fixture(scope="module")
+def cards():
+    return book.public_cards(book.load_manifest(book.PLUGIN / "capabilities.d"))
+
+
+@pytest.mark.parametrize("key,field", [
+    ("voice_distance", "arguments"),
+    ("voice_distance", "claim_license.licenses"),
+    ("voice_distance", "claim_license.does_not_license"),
+    ("voice_distance", "results_excerpt"),
+    ("voice_distance", "version"),
+    ("cosine_explanation", "results"),
+    ("calibration_drift_monitor", "claim_license.rendered"),
+])
+def test_missing_run_is_a_gap_but_incomplete_run_fails_freshness(tmp_path, monkeypatch, key, field):
+    data = json.loads(book.read(book.SOURCE / "evidence" / f"{key}.json"))
+    monkeypatch.setattr(book, "SOURCE", tmp_path)
+    monkeypatch.setattr(book, "PILOT", tmp_path / "pilot")
+    (tmp_path / "entries").mkdir()
+    (tmp_path / "entries" / f"{key}.md").write_text("# Question\nReading")
+    manifest = {"entries": [{"id": key, "status": "heuristic"}]}
+    assert not book.coverage(manifest)[2]
+    path = tmp_path / "evidence" / f"{key}.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(data))
+    assert not book.coverage(manifest)[2]
+
+    if field.startswith("claim_license."):
+        del data["claim_license"][field.split(".")[1]]
+    elif field in ("results", "results_excerpt"):
+        other = "results" if field == "results_excerpt" else "results_excerpt"
+        data[other] = data.pop(field)
+    elif field == "version":
+        data[field] = "  "
+    else:
+        del data[field]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=re.escape(field)):
+        book.run_record(key, path)
+    assert any(path.name in error and field in error for error in book.coverage(manifest)[2])
+
+
+def test_required_input_alternatives_are_grouped(cards):
+    text = re.sub(r"<[^>]+>", " ", book.inputs(cards["idiolect_detector"]))
+    assert re.search(r"target\s+· choose exactly one.*--target-dir.*--manifest", text)
+    assert re.search(r"reference\s+· choose exactly one.*--reference-dir.*--reference-manifest.*--reference-corpus", text)
+    assert "--manifest (path, optional)" not in text
+    assert "--json (bool, optional)" in text
+
+
+def test_alpha_minimum_and_proposed_companions(cards):
+    for key in ("voice_fingerprint", "surprisal_audit"):
+        assert "Required for alpha" in book.setup(cards[key], None)
+    for key in ("cosine_explanation", "voice_distance", "punctuation_cadence_audit"):
+        html = book.setup(cards[key], None)
+        assert "Proposed alpha" in html and "Required for alpha" not in html
+
+
+def test_glossary_paths_and_comparison_limits(cards):
+    source = book.read(book.PLUGIN / "references/signals-glossary.md")
+    signals = book.glossary(source)
+    owners, html = book.render_signals(signals, cards, escape)
+    assert "more ai-like" not in (source + html).lower()
+    assert Page(html).ids == set(signals) == set().union(*owners.values())
+    assert "dependency_distance_audit:long_range_share" in owners["dependency_distance_audit"]
+    for field in ("burrows_delta", "cosine_distance_to_centroid", "cosine_distance_to_baseline_mean"):
+        path = f"voice_distance:families.<family>.{field}"
+        assert path in owners["voice_distance"]
+        assert book.signal_owners(path, signals[path].family) == ["voice_distance"]
+    for key, limit in [("argument_decision_audit", "op-ed"), ("narrative_decision_audit", "long-form fiction"),
+                       ("surprisal_audit", "MAGE")]:
+        assert owners[key]
+        for path in owners[key]:
+            section = html.split(f'<section id="{escape(path)}">', 1)[1].split("</section>", 1)[0]
+            assert limit in section, path
+        folder = book.PILOT if key == "surprisal_audit" else book.SOURCE
+        _, body = book.paper(key, cards[key], folder / "entries" / f"{key}.md", None,
+                             cards, owners[key], signals, escape, {})
+        assert limit in body
+        if key == "surprisal_audit":
+            assert "029bc444" in body and "1.133.0" in body
+            assert "500 tokens" not in body and "more ai-like" not in body.lower()
+
+
 class Page(HTMLParser):
-    def __init__(self, file):
+    def __init__(self, html):
         super().__init__()
         self.ids = set()
         self.links = []
-        self.feed(book.read(file))
+        self.json_blocks = []
+        self.pre = None
+        self.feed(html)
+        self.close()
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "pre":
+            self.pre = []
         assert "style" not in attrs, "Inline styles are blocked when reading the offline bundle"
         if "id" in attrs:
             assert attrs["id"] not in self.ids
@@ -47,6 +138,18 @@ class Page(HTMLParser):
         for attr in ("href", "src"):
             if attr in attrs:
                 self.links.append(attrs[attr])
+
+    def handle_data(self, data):
+        if self.pre is not None:
+            self.pre.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "pre":
+            try:
+                self.json_blocks.append(json.loads("".join(self.pre)))
+            except json.JSONDecodeError:
+                pass  # Commands and catalog excerpts are plain text.
+            self.pre = None
 
 
 @pytest.fixture(scope="module")
@@ -60,21 +163,21 @@ def bundle(tmp_path_factory):
 
 def test_local_links_and_claims(bundle):
     folder, _ = bundle
-    pages = {p.name: Page(p) for p in folder.glob("*.html")}
+    pages = {p.name: Page(book.read(p)) for p in folder.glob("*.html")}
     for name, page in pages.items():
         for url in page.links:
             filename, _, fragment = url.partition("#")
             assert (folder / filename).is_file(), (name, url)
             if fragment:
                 assert unquote(fragment) in pages[filename].ids, (name, url)
-    for path in (book.SOURCE / "evidence").glob("*.json"):
-        data = json.loads(book.read(path))
-        page = book.read(folder / (path.stem + ".html"))
-        assert book.block(data["claim_license"]) in page
-    for path in (book.PILOT / "examples").glob("*.json"):
-        if "illustrative" not in path.name:
+    for directory in (book.SOURCE / "evidence", book.PILOT / "examples"):
+        for path in directory.glob("*.json"):
+            if "illustrative" in path.name:
+                continue
             data = json.loads(book.read(path))
-            assert book.block(data["claim_license"]) in book.read(folder / (data["tool"] + ".html"))
+            blocks = pages[data["tool"] + ".html"].json_blocks
+            assert data["claim_license"] in blocks, path.name
+            blocks.remove(data["claim_license"])  # Each pilot run needs its own quotation.
 
 
 def test_detects_stale_output(bundle, tmp_path):
