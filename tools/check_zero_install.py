@@ -63,6 +63,10 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 from _console import enable_utf8_stdio  # noqa: E402
 from seed_capabilities import parse_module  # noqa: E402
 
+sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
+from setec.contract.capabilities import setec_version  # noqa: E402
+from setec.consumer_client import meets_floor, parse_version  # noqa: E402
+
 
 class GateError(RuntimeError):
     """Internal / setup failure (exit code 2)."""
@@ -646,8 +650,19 @@ def check_argument_pattern_conformance(bare_root: Path, outside_cwd: Path, repor
                 report.add(f"{stem}:{mode}", False, str(exc))
 
 
+ARGUMENT_FLOOR = "2.0.0"
+
+
+def _floor_gap(bare_root: Path, required: str) -> dict[str, str] | None:
+    """Return the expected version_floor pair only for an ineligible copy."""
+    observed = setec_version(bare_root / ".claude-plugin" / "plugin.json")
+    if meets_floor(observed, parse_version(required)["release"]):
+        return None
+    return {"required": required, "observed": observed}
+
+
 def check_argument_quality_conformance(bare_root: Path, outside_cwd: Path, report: Report) -> None:
-    """Offline quality/calibration CLI artifacts, without promoting either consumer."""
+    """Only calibration is a consumer. Direct launches still write artifacts."""
     scripts = bare_root / "scripts"
     target = outside_cwd / "quality-input.txt"
     target.write_text(
@@ -676,7 +691,11 @@ def check_argument_quality_conformance(bare_root: Path, outside_cwd: Path, repor
             output = outside_cwd / (stem + "-" + mode + ".json")
             markdown = output.with_suffix(".md")
             input_path = outside_cwd / "absent-quality.txt" if mode == "missing_input" else target
-            args = [str(input_path), "--judge", "mock", "--json", "--out", str(output)]
+            args = [str(input_path), "--judge", "mock", "--json"]
+            if mode == "dispatch" and not quality:
+                args.insert(0, "--target")
+            else:
+                args += ["--out", str(output)]
             if quality:
                 args += ["--out-md", str(markdown)]
             cwd = outside_cwd
@@ -698,19 +717,25 @@ def check_argument_quality_conformance(bare_root: Path, outside_cwd: Path, repor
                     ok = ok and proc.returncode == 0
                 else:
                     dispatch = mode == "dispatch"
+                    floor = _floor_gap(bare_root, ARGUMENT_FLOOR) if dispatch and not quality else None
+                    refusal = dispatch and (quality or floor is not None)
                     missing = mode == "missing_input"
                     envelope = json.loads(proc.stdout if dispatch or quality else output.read_text(encoding="utf-8"))
-                    expected = {"schema_version": "1.0", "tool": "setec_run" if dispatch else stem,
-                                "task_surface": None if dispatch else surface, "available": not (dispatch or missing)}
-                    expected_exit = 2 if dispatch else 1 if missing and not quality else 0
+                    expected = {"schema_version": "1.0", "tool": "setec_run" if refusal else stem,
+                                "task_surface": None if refusal else surface, "available": not (refusal or missing)}
+                    expected_exit = 2 if refusal else 1 if missing and not quality else 0
                     ok = ok and proc.returncode == expected_exit and isinstance(envelope, dict)
                     ok = ok and all(envelope.get(k) == v for k, v in expected.items())
-                    if dispatch:
+                    if floor is not None:
+                        ok = ok and envelope.get("surface") == stem and envelope.get("reason_category") == "version_floor"
+                        ok = ok and envelope.get("version_floor") == floor
+                    elif dispatch and quality:
                         ok = ok and envelope.get("surface") == stem and envelope.get("reason_category") == "bad_input"
                         ok = ok and f"unknown surface '{stem}'" in envelope.get("reason", "") and not output.exists()
                     else:
-                        ok = ok and json.loads(output.read_text(encoding="utf-8")) == envelope
-                        if not quality:
+                        if not dispatch:
+                            ok = ok and json.loads(output.read_text(encoding="utf-8")) == envelope
+                        if not dispatch and not quality:
                             ok = ok and not proc.stdout.strip()
                         if missing:
                             ok = ok and envelope.get("reason_category") == "bad_input" and "cannot read" in envelope.get("reason", "")
@@ -800,21 +825,23 @@ def check_argument_consistency_conformance(bare_root: Path, outside_cwd: Path, r
                 if mode == "identity":
                     ok = ok and proc.returncode == 0
                 else:
-                    unknown = mode == "dispatch" and not position
+                    dispatch = mode == "dispatch"
+                    floor = _floor_gap(bare_root, ARGUMENT_FLOOR) if dispatch and not position else None
+                    refusal = floor is not None
                     missing = mode == "missing_input"
-                    envelope = json.loads(proc.stdout if position or unknown else output.read_text(encoding="utf-8"))
-                    expected = {"schema_version": "1.0", "tool": "setec_run" if unknown else stem,
-                                "task_surface": None if unknown else surface, "available": not (unknown or missing)}
-                    expected_exit = 2 if unknown else (3 if position else 1) if missing else 0
+                    envelope = json.loads(proc.stdout if position or dispatch else output.read_text(encoding="utf-8"))
+                    expected = {"schema_version": "1.0", "tool": "setec_run" if refusal else stem,
+                                "task_surface": None if refusal else surface, "available": not (refusal or missing)}
+                    expected_exit = 2 if refusal else (3 if position else 1) if missing else 0
                     ok = ok and proc.returncode == expected_exit and isinstance(envelope, dict)
                     ok = ok and all(envelope.get(k) == v for k, v in expected.items())
-                    if unknown:
-                        ok = ok and envelope.get("surface") == stem and envelope.get("reason_category") == "bad_input"
-                        ok = ok and f"unknown surface '{stem}'" in envelope.get("reason", "")
+                    if refusal:
+                        ok = ok and envelope.get("surface") == stem and envelope.get("reason_category") == "version_floor"
+                        ok = ok and envelope.get("version_floor") == floor
                     else:
-                        if mode != "dispatch":
+                        if not dispatch:
                             ok = ok and json.loads(output.read_text(encoding="utf-8")) == envelope
-                        if not position:
+                        if not dispatch and not position:
                             ok = ok and not proc.stdout.strip()
                         if missing:
                             message = "target file not found" if position else "cannot read focal document"
@@ -984,6 +1011,12 @@ CONSUMER_CASES = [
     {"case": "argument_mock", "id": "argument_decision_audit",
      "args": ["consumer-input.txt", "--judge", "mock"], "exit": 0,
      "normalize": ["results.run_timestamp_utc"]},
+    {"case": "argument_calibration_mock", "id": "argument_certainty_calibration",
+     "args": ["--target", "consumer-claims.txt", "--judge", "mock"], "exit": 0,
+     "floor": ARGUMENT_FLOOR},
+    {"case": "argument_consistency_mock", "id": "cross_doc_argument_consistency",
+     "args": ["--focal", "consumer-focal.txt", "--reference-dir", "consumer-pool",
+              "--judge", "mock"], "exit": 0, "floor": ARGUMENT_FLOOR},
     {"case": "repetition", "id": "repetition_audit",
      "args": ["consumer-input.txt", "--baseline-dir", "consumer-baseline"], "exit": 0},
     {"case": "mimicry", "id": "mimicry_cosplay_audit",
@@ -1212,6 +1245,14 @@ def check_consumer_cases(bare_root: Path, outside_cwd: Path, report: Report) -> 
 
     (outside_cwd / "consumer-input.txt").write_text(CONSUMER_INPUT, encoding="utf-8")
     (outside_cwd / "consumer-pairs.txt").write_text(CONSUMER_PAIRS_INPUT, encoding="utf-8")
+    # Marker-driven mock judges need real claims and opposing commitments.
+    fixtures = bare_root / "scripts" / "tests" / "fixtures"
+    shutil.copyfile(fixtures / "argument_calibration" / "worked_example.txt", outside_cwd / "consumer-claims.txt")
+    shutil.copyfile(fixtures / "argument_consistency" / "focal.txt", outside_cwd / "consumer-focal.txt")
+    pool = outside_cwd / "consumer-pool"
+    pool.mkdir(exist_ok=True)
+    for doc in ("pool_genuine.txt", "pool_defended_time.txt"):
+        shutil.copyfile(fixtures / "argument_consistency" / doc, pool / doc)
     (outside_cwd / "consumer-target").mkdir(exist_ok=True)
     (outside_cwd / "consumer-target" / "t.txt").write_text(CONSUMER_INPUT, encoding="utf-8")
     _write_author_export_inputs(outside_cwd)
@@ -1247,6 +1288,15 @@ def check_consumer_cases(bare_root: Path, outside_cwd: Path, report: Report) -> 
         name = f"consumer_cases:{row['case']}"
         argv = [sys.executable, str(bare_root / "scripts" / "setec_run.py"), row["id"],
                 *row["args"], "--json"]
+        # Conformance above checks the installed CLI's exact pre-release refusal.
+        # Exercise the successful golden too, using dispatch's observed_version
+        # test hook only until the installed CLI can serve this case itself.
+        floor = row.get("floor")
+        if floor and _floor_gap(bare_root, floor):
+            argv = [sys.executable, "-c",
+                    "import sys; sys.path.insert(0, sys.argv[1]); import setec_run; "
+                    "sys.exit(setec_run.dispatch(sys.argv[3], sys.argv[4:], observed_version=sys.argv[2]))",
+                    str(bare_root / "scripts"), floor, row["id"], *row["args"]]
         try:
             proc = subprocess.run(argv, cwd=outside_cwd, env=env,
                                   capture_output=True, text=True, timeout=120)

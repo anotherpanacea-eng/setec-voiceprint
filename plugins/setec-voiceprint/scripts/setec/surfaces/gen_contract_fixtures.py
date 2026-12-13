@@ -1079,7 +1079,42 @@ def _build_gmail_author_pipeline() -> dict[str, Any]:
     )
 
 
+def _build_argument_certainty_calibration() -> dict[str, Any]:
+    from setec.surfaces import argument_certainty_calibration as m  # type: ignore
+
+    # Drive the REAL compose_envelope with the surface's own deterministic,
+    # marker-driven mock judge (no API) over the committed worked example.
+    target = SCRIPTS_DIR / "tests" / "fixtures" / "argument_calibration" / "worked_example.txt"
+    envelope = m.compose_envelope(target, judge_kind="mock")
+    if not envelope.get("available"):
+        raise RuntimeError(
+            f"argument_certainty_calibration contract fixture failed: {envelope.get('reason')}"
+        )
+    return envelope
+
+
+def _build_cross_doc_argument_consistency() -> dict[str, Any]:
+    from setec.surfaces import cross_doc_argument_consistency as m  # type: ignore
+
+    # The REAL compose_envelope with the mock judge over the committed focal
+    # document and two pool texts (one defended_time, one genuine tension).
+    # Pool entries are passed as (id, text, None) so no path enters the golden.
+    fixtures = SCRIPTS_DIR / "tests" / "fixtures" / "argument_consistency"
+    pool = [
+        (name, (fixtures / f"{name}.txt").read_text(encoding="utf-8"), None)
+        for name in ("pool_defended_time", "pool_genuine")
+    ]
+    envelope = m.compose_envelope(fixtures / "focal.txt", pool, judge_kind="mock")
+    if not envelope.get("available"):
+        raise RuntimeError(
+            f"cross_doc_argument_consistency contract fixture failed: {envelope.get('reason')}"
+        )
+    return envelope
+
+
 SURFACE_BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
+    "argument_certainty_calibration": _build_argument_certainty_calibration,
+    "cross_doc_argument_consistency": _build_cross_doc_argument_consistency,
     "author_corpus_export": _build_author_corpus_export,
     "gmail_author_pipeline": _build_gmail_author_pipeline,
     "variance_audit": _build_variance_audit,
@@ -1148,7 +1183,9 @@ def write_all() -> list[str]:
     written: list[str] = []
     for surface in surfaces():
         envelope = regenerate_surface(surface)
-        golden_path(surface).write_text(serialize(envelope), encoding="utf-8")
+        # newline="\n": the goldens are `-text` byte contracts (LF), and a
+        # plain write_text would emit CRLF on Windows.
+        golden_path(surface).write_text(serialize(envelope), encoding="utf-8", newline="\n")
         written.append(surface)
     return written
 

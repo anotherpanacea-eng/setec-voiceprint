@@ -60,6 +60,8 @@ EXPECTED_TASK_SURFACE = {
     "agd_move_scan": "agd_move_scan",
     "s5_distance": "voice_coherence",
     "gmail_author_pipeline": "voice_coherence_acquisition",
+    "argument_certainty_calibration": "argument_calibration",
+    "cross_doc_argument_consistency": "argument_consistency",
 }
 
 REQUIRED_TOP_LEVEL_KEYS = frozenset({
