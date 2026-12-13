@@ -1,0 +1,36 @@
+{
+  "arguments": "--corpus-a-dir baseline --corpus-b-dir background --label-a Hamilton --label-b Madison --json",
+  "tool": "manuscript_bigram_diff",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "diffs.pooled.rows.0.bigram": "NOUN-ADP",
+    "diffs.pooled.rows.0.target_prob": 0.07968615097219547,
+    "diffs.pooled.rows.0.baseline_prob": 0.06849260900120002
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Per-POS-bigram diff between two corpora ('Hamilton' vs 'Madison'). Reports the top diverging bigrams plus KL totals per aggregation strategy.",
+    "does_not_license": "An authorship verdict. POS-bigram divergence between corpora reflects register, genre conventions, syntactic style, and corpus composition as much as authorship or AI drift.",
+    "comparison_set": {
+      "label_a": "Hamilton",
+      "label_b": "Madison",
+      "n_corpus_a_files": 8,
+      "n_corpus_b_files": 8,
+      "smoothing_alpha": 1.0,
+      "min_count": 1
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Requires spaCy + en_core_web_sm.",
+      "Corpus A is reported as envelope.target and corpus B as envelope.baseline by convention; the audit treats both corpora symmetrically."
+    ],
+    "references": []
+  }
+}

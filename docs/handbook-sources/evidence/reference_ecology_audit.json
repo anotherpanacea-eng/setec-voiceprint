@@ -1,0 +1,33 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "reference_ecology_audit",
+  "version": "1.0",
+  "task_surface": "reference_ecology",
+  "available": true,
+  "results_excerpt": {
+    "citations.parenthetical": 0,
+    "footnotes.refs": 0
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "reference_ecology",
+    "licenses": "the document's reference ecology: citation style and density, quotation / attribution patterns, and external-link / domain breadth.",
+    "does_not_license": "any inference about authorial voice, authorship identity, or AI provenance. Reference ecology is heavily topic-bound — it shifts with subject matter, not voice — so it must not be read as voice drift or an authorship signal.",
+    "comparison_set": {
+      "mode": "single_document_descriptive"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "A thematic / register profile, not stylometry: changing topic changes the reference ecology wholesale.",
+      "Attribution and citation detection is regex-heuristic (no NER); expect some miss/over-count on unusual citation styles.",
+      "Descriptive only — no band, no verdict, no threshold."
+    ],
+    "references": [
+      "specs/08-reference-ecology-audit.md"
+    ]
+  }
+}

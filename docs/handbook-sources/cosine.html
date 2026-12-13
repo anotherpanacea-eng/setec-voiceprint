@@ -1,0 +1,14 @@
+<p class="notice">Measured pair, non-production replay. A fresh encoder run remains outstanding. No production license is inferred from this replay.</p>
+<p>Windows 1 and 12 of Hamilton’s Federalist No. 70 contain 220 and 236 whitespace-separated words.
+The single-text LuAR run on the <a href="voice_fingerprint.html">style embeddings page</a>
+used rrivera1849/LUAR-MUD. It stored all unique pairs in order, starting with (1, 2).
+The eleventh value compares (1, 12). Each passage also forms a single window by itself.</p>
+<p>The replay remeasures the named features on those exact passages, without spaCy.
+It passes the stored six-decimal cosine and the new feature values to the CLI as precomputed inputs.
+Voiceprint 1.133.0, cosine_explanation 0.1.0. Run from the repository root.</p>
+<pre>python3 docs/handbook-sources/cosine.py --replay</pre>
+<p>For a fresh comparison, stage LuAR, its tokenizer and model code locally and run the command below.
+The result must be available and say <code>inputs_source: computed</code>. A parser may add a fifth row.
+The measured Windows installation used 330 MB of weights, 1.2 GB of torch and 97 MB of transformers,
+excluding separate GPU runtimes.</p>
+<pre>HF_HUB_OFFLINE=1 python3 docs/handbook-sources/cosine.py</pre>

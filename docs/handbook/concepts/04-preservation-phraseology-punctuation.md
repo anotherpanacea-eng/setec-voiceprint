@@ -182,7 +182,7 @@ Like the other families on this page, these signals report distributions. A shif
 
 **Signal path**: `punctuation_cadence_audit:results.sentence_final_distribution` (glossary identifier: `sentence_final_distribution`) · **Family**: punctuation · **Polarity**: none · **Status**: `heuristic` · **Provenance**: null
 
-This reports the share of sentence-final marks that are periods, question marks and exclamation points. Each share is in [0, 1] and the three shares sum to 1 over the marks counted. The code's regexes match a period, question mark or exclamation point only when whitespace or the end of the text comes immediately after the mark. A mark followed by a closing quotation mark or bracket (`...done."`) therefore does not match, and such sentence endings are not counted. The glossary lists em-dash, ellipsis and quote endings as well. The code does not count those, so the shipped distribution has three entries. If a text has no sentence-final marks at all, the code reports period 1.0.
+This reports the share of sentence-final marks that are periods, question marks and exclamation points. Each share is in [0, 1] and the three shares sum to 1 over the marks counted. The code's regexes match a period, question mark or exclamation point only when whitespace or the end of the text comes immediately after the mark. A mark followed by a closing quotation mark or bracket (`...done."`) therefore does not match, and such sentence endings are not counted. If a text has no sentence-final marks at all, the code reports period 1.0.
 
 Writers differ in how often they ask questions or exclaim, and the habit tends to be stable across a writer's work. The distribution is most meaningful against that writer's own baseline.
 

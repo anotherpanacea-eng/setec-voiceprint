@@ -18,7 +18,7 @@ entries:
     mUAR (arXiv:2509.16531) is a multilingual authorship encoder. STAR (arXiv:2310.11081)
     is the style scorer the author-style-transfer literature reports; its weights declare no
     license, so it loads for private research use and says so in its caveat. Cross-encoder cosines
-    are NOT comparable. The default stays LUAR (no silent flip). Refuses any identity /
+    are NOT comparable. The default stays LUAR (no silent flip). Using --impostor-dir requires --baseline-dir. Refuses any identity /
     AI verdict; ships PROVISIONAL with no threshold, per encoder.
 
     '
@@ -59,8 +59,8 @@ entries:
     - .voice_fingerprint.json
   compute:
     tier: optional
-    cost_note: loads a ~0.5–1.4 GB style encoder (LUAR / Wegmann / StyleDistance /
-      mUAR / STAR); CPU-feasible, GPU optional <2 GB VRAM
+    cost_note: loads a style encoder (LUAR / Wegmann / StyleDistance /
+      mUAR / STAR); CPU-feasible, GPU optional. LuAR requires torch, transformers and NumPy. Measured LUAR-MUD weights were 330 MB on Windows ROCm, excluding packages.
     length_floor_words: 500
   registers:
   - all_fiction

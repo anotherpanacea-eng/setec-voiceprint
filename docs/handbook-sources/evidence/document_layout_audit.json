@@ -1,0 +1,32 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "document_layout_audit",
+  "version": "1.0",
+  "task_surface": "document_layout",
+  "available": true,
+  "results_excerpt": {
+    "headings.count": 0,
+    "thematic_breaks": 0
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "document_layout",
+    "licenses": "the document's structural / formatting profile: heading cadence, section-length variance, and list / blockquote / code / link / table usage.",
+    "does_not_license": "any inference about authorial voice, authorship identity, AI provenance, or writing quality. A layout profile is a publishing-format fingerprint — topic- and medium-bound — not stylometry.",
+    "comparison_set": {
+      "mode": "single_document_descriptive"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Operates on raw Markdown/plain structure; format changes with medium and template, not voice.",
+      "Descriptive only — no band, no verdict, no threshold."
+    ],
+    "references": [
+      "specs/07-document-layout-audit.md"
+    ]
+  }
+}

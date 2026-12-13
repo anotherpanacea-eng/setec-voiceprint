@@ -45,7 +45,7 @@ The standalone `surprisal_audit` band (`surfaces/surprisal_audit.py`, `PROVISION
 
 The band is `smoothed` when at least two signals fall on the flat side, `typical` when at least two fall on the typical side, and `indeterminate` otherwise. The output carries a `provisional=true` marker.
 
-The `variance_audit` integration (`core/compression_thresholds.py`, `COMPRESSION_HEURISTICS`) uses `surprisal_mean` 3.5, `surprisal_sd` 1.5, and `surprisal_acf_lag1` 0.30, with registry length floors of 300, 300 and 500 words (the band integrator checks `n_words`). Its status is `empirically_oriented` with provenance `mage_5k_polarity_audit_2026-05-18`, while the glossary lists the three signals as `literature_anchored` to DivEye. Both labels appear in the repo. The glossary entries below are quoted as the glossary states them.
+The `variance_audit` integration (`core/compression_thresholds.py`, `COMPRESSION_HEURISTICS`) uses `surprisal_mean` 3.5, `surprisal_sd` 1.5, and `surprisal_acf_lag1` 0.30, with registry length floors of 300, 300 and 500 words (the band integrator checks `n_words`). Its status is `empirically_oriented` with provenance `mage_5k_polarity_audit_2026-05-18`, while the glossary lists the three signals as `literature_anchored` to DivEye. Both labels appear in the repo. The arrows below refer to smoothing. All three directions reverse in the MAGE comparison.
 
 **Comparator direction caveat.** The default direction for these signals is the smoothing direction (mean low, SD low, ACF high). The code comments record that on the MAGE 5K benchmark the opposite held: machine-generated texts ran higher in surprisal mean and SD and lower in lag-1 ACF than the curated human comparator. That reading is kept as a per-comparator override (`direction_by_comparator`, key `mage`), applied only when a caller names that comparator. For `surprisal_sd` the RAID comparator keeps the smoothing direction. The practical lesson is that the direction of a surprisal signal depends on what it is compared against. This is why the framework asks for a baseline of the user's own comparable writing before reading these numbers.
 
@@ -75,7 +75,7 @@ Compute the surprisal series as for the mean, then take the sample standard devi
 
 ### Per-token surprisal autocorrelation, lag 1
 
-**Signal path**: `tier4.surprisal.autocorrelation.lag_1` · **Family**: tier4-surprisal · **Polarity**: ↑ · **Status**: `literature_anchored` · **Provenance**: `diveye_basani_chen_tmlr_2026`. Glossary length floor 500 tokens; the registry floor is 500 words. The code additionally needs a series of at least 30 values (`MIN_SERIES_FOR_ACF`).
+**Signal path**: `tier4.surprisal.autocorrelation.lag_1` · **Family**: tier4-surprisal · **Polarity**: ↑ · **Status**: `literature_anchored` · **Provenance**: `diveye_basani_chen_tmlr_2026`. The variance threshold requires 500 words. The code additionally needs a series of at least 30 values (`MIN_SERIES_FOR_ACF`).
 
 The third signal reads the arrangement of surprises rather than their size. Do high-surprisal tokens tend to follow high-surprisal tokens, and low follow low? Or do high and low values alternate with no local pattern?
 
@@ -97,11 +97,11 @@ A voice-distance score quantifies the gap between a draft and a baseline. A smal
 
 The voice-distance section ships two signals. Burrows Delta is the main one. Per-feature cosine distance is its complement. They respond to different kinds of change, so they read best together.
 
-**Baseline size.** The glossary requires a baseline of at least 20K words for Burrows Delta, topic-and-register-matched for tight bounds. Below that, within-baseline variance can swamp the signal. The `voice_profile.py` pipeline aggregates a writer's archived prose into the baseline distributions these signals read against.
+**Baseline size.** Match the baseline by topic and register. Below about 20,000 baseline words the comparison becomes less stable as the variance bands widen. The `voice_profile.py` pipeline aggregates a writer's archived prose into the baseline distributions these signals read against.
 
 ### Burrows Delta (function-word)
 
-**Signal path** (glossary identifier): `voice_distance:deltas.function_words`; emitted path: `results.families.<family>.burrows_delta` from `voice_distance` (the function-word family) · **Family**: voice-distance · **Polarity**: ↑ (higher = more divergent) · **Status**: `empirically_oriented` · **Provenance**: `voice_profile_aggregation_v1`
+**Signal path** `voice_distance:families.<family>.burrows_delta` (here `results.families.function_words.burrows_delta`) · **Family**: voice-distance · **Polarity**: ↑ (higher = more divergent) · **Status**: `empirically_oriented` · **Provenance**: `voice_profile_aggregation_v1`
 
 John Burrows introduced Delta as a measure of stylistic difference. It has stayed in wide use because it is simple, fast, and works across text lengths.
 
@@ -113,7 +113,7 @@ Delta turns that into a distance score:
 2. Compute, for each word, the baseline mean and the standard deviation across baseline documents. This captures how much the writer's rate for "the" varies from document to document.
 3. For the draft, compute the same relative frequencies.
 4. Standardize each of the draft's frequencies as a z-score against the baseline mean and SD. A z-score says how many standard deviations the draft sits from the baseline on that word.
-5. Combine the z-scores into one number. Classic Delta takes the mean absolute z-score, and so does the shipped code (`family_distance` in `setec/core/stylometry_distance.py`): it averages the absolute z-scores, and a feature whose baseline SD is zero gets no z-score and is left out of the average. Two eligible z-scores of 1 and -3 give a Delta of 2. The glossary describes the shipped signal as a Euclidean or Mahalanobis-style norm of the z-scores, which would give the square root of 10 (about 3.16) for the same pair as a Euclidean norm (a Mahalanobis distance also depends on the features' covariance, and gives the same value only when that is the identity); that is a discrepancy in the glossary, and the code's mean is what the tool reports.
+5. Combine the z-scores into one number. Classic Delta takes the mean absolute z-score, and so does the shipped code (`family_distance` in `setec/core/stylometry_distance.py`): it averages the absolute z-scores, and a feature whose baseline SD is zero gets no z-score and is left out of the average. Two eligible z-scores of 1 and -3 give a Delta of 2.
 
 A Delta near zero means the draft's function-word profile matches the baseline closely. A larger Delta means several function words appear at rates the baseline does not predict.
 
@@ -125,9 +125,9 @@ The number of function words is a code default. `voice_distance.py` takes `--fun
 
 ### Per-feature cosine distance
 
-**Signal path** (glossary identifier): `voice_distance:cosines.function_words` (and other feature families); emitted path: `results.families.<family>.cosine_distance_to_centroid` (with `cosine_distance_to_baseline_mean` alongside) · **Family**: voice-distance · **Polarity**: ↑ · **Status**: `empirically_oriented` · **Provenance**: `voice_profile_aggregation_v1`
+**Signal paths** `voice_distance:families.<family>.cosine_distance_to_centroid` and `voice_distance:families.<family>.cosine_distance_to_baseline_mean` · **Family**: voice-distance · **Polarity**: ↑ · **Status**: `empirically_oriented` · **Provenance**: `voice_profile_aggregation_v1`
 
-Delta measures distance in standardized units: how far the draft's feature vector sits from the baseline's. Cosine distance measures direction: how much the draft's vector points a different way. The glossary puts it this way: `1 - cosine_similarity(draft, baseline)` per feature-family vector, range `[0, 1]`, with cosine catching relative-shape changes and Delta catching magnitude changes.
+Delta measures distance in standardized units: how far the draft's feature vector sits from the baseline's. Cosine distance measures direction: how much the draft's vector points a different way. The tool computes `1 - cosine_similarity(draft, baseline)` for each feature family. It reports both the distance to the baseline centroid and the mean of the distances to individual baseline documents.
 
 A vector can change in two ways. It can keep its direction and change its length, as when every component scales by the same factor. Or it can change direction, as when some components rise while others fall. Cosine ignores the first kind and registers the second. A draft that uses function words in the same proportions at different overall rates has a low cosine distance, while Delta (which standardizes per feature) can still be high.
 
@@ -135,7 +135,7 @@ The framework computes cosine distance in several feature families, not only fun
 
 **How to read it.** Read Delta and cosine together. High Delta with low cosine suggests a shift in scale with the relative proportions preserved. High cosine with moderate Delta suggests a shift in shape. Both high means the profile has moved in both ways. Disagreement between families is itself informative about which aspect of voice differs.
 
-**Caveats.** Cosine is less sensitive to uniform magnitude shifts, which is the reason to read it alongside Delta. Function-word counts stabilize faster than POS-trigram counts, so syntactic families need more text for a steady estimate. No typical ranges for cosine distance are published here: the glossary gives only the `[0, 1]` range, and no shipped constant sets typical values for author-internal or cross-author distance.
+**Caveats.** Cosine is less sensitive to uniform magnitude shifts, which is the reason to read it alongside Delta. Function-word counts stabilize faster than POS-trigram counts, so syntactic families need more text for a steady estimate. No shipped constant sets typical values for author-internal or cross-author distance.
 
 ---
 

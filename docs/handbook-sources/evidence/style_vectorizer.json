@@ -1,0 +1,25 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "style_vectorizer",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "mode": "single",
+    "feature_space.total_dimensions": 16010
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human or authorship verdict; any same-author claim; any writing-quality or readability judgment; and use as a classifier / selection / training target — the vector may be CONSUMED by downstream ML, but this surface emits it as description and does not endorse it as a label or objective. There is no aggregate scalar, so there is nothing to threshold or rank on. The per-dimension band is illustrative (calibration_status: provisional), not a decision; thresholds operator-side. English-tuned axes (non-English text vectorizes but the named axes are not meaningful); a high-dimensional named vector of a personal corpus is re-identifying — keep baselines private.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The target document's named stylometric coordinate — the per-family, per-name vector of function-word / character-n-gram / punctuation / paragraph-dialogue / pronoun-modal-negation features (every dimension a human-named, directly-counted feature). With a baseline, a per-dimension reference distribution (mean/sd/n) and a PROVISIONAL descriptive band (mean ± k·sd). A glass-box description, not a score.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}

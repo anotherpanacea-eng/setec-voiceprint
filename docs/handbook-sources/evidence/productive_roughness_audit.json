@@ -1,0 +1,38 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "productive_roughness_audit",
+  "version": "1.0",
+  "task_surface": "productive_roughness",
+  "available": true,
+  "results_excerpt": {
+    "fragment_rate.draft": 0.0,
+    "fragment_rate.baseline_mean": 0.012446332562559309
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "productive_roughness",
+    "licenses": "How this draft's productive-roughness features (fragment rate, sentence-initial coordinating-conjunction rate, contraction rate, adjacent-word-repetition rate, interjection/aside rate, very-short-sentence rate) deviate from THIS writer's own baseline pattern, reported strictly as draft-vs-baseline mean/sd and a z-distance.",
+    "does_not_license": "Any absolute roughness or writing-quality judgment (there is no 'too smooth' / 'too rough' band and no quality score — roughness is register- and writer-dependent, so an absolute call would just encode an editor's preferences as voice). Any voice-identity, authorship, or AI-provenance verdict. Any use without a writer-specific baseline: the audit refuses to run on a single document.",
+    "comparison_set": {
+      "mode": "baseline_relative_only",
+      "n_baseline_files": 8,
+      "baseline_words": 17185,
+      "baseline_sentences": 560,
+      "draft_words": 3075
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Strictly baseline-relative: every feature is a deviation from the writer's own stable roughness pattern, never an absolute band. A large z means 'this draft differs from how this writer usually writes,' NOT 'this draft is too rough / too smooth.'",
+      "A null z means the writer's baseline shows no variation in that feature (e.g., a single baseline document, or a uniformly-zero rate); the deviation magnitude is undefined, not zero.",
+      "Fragment detection precision varies across registers (dialogue-heavy fiction vs. essay). Read the per-feature deviations as diagnostic prompts for the writer, not as findings.",
+      "Requires spaCy + en_core_web_sm for the fragment and interjection signals; without it the audit reports available: false rather than degrading silently."
+    ],
+    "references": [
+      "specs/10-productive-roughness-audit.md"
+    ]
+  }
+}

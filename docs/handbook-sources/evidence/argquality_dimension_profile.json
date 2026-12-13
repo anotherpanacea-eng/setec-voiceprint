@@ -1,0 +1,68 @@
+{
+  "arguments": "hours.txt --judge manifest --judge-manifest argquality_dimension_profile.json --json",
+  "tool": "argquality_dimension_profile",
+  "version": "0.1.0",
+  "task_surface": "argquality_dimension_profile",
+  "available": true,
+  "results_excerpt": {
+    "dimensions": {
+      "logic": {
+        "band": "lower",
+        "evidence_spans": [
+          "One reader stopped by last Wednesday, so everyone in town will use the extra hours."
+        ],
+        "basis": "One visit does not establish demand across town."
+      },
+      "rhetoric": {
+        "band": null,
+        "evidence_spans": [],
+        "basis": "Audience unknown."
+      },
+      "dialectic": {
+        "band": "mid",
+        "evidence_spans": [
+          "We should close the west branch on Wednesday nights."
+        ],
+        "basis": "The text gives a competing position and a reason but no reply."
+      }
+    }
+  },
+  "warnings": [
+    "Passage is short (63 words, below ~120); a dimension profile over so little argument is low-confidence.",
+    "No inferential connectives (because/therefore/however/…) detected — the passage may not be argument-shaped nonfiction; treat any band as low-confidence and check the register.",
+    "Judge backend is `manifest` — the bands are only as good as whatever produced the manifest, which this surface cannot verify.",
+    "Bands are DESCRIPTIVE distributional placements for human review, not a verdict. Ships `uncalibrated`: no aggregate 'argument quality' score, no `overall` band, no good/bad/strong/weak label is emitted. A `lower` band is frequently appropriate in context; `null` means the judge declined the dimension (never 'low quality', never coerced to `lower`). No band is an AI-vs-human tell."
+  ],
+  "claim_license": {
+    "task_surface": "argquality_dimension_profile",
+    "licenses": "Reports a per-dimension descriptive band (lower / mid / higher, or null) over the three GAQCorpus / Wachsmuth theory-of-argument-quality dimensions (logic / rhetoric / dialectic), with paragraph-anchored verbatim span pointers and a per-dimension rationale, framed against the GAQCorpus rating distribution — as judge-derived OBSERVATIONS for a human reviewer to interpret. Bands come from a pluggable LLM judge; read judge.judge_identity for provenance.",
+    "does_not_license": "Does NOT license any aggregate 'argument quality' score, any `overall`-quality band or cross-dimension roll-up, or any 'good / bad / strong / weak / high-quality / low-quality' argument label — and emits no such field: there is no overall, score, aggregate, mean_band, or verdict key, and no numeric leaf under the dimensions block. A band is a DISTRIBUTIONAL PLACEMENT against the GAQCorpus distribution, not a grade; a `lower` band is frequently appropriate in context (a one-sided register, a rebuttal, a polemic). `null` means the judge could not place the dimension, not 'low quality' — it is never coerced to `lower`. No band is an AI-vs-human tell (`lower` is not an AI tell, `higher` is not a human tell); the surface refuses provenance. Ships `uncalibrated`: the GAQCorpus distribution is a register-bound directional reference (research / legal / policy targets are `distant`), never a shipped threshold or operating point. The LLM judge is a prior, not a calibrated quality model (read judge.judge_identity); a `mock` judge is a test stub, infer nothing from it.",
+    "comparison_set": {
+      "taxonomy": "Wachsmuth / GAQCorpus rhetoric-logic-dialectic theory dimensions (Lauscher, Ng, Napoles & Tetreault 2020, 'Rhetoric, Logic, and Dialectic', arXiv:2006.00843)",
+      "distribution_reference": "lower / mid / higher = lower / middle / upper tercile of the GAQCorpus rating distribution for this dimension over its annotated forums (online-debate, Q&A-forum, review text). Register-bound directional reference, NOT a shipped threshold or operating point; a `lower` placement is frequently appropriate in context.",
+      "judge_kind": "manifest",
+      "judge_model": "(unspecified)",
+      "judge_host": null,
+      "prompt_fingerprint_sha256": null
+    },
+    "length_range_words": [
+      120,
+      8000
+    ],
+    "register_match": [
+      "argument-shaped nonfiction (op-ed / policy / testimony)"
+    ],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Passage is short (63 words, below ~120); a dimension profile over so little argument is low-confidence.",
+      "No inferential connectives (because/therefore/however/…) detected — the passage may not be argument-shaped nonfiction; treat any band as low-confidence and check the register.",
+      "Judge backend is `manifest` — the bands are only as good as whatever produced the manifest, which this surface cannot verify.",
+      "Bands are DESCRIPTIVE distributional placements for human review, not a verdict. Ships `uncalibrated`: no aggregate 'argument quality' score, no `overall` band, no good/bad/strong/weak label is emitted. A `lower` band is frequently appropriate in context; `null` means the judge declined the dimension (never 'low quality', never coerced to `lower`). No band is an AI-vs-human tell."
+    ],
+    "references": [
+      "Lauscher, Ng, Napoles & Tetreault 2020, 'Rhetoric, Logic, and Dialectic: Advancing Theory-based Argument Quality Assessment in Natural Language Processing' (arXiv:2006.00843)"
+    ]
+  }
+}

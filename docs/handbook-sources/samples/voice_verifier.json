@@ -1,0 +1,31 @@
+{
+  "band": "cannot_determine",
+  "feature_judgements": {
+    "lexical_habits": {
+      "band": "cannot_determine",
+      "note": "Too little comparable prose.",
+      "spans": []
+    },
+    "syntactic_constructions": {
+      "band": "cannot_determine",
+      "note": "Too little comparable prose.",
+      "spans": []
+    },
+    "punctuation_cadence": {
+      "band": "cannot_determine",
+      "note": "Too little comparable prose.",
+      "spans": []
+    },
+    "discourse_moves": {
+      "band": "cannot_determine",
+      "note": "Too little comparable prose.",
+      "spans": []
+    },
+    "register_and_tone": {
+      "band": "cannot_determine",
+      "note": "Too little comparable prose.",
+      "spans": []
+    }
+  },
+  "rationale": "Both short examples share a topic. There is too little comparable prose."
+}

@@ -1,0 +1,17 @@
+{
+  "pairs": [
+    {
+      "question": "Should the west branch open on Wednesday nights?",
+      "a": {
+        "start_char": 0,
+        "end_char": 56,
+        "quote": "We should keep the west branch open on Wednesday nights."
+      },
+      "b": {
+        "start_char": 224,
+        "end_char": 276,
+        "quote": "We should close the west branch on Wednesday nights."
+      }
+    }
+  ]
+}

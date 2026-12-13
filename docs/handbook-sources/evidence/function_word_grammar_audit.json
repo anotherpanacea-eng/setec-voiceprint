@@ -1,0 +1,32 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "function_word_grammar_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "function_word_ratio": 0.5573983739837398,
+    "function_bigram_entropy_bits": 7.632
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Function-word sequence-grammar profile of the input: n-gram inventory + entropy, preposition profile, demonstrative usage, relative-pronoun and complementizer choice, subordinator profile, auxiliary chains, pronoun transitions. Surfaces *how* the writer arranges function words, beyond the frequency picture Burrows Delta provides.",
+    "does_not_license": "An AI-provenance verdict. Function-word grammar varies with register, education, and audience as well as voice. The differential diagnosis of cause is the confounder audit's job.",
+    "comparison_set": {
+      "n_words": 3075,
+      "band": "Lightly grammar-shifted"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Relative-pronoun and complementizer counts can't distinguish (e.g.) `that` as relativizer vs. as complementizer without spaCy parsing. The audit reports raw token counts; baseline comparison handles the genre / writer norm.",
+      "Heuristic thresholds (band call) are calibration-pending; treat the band as a cue, not a verdict.",
+      "Function-word grammar is genre-bound: legal prose has high subordinator density; lyrical prose may have very low. Read alongside register match."
+    ],
+    "references": []
+  }
+}
