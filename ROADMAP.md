@@ -2,6 +2,13 @@
 
 The architectural narrative and the path from MVP to validated framework. Internal working notes (session logs, design discussions, private corpus references) live separately.
 
+## Status reconciliation (2026-12-12)
+
+- **Spec 84 M1 built.** `lapd_audit` reports raw and standardized
+  information-weighted alignment imprint for matched checkpoints. The
+  measurements are uncalibrated. M2 weight verification, hardware measurements
+  and disconnected alpha acceptance remain gated.
+
 ## Status reconciliation (2026-10-30)
 
 - **GX-A2 / B15 nested packaging:** `train_xgboost` now lives in

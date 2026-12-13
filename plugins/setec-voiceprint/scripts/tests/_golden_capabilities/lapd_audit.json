@@ -1,0 +1,147 @@
+{
+  "id": "lapd_audit",
+  "script_path": "plugins/setec-voiceprint/scripts/setec/surfaces/lapd_audit.py",
+  "surface": "lapd_alignment_discrepancy",
+  "status": "literature_anchored",
+  "handoff": "experimental",
+  "consumers": [],
+  "min_setec_version": "1.133.0",
+  "json_delivery": "stdout",
+  "family": "lapd",
+  "purpose": "Measure raw alignment imprint (RAI) and the discrepancy of its information-weighted sum from the base model's conditional expectation (LAPD). Both are pair-dependent and uncalibrated.",
+  "use_when": [
+    "Compare next-token log likelihoods under a matched base and aligned checkpoint.",
+    "Use olmo2_1b by default with transformers >= 4.48 and preferably at least 50 scored positions."
+  ],
+  "do_not_use_when": [
+    "You need an authorship verdict or calibrated operating point.",
+    "The models have different vocabularies or tokenize the target differently.",
+    "You cannot install transformers >= 4.48 for olmo2_1b."
+  ],
+  "inputs": [
+    {
+      "flag": "target",
+      "type": "path",
+      "required": true
+    },
+    {
+      "flag": "--pair",
+      "type": "enum",
+      "required": false,
+      "values": [
+        "olmo2_1b",
+        "qwen25_1_5b",
+        "smollm2_1_7b"
+      ]
+    },
+    {
+      "flag": "--base",
+      "type": "string",
+      "required": false
+    },
+    {
+      "flag": "--aligned",
+      "type": "string",
+      "required": false
+    },
+    {
+      "flag": "--base-revision",
+      "type": "string",
+      "required": false
+    },
+    {
+      "flag": "--aligned-revision",
+      "type": "string",
+      "required": false
+    },
+    {
+      "flag": "--surprisal-dtype",
+      "type": "enum",
+      "required": false,
+      "values": [
+        "auto",
+        "fp32",
+        "fp16",
+        "bf16"
+      ]
+    },
+    {
+      "flag": "--device",
+      "type": "string",
+      "required": false
+    },
+    {
+      "flag": "--load-mode",
+      "type": "enum",
+      "required": false,
+      "values": [
+        "auto",
+        "sequential",
+        "simultaneous"
+      ]
+    },
+    {
+      "flag": "--max-tokens",
+      "type": "int",
+      "required": false
+    },
+    {
+      "flag": "--per-position",
+      "type": "bool",
+      "required": false
+    },
+    {
+      "flag": "--json",
+      "type": "bool",
+      "required": false
+    },
+    {
+      "flag": "--out",
+      "type": "path",
+      "required": false
+    },
+    {
+      "flag": "--out-md",
+      "type": "path",
+      "required": false
+    }
+  ],
+  "outputs": {
+    "schema_version": "1.0",
+    "artifacts": [
+      ".lapd.json",
+      ".lapd.md"
+    ]
+  },
+  "compute": {
+    "tier": "surprisal",
+    "length_floor_words": null,
+    "hardware": "CPU or MPS with sequential fp32 loading by default, CUDA optional. OLMo-2-1B simultaneous fp32 weights alone require about 11.1 GiB.",
+    "cost_note": "OLMo-2-1B requires transformers >= 4.48 and about 5.94 GB base + 2.97 GB instruct on disk. Two passes per window, capped at 1024 input tokens by default."
+  },
+  "registers": [
+    "all_fiction",
+    "all_nonfiction"
+  ],
+  "dependencies": {
+    "python": [
+      "transformers",
+      "torch"
+    ],
+    "python_optional": []
+  },
+  "examples": [
+    {
+      "description": "Measure a UTF-8 target with the default OLMo pair",
+      "cmd": "python3 plugins/setec-voiceprint/scripts/setec/surfaces/lapd_audit.py target.txt --json"
+    },
+    {
+      "description": "Include contributions for the first 512 tokens using Qwen",
+      "cmd": "python3 plugins/setec-voiceprint/scripts/setec_run.py lapd_audit target.txt --pair qwen25_1_5b --max-tokens 512 --per-position --json"
+    }
+  ],
+  "references": [
+    "https://arxiv.org/abs/2604.16923v2",
+    "plugins/setec-voiceprint/references/signals-glossary.md"
+  ]
+}

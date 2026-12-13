@@ -66,6 +66,7 @@ EXPECTED_SURFACES = {
     "voice_fingerprint": ("voice_fingerprint.py", "stdout"),
     "mimicry_cosplay_audit": ("mimicry_cosplay_audit.py", "stdout"),
     "binoculars_audit": ("binoculars_audit.py", "stdout"),
+    "lapd_audit": ("lapd_audit.py", "stdout"),
     "general_imposters": ("general_imposters.py", "file"),
     "argument_decision_audit": ("argument_decision_audit.py", "stdout"),
     "voice_verifier": ("voice_verifier.py", "stdout"),
@@ -356,6 +357,30 @@ def test_stdout_surface_honors_script_emitted_refusal(manifest, monkeypatch):
     assert env["available"] is False
     assert env["reason_category"] == "bad_input"
     assert "impostor" in env["reason"].lower()  # script's own reason preserved
+
+
+@pytest.mark.parametrize("category", [
+    "bad_input", "text_too_short", "missing_dependency", "policy_refused",
+])
+def test_launched_stdout_child_preserves_exit_3_refusal(tmp_path, capsys, category):
+    refusal = _refusal_envelope(tool="child", reason_category=category)
+    child = tmp_path / "child.py"
+    child.write_text(f"print({json.dumps(refusal)!r})\nraise SystemExit(3)\n")
+    assert setec_run._run_stdout_surface("child", child, []) == 3
+    assert json.loads(capsys.readouterr().out) == refusal
+
+
+@pytest.mark.parametrize(("patch", "exit_code"), [
+    (None, 3), ({"available": True}, 3), ({"schema_version": "2.0"}, 3),
+    ({"reason_category": "unknown"}, 3), ({"reason_category": []}, 3),
+    ({"reason_category": "version_floor"}, 3), ({}, 1),
+])
+def test_launched_stdout_child_inconsistent_failure(tmp_path, capsys, patch, exit_code):
+    payload = "{" if patch is None else json.dumps(_refusal_envelope(tool="child") | patch)
+    child = tmp_path / "child.py"
+    child.write_text(f"print({payload!r})\nraise SystemExit({exit_code})\n")
+    assert setec_run._run_stdout_surface("child", child, []) == 1
+    assert json.loads(capsys.readouterr().out)["reason_category"] == "internal_error"
 
 
 def test_file_surface_honors_script_emitted_refusal(manifest, monkeypatch):
