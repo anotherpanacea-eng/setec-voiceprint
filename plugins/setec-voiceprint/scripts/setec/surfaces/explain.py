@@ -43,6 +43,8 @@ SCRIPT_VERSION = "1.0"
 # evidence-not-verdict line for any surface not listed (incl. surfaces added by
 # unmerged PRs). Keys are matched exactly; unknown → default.
 NEXT_STEP: dict[str, str] = {
+    "authorship_embedding": "Compare similar passages using the same encoder and windowing. "
+    "Style similarity cannot establish authorship or AI use.",
     "smoothing_diagnosis": "Compare against the writer's own register-matched baseline "
     "before drawing conclusions — the band is provisional without one.",
     "voice_coherence": "Interpret only against a baseline of the writer's prior work; "
@@ -89,20 +91,22 @@ def is_setec_envelope(obj: Any) -> bool:
 def render_explain(env: dict[str, Any]) -> str:
     """Render a plain-language explanation. Deterministic; invents nothing."""
     tool = env.get("tool", "?")
-    surface = env.get("task_surface", "?")
+    surface = env.get("task_surface")
+    if not isinstance(surface, str):
+        surface = ""
     label = TASK_SURFACE_LABELS.get(surface, surface)
-    available = env.get("available", True)
+    available = env.get("available")
     cl = env.get("claim_license") if isinstance(env.get("claim_license"), dict) else {}
 
     lines = [
         "## What this is",
         "",
-        f"Output from **{tool}** — a {label} (`{surface}`).",
+        f"Output from **{tool}**" + (f" — {label} (`{surface}`)." if surface else "."),
         "",
         "## What it found",
         "",
     ]
-    if available:
+    if available is True:
         results = env.get("results") if isinstance(env.get("results"), dict) else {}
         if results:
             lines.append("The audit ran and produced measurements in these sections "
@@ -111,28 +115,40 @@ def render_explain(env: dict[str, Any]) -> str:
                 lines.append(f"- `{k}`")
         else:
             lines.append("The audit ran and produced an output envelope.")
+    elif available is False:
+        lines.append("The audit did **not** produce a result.")
+        if env.get("reason_category"):
+            lines.append(f"- Category: `{env['reason_category']}`")
+        reason = env.get("reason")
+        if reason:
+            lines.append(f"- {reason}")
+        warnings = env.get("warnings") or []
+        for w in warnings if isinstance(warnings, list) else [warnings]:
+            if w != reason:
+                lines.append(f"- {w}")
+        if not reason and not warnings and not env.get("reason_category"):
+            lines.append("- (no reason recorded)")
     else:
-        lines.append("The audit did **not** produce a result. Reasons given:")
-        for w in env.get("warnings") or ["(no reason recorded)"]:
-            lines.append(f"- {w}")
+        lines.append("The availability field is missing or invalid. No result can be interpreted.")
     lines.append("")
 
-    licenses = cl.get("licenses")
+    licenses = cl.get("licenses") if available is True else None
     does_not = cl.get("does_not_license")
     lines += [
         "## What you may conclude",
         "",
-        (licenses if licenses else
-         "_No claim-license was attached to this output._"),
+        (licenses if isinstance(licenses, str) and licenses else
+         "_No conclusion is licensed by this output._"),
         "",
         "## What you may NOT conclude",
         "",
-        (does_not if does_not else
-         "_No claim-license was attached; treat the output as evidence only._"),
+        (does_not if isinstance(does_not, str) and does_not else
+         "_Do not infer authorship or AI use._"),
         "",
         "## Suggested next step",
         "",
-        NEXT_STEP.get(surface, DEFAULT_NEXT_STEP),
+        NEXT_STEP.get(surface, DEFAULT_NEXT_STEP) if available is True else
+        "Check the input and any reported problems before trying again.",
         "",
     ]
     return "\n".join(lines).rstrip() + "\n"

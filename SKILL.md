@@ -11,9 +11,9 @@ Measure how prose changes and compare it against human baselines. AI-assisted wr
 
 This skill is not an AI detector. It also is not an audio voice ID tool. Its core discipline is to measure the stylometric signal in text, name the comparison set, and refuse claims the evidence does not license.
 
-## Four Task Surfaces
+## Task surfaces
 
-This skill ships tools that share statistical signals but answer four different questions. Most failure modes come from confusing them. Each surface has its own claim, its own inputs, and its own limits. The first three are the core diagnostic surfaces; the fourth is discrimination evidence shipped uncalibrated by default.
+Choose among six workflow families according to the question being asked. Each tool reports its specific task surface and claim limits. A measurement that supports one comparison may tell you little about another.
 
 ### 1. Prose smoothing / compression diagnosis  *(`variance_audit.py`, Layer A)*
 
@@ -45,7 +45,11 @@ This skill ships tools that share statistical signals but answer four different 
 
 **Cannot answer.** Whether the framework will work on unseen corpora outside the registers and lengths the harness covered. The harness produces claims about *this* corpus, not the world.
 
-### 4. Discrimination evidence  *(`binoculars_audit.py`, `binoculars_calibrate.py`, `external_mirror/`)*
+### 4. Revision post-checks *(`before_after_restoration.py`)*
+
+Compare measurements before and after an edit. Report which signals moved and what evidence of meaning preservation is available. These changes alone cannot establish that a revision improved the writing.
+
+### 5. Discrimination evidence  *(`binoculars_audit.py`, `binoculars_calibrate.py`, `external_mirror/`)*
 
 **Question.** Under a two-model perplexity comparison (Hans et al. 2024 Binoculars) or a multi-LLM continuation-distance comparison (SETEC's external mirror), what evidence does a target text produce about its proximity to LLM-generated continuations or LLM-coupled per-token surprisal patterns?
 
@@ -55,11 +59,13 @@ This skill ships tools that share statistical signals but answer four different 
 
 **Cannot answer.** "Is this AI" as a binary verdict. The framework deliberately ships these tools with `DEFAULT_THRESHOLD_LOW = DEFAULT_THRESHOLD_HIGH = None`; per-corpus calibration is operator-side via `binoculars_calibrate.py`. Hans et al. 2024 reports ~95% AUC on the Binoculars detector under matched conditions, but those conditions do not generalize without local calibration. The framework provides the methodology; the operator provides the comparator.
 
-## Why Four, Not One
+### 6. Decision audits *(`narrative_decision_audit.py`, `argument_decision_audit.py`)*
 
-The four surfaces share signals because RLHF-induced mode collapse, register conventions, and time-stable authorial idiolect all leave traces in the same statistical features (function-word distributions, lexical diversity, sentence-length variance, syntactic patterns). But they answer different questions, license different claims, and fail in different ways. A single "is this AI" verdict would have to collapse them all into one number; the math does not entitle that.
+Describe narrative or argumentative structure using a documented judge or a precomputed manifest. Keep the reference register and calibration limits visible. These measurements cannot establish authorship, AI use or quality.
 
-The skill therefore ships narrow surfaces and refuses the unifying verdict. Each output knows what comparison it is making and what it cannot know. Surface 4's discrimination tools come closest to a binary call — at ~95% AUC under matched conditions on the published Binoculars benchmark — and the framework still refuses to ship per-corpus thresholds as defaults. Calibration moves the responsibility for thresholded claims onto the operator who supplied the comparator corpus, where it belongs.
+## Keep the comparisons separate
+
+Genre, register, editing and individual writing habits can all affect the same features. Read each result against its own comparison set and claim license. Combining the measurements into a single verdict would erase those limits.
 
 ## The Mode-Collapse Lens
 

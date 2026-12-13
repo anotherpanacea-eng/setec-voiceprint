@@ -38,6 +38,29 @@ _FLAT = (
 
 
 class TestAuditBasics:
+    def test_no_marks_do_not_imply_period_or_comma_dominance(self):
+        audit = pa.audit_punctuation_cadence("we walked through the fields")
+        assert audit["n_sentence_final"] == 0
+        assert not any(audit["sentence_final_distribution"].values())
+        assert audit["comma_period_share"] is None
+        assert "comma_period_dominance" not in audit["compression"]["flagged_signals"]
+        assert "No sentence-final marks" in pa.render_report(audit)
+
+    @pytest.mark.parametrize("draft,prior", [
+        ("birds fly", "fish swim"),
+        ("birds fly!", "fish swim"),
+        ("birds fly.", "fish swim?"),
+    ])
+    def test_distribution_needs_observations_on_both_sides(self, tmp_path, draft, prior):
+        (tmp_path / "prior.txt").write_text(prior, encoding="utf-8")
+        baseline = pa.audit_baseline_punctuation(str(tmp_path))
+        target = pa.audit_punctuation_cadence(draft)
+        comparison = pa.compare_to_baseline(target, baseline)
+        assert comparison["available"] is False
+        assert "no marks" in comparison["reason"]
+        assert "punctuation_distribution_distance" not in comparison
+        assert comparison["reason"] in pa.render_report(target, comparison)
+
     def test_empty_text_unavailable(self):
         a = pa.audit_punctuation_cadence("")
         assert a["available"] is False

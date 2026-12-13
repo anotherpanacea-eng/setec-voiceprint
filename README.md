@@ -10,17 +10,17 @@ One naming note. "Voiceprint" here is the term-of-art from authorship-attributio
 
 ## What it does
 
-SETEC runs four kinds of measurement.
+The following examples show how SETEC measures prose.
 
 **Distributional measurements** look at the statistical shape of a piece of prose: sentence-length variance, lexical diversity, reading-level spread, syntactic templates, semantic cohesion between adjacent sentences, per-token surprisal under a small language model. Each measurement tells you what it found (e.g., "this prose is unusually flat in sentence-length variance") and refuses to tell you why. The same flatness can come from LLM smoothing, heavy human revision, register conventions, ESL writing, translation, or a writer consciously imitating themselves.
 
 **Craft-pattern audits** count the rhetorical tics LLMs tend to overproduce: correctio ("not X, but Y"), triplet structure, manifesto cadence, paragraph-final aphoristic kicker, image conjunction (concrete object made the subject of an abstract verb), prestige-metaphor scatter, professional-parallel stack. When a pattern fires above baseline, the audit asks you to look at each flagged passage and decide whether the pattern is doing real work in the prose or is generic AI dressing. Source-triage is judgment work, not algorithm. Sometimes the call is wrong — that's the nature of triage. The framework's job is to surface the candidates with their measured evidence and refuse to convert that evidence into a verdict the math doesn't entitle.
 
-**Voice-attribution scores** compare a draft to a baseline corpus, looking for drift. The baseline can be the writer's own prior work or someone else's. Measurements include Burrows Delta on function words, per-feature cosine distance, idiolect detection (which phrases are distinctive to the writer and worth preserving across a revision), POV voice differentiation, and voice drift over time.
+**Voice-coherence measurements** compare a draft to a baseline corpus, looking for drift. The baseline can be the writer's own prior work or someone else's. Measurements include Burrows Delta on function words, per-feature cosine distance, idiolect detection (which phrases are distinctive to the writer and worth preserving across a revision), POV voice differentiation, and voice drift over time.
 
-**Discrimination-evidence audits** are the methods that get closest to a binary "is this AI" call: per-token surprisal under a small reference language model, two-model perplexity comparison (the Binoculars detector from Hans et al. 2024), and a multi-LLM continuation-distance methodology (SETEC's external mirror). On the published Binoculars benchmark these reach ~95% AUC under matched conditions. The framework ships them deliberately uncalibrated: default thresholds are `None`, the verdict band reads `uncalibrated` until an operator supplies per-corpus thresholds. That's the operator-side calibration discipline that runs through everything in the validation surface — the framework provides the method, the operator provides the comparator.
+**Discrimination-evidence audits** compare model predictions or continuations under specified conditions. Their interpretation depends on the comparator corpus and calibration. They cannot establish whether a writer used AI.
 
-The measurements are organized into five task surfaces, the workflows you'd actually run.
+The six workflow families below group tools by the question they answer. Individual tools identify their specific task surface in the JSON envelope.
 
 | Task surface | What you'd use it for | What it can't tell you |
 |---|---|---|
@@ -29,12 +29,13 @@ The measurements are organized into five task surfaces, the workflows you'd actu
 | Validation and calibration | "How well do these signals behave on this labeled corpus or fairness slice, under this comparator and (judge × generator) routing?" | Whether they generalize beyond that corpus |
 | Revision post-checks | "After a revision, which measured signals moved, and did it preserve meaning?" | Whether the revision is artistically better |
 | Discrimination evidence (uncalibrated by default) | "What evidence does a surprisal scan, a two-model perplexity comparison, or a multi-LLM continuation-distance comparison produce on this target?" | "Is this AI" as a binary verdict; per-corpus thresholds are operator-side |
+| Decision audits | How does a narrative or argument develop across the text? | Who wrote it or how good it is |
 
 Each measurement carries a `claim_license` block in its JSON output: what the result entitles, what comparison set produced it, what it does not entitle. The discipline lives in those blocks. Tools and scripts that mix surfaces or collapse the licensure rules are explicit anti-goals.
 
 ### Decision-audit surfaces (consumer handoff)
 
-Alongside the five task surfaces, the framework ships a separate family of **decision-audit** surfaces. These don't measure surface style; they measure how a *narrative* or an *argument* is structurally built, scored against a paper's reported human/LLM group means — structural tells that survive the sentence-level rewriting that scrubs stylistic artifacts. They're built as JSON handoffs for a downstream consumer (`apodictic`) rather than as headline laptop workflows, and like the discrimination surface they ship **uncalibrated** (no default thresholds; register-bound anchors are a directional reference, never a verdict).
+These audits describe narrative and argumentative structure. Their JSON handoffs for `apodictic` use published group means as register-specific references. The comparisons ship uncalibrated.
 
 | Decision-audit surface | What it scores | Anchored to |
 |---|---|---|
@@ -252,19 +253,12 @@ For a per-capability map of what each tool needs to run, what corpus you must su
 
 ## Stylometric tests
 
-SETEC computes 56 stylometric measurements across 14 families. Full per-signal inventory (paths, polarity, calibration status, definitions) at `plugins/setec-voiceprint/references/signals-glossary.md`. Headline summary by tier:
+The [signals glossary](plugins/setec-voiceprint/references/signals-glossary.md) explains measurement paths, polarity and calibration status. For a tool's inputs, dependencies and limitations, consult its [capability card](plugins/setec-voiceprint/capabilities.d/).
 
-- **Tier 1 variance (9):** sentence-length burstiness, sentence-length SD, MATTR, MTLD, Yule's K, Shannon entropy, FKGL standard deviation, connective density, function-word ratio.
-- **Tier 2 syntax (3):** POS-bigram entropy, POS-bigram KL divergence, mean dependency distance SD.
-- **Tier 3 trajectory (4):** adjacent-sentence cosine mean and SD, semantic trajectory cosine series and slope.
-- **Tier 4 surprisal (3):** per-token surprisal mean, SD, and autocorrelation lag-1.
-- **AIC-7 discourse leak (4):** correctio, triplet, manifesto cadence, professional parallel stack.
-- **AIC-8 aesthetic-authority laundering (2):** image conjunction density, prestige-metaphor scatter entropy.
-- **AIC-9 closure inflation (1):** kicker density.
-- **Voice family (28):** Burrows Delta, per-feature cosine distance, voice drift, POV voice profiles, mimicry/cosplay audits, semantic preservation, phraseology, punctuation cadence, stance/modality, bigram-KL.
-- **Repetition (2):** vocabulary repetition ratio, cluster maximum.
-
-Surface 5 tools (`binoculars_audit.py`, `external_mirror/`) produce structured evidence packs rather than COMPRESSION_HEURISTICS signals; they don't add to the 56-signal count.
+- **Distribution and syntax** include sentence-length variation, lexical diversity, POS patterns and dependency distance.
+- **Trajectory and surprisal** describe semantic movement and token predictability under a specified model.
+- **Craft and repetition** cover rhetorical patterns, phrase reuse and repeated clusters.
+- **Voice comparisons** include family-level distances, idiolect, punctuation cadence and point-of-view profiles. A weighted Delta needs baseline variation in at least one compared feature.
 
 ## Repository layout
 
@@ -291,7 +285,7 @@ Full per-script catalog (Usage / Output / Notes per script) at [`plugins/setec-v
 
 ## Calibration costs
 
-Four of the five task surfaces have small footprints. Smoothing diagnosis and voice coherence run in seconds to minutes on a laptop. Validation against labeled fixtures runs in seconds. Revision post-checks are local-text work. Surface 5's discrimination audits run two small LLMs in memory (default `tinyllama` + `gpt2`, ~1.5 GB combined) — laptop-feasible but noticeably heavier than the prose-only surfaces, and `external_mirror/` requires operator-side LLM access for the continuation step. Calibration (re-deriving thresholds from RAID, MAGE, or another large labeled corpus) is the one tier where the framework asks for non-trivial disk, time, and (optionally) GPU.
+Core measurements and revision post-checks can run locally. Model-based tools have separate memory and installation costs. For example, the [offline hardware measurements](specs/vp-offline-app.md) put TinyLlama weights alone at about 4.4 GB. Binoculars uses two models. External mirror requires operator-supplied continuations. Large-corpus calibration adds substantial disk and compute costs.
 
 Headline figures from May 2026 RAID + MAGE runs on an M-series MacBook:
 

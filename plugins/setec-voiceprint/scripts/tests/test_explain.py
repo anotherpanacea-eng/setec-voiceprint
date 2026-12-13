@@ -54,9 +54,28 @@ def test_unavailable_uses_warnings_no_fabricated_results():
 def test_next_step_rule_table():
     assert "baseline" in explain.render_explain(_env(surface="smoothing_diagnosis"))
     assert "non-voice" in explain.render_explain(_env(surface="document_layout"))
+    assert "cannot establish authorship" in explain.render_explain(_env(surface="authorship_embedding"))
     # unknown surface → generic evidence-not-verdict default
     assert "evidence with a stated scope" in explain.render_explain(
         _env(surface="totally_new_surface"))
+
+
+@pytest.mark.parametrize("value", ["false", "true", 0, 1, None])
+def test_malformed_or_missing_availability_cannot_claim_success(value):
+    env = _env(available=value)
+    if value is None:
+        del env["available"]
+    text = explain.render_explain(env)
+    assert "missing or invalid" in text
+    assert "The audit ran" not in text and "reports compression evidence" not in text
+
+
+def test_dispatcher_refusal_without_surface_or_warnings():
+    env = _env(surface=None, tool="setec_run", available=False, licenses=None)
+    env.update(reason="No matching tool", reason_category="bad_input")
+    text = explain.render_explain(env)
+    assert "No matching tool" in text and "bad_input" in text
+    assert "None" not in text and "no reason recorded" not in text
 
 
 def test_deterministic():
