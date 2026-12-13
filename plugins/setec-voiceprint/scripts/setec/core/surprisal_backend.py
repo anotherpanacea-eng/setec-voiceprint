@@ -278,6 +278,7 @@ class SurprisalBackend:
     # Mirrors ``EmbeddingBackend.device`` / the embedding side's
     # ``--embedding-device``.
     device: str | None = None
+    local_files_only: bool = False
     _model: Any = field(default=None, repr=False, init=False, compare=False)
     _tokenizer: Any = field(default=None, repr=False, init=False, compare=False)
     _alias: str | None = field(default=None, repr=False, init=False, compare=False)
@@ -350,6 +351,15 @@ class SurprisalBackend:
             return torch.device("mps")
         return torch.device("cpu")
 
+    def _pretrained_kwargs(self) -> dict[str, Any]:
+        """Use the same revision and cache policy for inspection and loading."""
+        kwargs: dict[str, Any] = {}
+        if self.revision:
+            kwargs["revision"] = self.revision
+        if self.local_files_only or os.environ.get("SETEC_LOCAL_FILES_ONLY") == "1":
+            kwargs["local_files_only"] = True
+        return kwargs
+
     def _load(self) -> tuple[Any, Any]:
         """Load the causal LM + tokenizer on demand.
 
@@ -380,9 +390,7 @@ class SurprisalBackend:
                 "scripts/calibration/RUNBOOK_tier4_install.md."
             ) from exc
         try:
-            kwargs: dict[str, Any] = {}
-            if self.revision:
-                kwargs["revision"] = self.revision
+            kwargs = self._pretrained_kwargs()
             self._tokenizer = AutoTokenizer.from_pretrained(
                 self.model_id, **kwargs,
             )
@@ -508,7 +516,7 @@ class SurprisalBackend:
         try:
             from transformers import AutoConfig, AutoTokenizer
 
-            kwargs = {"revision": self.revision} if self.revision else {}
+            kwargs = self._pretrained_kwargs()
             tokenizer = AutoTokenizer.from_pretrained(self.model_id, **kwargs)
             config = AutoConfig.from_pretrained(self.model_id, **kwargs)
         except Exception as exc:

@@ -344,6 +344,26 @@ def test_envelope_schema_and_immutable_claim_license(monkeypatch, tmp_path, caps
         lapd.compose_envelope(target_path=None, target_words=1, results=r | {"lapd_score": math.nan})
 
 
+@pytest.mark.parametrize(("alias", "base_id"), [
+    ("smollm2_360m", "HuggingFaceTB/SmolLM2-360M"),
+    ("qwen25_0_5b", "Qwen/Qwen2.5-0.5B"),
+])
+def test_lean_pair_local_files_only(monkeypatch, tmp_path, capsys, alias, base_id):
+    monkeypatch.delenv("setec_hermetic_backend", raising=False)
+    target = tmp_path / "draft.txt"
+    target.write_text("Example prose.")
+    loaded = []
+
+    def make(model_id, *, local_files_only, **kwargs):
+        loaded.append((model_id, local_files_only))
+        return Backend(model_id, [0, 1], BASE if model_id == base_id else ALIGNED)
+
+    monkeypatch.setattr(lapd, "SurprisalBackend", make)
+    assert lapd.main([str(target), "--pair", alias, "--local-files-only", "--json"]) == 0
+    assert loaded == [(base_id, True), (base_id + "-Instruct", True)]
+    assert json.loads(capsys.readouterr().out)["results"]["pair_lineage"] == "curated_pair"
+
+
 @pytest.mark.parametrize("alias", [None, "qwen25_1_5b", "smollm2_1_7b"])
 def test_curated_pair_and_report_files(monkeypatch, tmp_path, capsys, alias):
     monkeypatch.delenv("setec_hermetic_backend", raising=False)

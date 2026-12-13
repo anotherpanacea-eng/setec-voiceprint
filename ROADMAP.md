@@ -4,10 +4,14 @@ The architectural narrative and the path from MVP to validated framework. Intern
 
 ## Status reconciliation (2026-12-12)
 
-- **Spec 84 M1 built.** `lapd_audit` reports raw and standardized
-  information-weighted alignment imprint for matched checkpoints. The
-  measurements are uncalibrated. M2 weight verification, hardware measurements
-  and disconnected alpha acceptance remain gated.
+- **Spec 84 M1 + Code-Mac M2 built.** `lapd_audit` reports raw and standardized
+  information-weighted alignment imprint for matched checkpoints with
+  cache-only loading (`--local-files-only`), five curated Apache-2.0 pairs
+  (lean `smollm2_360m` / `qwen25_0_5b` through 1B–1.7B), and an opt-in
+  `--phase lapd` hardware harness. Code-Mac 3-repeat offline CPU + MPS
+  measurements (`qwen25_0_5b`) and Apache-2.0 weight verification are recorded
+  in `specs/vp-offline-app.md`; Code-PC measurement and disconnected alpha
+  acceptance remain gated.
 
 ## Status reconciliation (2026-10-30)
 

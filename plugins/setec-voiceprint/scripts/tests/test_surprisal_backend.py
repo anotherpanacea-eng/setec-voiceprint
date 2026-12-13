@@ -441,6 +441,25 @@ def _fake_transformers_with_model():
     return fake
 
 
+@pytest.mark.parametrize(("explicit", "env"), [(True, "0"), (False, "1")])
+def test_local_files_only_covers_inspection_and_load(monkeypatch, explicit, env):
+    monkeypatch.delenv("setec_hermetic_backend", raising=False)
+    monkeypatch.setenv("SETEC_LOCAL_FILES_ONLY", env)
+    fake = _fake_transformers_with_model()
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+    monkeypatch.setitem(sys.modules, "torch", mock.MagicMock())
+    backend = sb.SurprisalBackend("example/base", revision="abc", device="cpu",
+                                  local_files_only=explicit)
+    backend.inspect_tokenizer_and_config()
+    backend._load()
+    for factory in (fake.AutoTokenizer, fake.AutoConfig, fake.AutoModelForCausalLM):
+        calls = factory.from_pretrained.call_args_list
+        assert len(calls) == (2 if factory is fake.AutoTokenizer else 1)
+        for call in calls:
+            assert call.kwargs["local_files_only"] is True
+            assert call.kwargs["revision"] == "abc"
+
+
 def test_default_device_is_none():
     """Default device is ``None`` so ``_load`` auto-detects
     (cuda > mps > cpu). Mirrors EmbeddingBackend's contract."""
@@ -1479,6 +1498,7 @@ def test_inspect_tokenizer_and_config_without_weights(monkeypatch, config, limit
     from types import SimpleNamespace
 
     monkeypatch.delenv("setec_hermetic_backend", raising=False)
+    monkeypatch.delenv("SETEC_LOCAL_FILES_ONLY", raising=False)
     fake = mock.Mock()
     tokenizer = fake.AutoTokenizer.from_pretrained.return_value
     tokenizer.get_vocab.return_value = {"a": 0, "b": 1}

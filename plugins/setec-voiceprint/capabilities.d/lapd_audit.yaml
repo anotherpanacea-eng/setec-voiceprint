@@ -13,19 +13,23 @@ entries:
   use_when:
   - Compare next-token log likelihoods under a matched base and aligned checkpoint.
   - Use olmo2_1b by default with transformers >= 4.48 and preferably at least 50 scored positions.
+  - Choose smollm2_360m or qwen25_0_5b for a smaller Apache-2.0 pair, or supply arbitrary
+    Hugging Face IDs or local paths with both --base and --aligned.
+  - Use --local-files-only or SETEC_LOCAL_FILES_ONLY=1 to prevent downloads.
   do_not_use_when:
   - You need an authorship verdict or calibrated operating point.
   - The models have different vocabularies or tokenize the target differently.
-  - You cannot install transformers >= 4.48 for olmo2_1b.
+  - You selected olmo2_1b and cannot install transformers >= 4.48.
   inputs:
   - {flag: target, type: path, required: true}
-  - {flag: --pair, type: enum, required: false, values: [olmo2_1b, qwen25_1_5b, smollm2_1_7b]}
+  - {flag: --pair, type: enum, required: false, values: [smollm2_360m, qwen25_0_5b, olmo2_1b, qwen25_1_5b, smollm2_1_7b]}
   - {flag: --base, type: string, required: false}
   - {flag: --aligned, type: string, required: false}
   - {flag: --base-revision, type: string, required: false}
   - {flag: --aligned-revision, type: string, required: false}
   - {flag: --surprisal-dtype, type: enum, required: false, values: [auto, fp32, fp16, bf16]}
   - {flag: --device, type: string, required: false}
+  - {flag: --local-files-only, type: bool, required: false}
   - {flag: --load-mode, type: enum, required: false, values: [auto, sequential, simultaneous]}
   - {flag: --max-tokens, type: int, required: false}
   - {flag: --per-position, type: bool, required: false}
@@ -39,6 +43,7 @@ entries:
     tier: surprisal
     length_floor_words: null
     hardware: CPU or MPS with sequential fp32 loading by default, CUDA optional.
+      Smaller pairs require about 1.44 GB (smollm2_360m) or 1.98 GB (qwen25_0_5b) on disk.
       OLMo-2-1B simultaneous fp32 weights alone require about 11.1 GiB.
     cost_note: OLMo-2-1B requires transformers >= 4.48 and about 5.94 GB base + 2.97 GB
       instruct on disk. Two passes per window, capped at 1024 input tokens by default.

@@ -34,6 +34,8 @@ VARIANCE_FLOOR = 1e-12
 LOAD_MODES = ("auto", "sequential", "simultaneous")
 DEFAULT_PAIR = "olmo2_1b"
 LAPD_MODEL_PAIRS = {
+    "smollm2_360m": ("HuggingFaceTB/SmolLM2-360M", "HuggingFaceTB/SmolLM2-360M-Instruct"),
+    "qwen25_0_5b": ("Qwen/Qwen2.5-0.5B", "Qwen/Qwen2.5-0.5B-Instruct"),
     "olmo2_1b": ("allenai/OLMo-2-0425-1B", "allenai/OLMo-2-0425-1B-Instruct"),
     "qwen25_1_5b": ("Qwen/Qwen2.5-1.5B", "Qwen/Qwen2.5-1.5B-Instruct"),
     "smollm2_1_7b": ("HuggingFaceTB/SmolLM2-1.7B", "HuggingFaceTB/SmolLM2-1.7B-Instruct"),
@@ -384,6 +386,8 @@ def _parse_args(argv):
     parser.add_argument("--aligned-revision")
     parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="auto")
     parser.add_argument("--device")
+    parser.add_argument("--local-files-only", action="store_true",
+                        help="Use only local files or cached checkpoints (SETEC_LOCAL_FILES_ONLY=1)")
     parser.add_argument("--load-mode", choices=LOAD_MODES, default="auto",
                         help="auto loads one checkpoint at a time")
     parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
@@ -431,7 +435,8 @@ def _run(args) -> dict:
     if os.environ.get("setec_hermetic_backend") == "stub":
         raise SurprisalBackendError("setec_hermetic_backend=stub disables transformers and torch")
     text = args.target.read_text(encoding="utf-8")
-    options = {"dtype": args.surprisal_dtype, "device": args.device}
+    options = {"dtype": args.surprisal_dtype, "device": args.device,
+               "local_files_only": args.local_files_only}
     results = audit(
         text,
         base=SurprisalBackend(args.base, revision=args.base_revision, **options),
