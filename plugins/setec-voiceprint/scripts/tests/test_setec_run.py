@@ -367,21 +367,23 @@ def test_stdout_surface_honors_script_emitted_refusal(manifest, monkeypatch):
     assert "impostor" in env["reason"].lower()  # script's own reason preserved
 
 
+@pytest.mark.parametrize("exit_code", [1, 3])
 @pytest.mark.parametrize("category", [
     "bad_input", "text_too_short", "missing_dependency", "policy_refused",
 ])
-def test_launched_stdout_child_preserves_exit_3_refusal(tmp_path, capsys, category):
+def test_launched_stdout_child_preserves_contract_refusal(tmp_path, capsys, exit_code, category):
     refusal = _refusal_envelope(tool="child", reason_category=category)
     child = tmp_path / "child.py"
-    child.write_text(f"print({json.dumps(refusal)!r})\nraise SystemExit(3)\n")
+    child.write_text(f"print({json.dumps(refusal)!r})\nraise SystemExit({exit_code})\n")
     assert setec_run._run_stdout_surface("child", child, []) == 3
     assert json.loads(capsys.readouterr().out) == refusal
 
 
 @pytest.mark.parametrize(("patch", "exit_code"), [
-    (None, 3), ({"available": True}, 3), ({"schema_version": "2.0"}, 3),
-    ({"reason_category": "unknown"}, 3), ({"reason_category": []}, 3),
-    ({"reason_category": "version_floor"}, 3), ({}, 1),
+    (None, 3), (None, 1), ({"available": True}, 3), ({"available": True}, 1),
+    ({"schema_version": "2.0"}, 3), ({"reason_category": "unknown"}, 3),
+    ({"reason_category": []}, 3), ({"reason_category": "version_floor"}, 3),
+    ({"reason_category": "internal_error"}, 1),
 ])
 def test_launched_stdout_child_inconsistent_failure(tmp_path, capsys, patch, exit_code):
     payload = "{" if patch is None else json.dumps(_refusal_envelope(tool="child") | patch)

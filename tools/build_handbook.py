@@ -25,8 +25,8 @@ HIDDEN = {
     "compose_evidence_pack", "length_bootstrap", "train_xgboost",
     "acquire_imessage_sent_atomic",
 }
-# LAPD is also required but has no capability card yet.
-ALPHA_MINIMUM = {"surprisal_audit", "voice_fingerprint"}
+# Minimum alpha set per specs/vp-offline-app.md (Code-PC LAPD measurement & final acceptance still open).
+ALPHA_MINIMUM = {"lapd_audit", "surprisal_audit", "voice_fingerprint"}
 ALPHA_PROPOSED = {"cosine_explanation", "voice_distance", "punctuation_cadence_audit"}
 
 

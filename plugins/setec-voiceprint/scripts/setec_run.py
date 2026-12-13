@@ -225,7 +225,7 @@ def _emit_surface_envelope(surface: str, envelope: dict[str, Any]) -> int:
     cannot diverge."""
     if envelope.get("available") is False:
         category = envelope.get("reason_category")
-        if category in _CATEGORY_DEFAULT_EXIT:
+        if isinstance(category, str) and category in _CATEGORY_DEFAULT_EXIT:
             _emit(envelope)
             return _CATEGORY_DEFAULT_EXIT[category]
         # Malformed available:false (no / unrecognized reason_category):
@@ -452,20 +452,17 @@ def _run_stdout_surface(
     as R3."""
     cmd = [sys.executable, str(script), *surface_args, "--json"]
     proc = _run_subprocess(cmd)
-    if proc.returncode == EXIT_CONTRACT:
-        refusal = _extract_envelope(proc.stdout)
+    if proc.returncode != 0:
+        # A surface that refuses with its OWN structured contract-refusal
+        # envelope (e.g. ``text_too_short`` / ``bad_input``) may exit nonzero
+        # (1 or 3) while printing the envelope. Honor recognized contract
+        # refusals (never dispatcher-only categories like ``version_floor``);
+        # fall back to stderr scraping / internal_error otherwise.
+        refusal = _extract_envelope(proc.stdout or "")
         if refusal is not None and refusal.get("available") is False:
             category = refusal.get("reason_category")
             if isinstance(category, str) and _CATEGORY_DEFAULT_EXIT.get(category) == EXIT_CONTRACT:
                 return _emit_surface_envelope(surface, refusal)
-    if proc.returncode != 0:
-        # A surface that refuses with its OWN structured envelope (e.g.
-        # ``text_too_short``) exits nonzero but still prints the envelope.
-        # Honor it so the consumer gets the real reason_category; fall back
-        # to stderr scraping only when stdout carries no refusal envelope.
-        refusal = _extract_envelope(proc.stdout or "")
-        if refusal is not None and refusal.get("available") is False:
-            return _emit_surface_envelope(surface, refusal)
         return _wrap_script_failure(surface, proc)
     # Parse robustly: a clean single-object stdout takes the fast path
     # (unchanged); a non-JSON preamble (model-download / progress line) before
