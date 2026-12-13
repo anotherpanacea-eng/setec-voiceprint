@@ -528,7 +528,7 @@ def render_report(
     lines.append("")
     lines.append(
         f"**Overall:** {overall['band']} "
-        f"(weighted Delta {overall['weighted_delta']:.3f})"
+        f"(weighted Delta {fmt(overall['weighted_delta'], 3)})"
     )
     lines.append("")
     lines.append(overall["interpretation"])
@@ -539,7 +539,8 @@ def render_report(
     lines.append("| family | features | Burrows-style Delta | cosine to centroid | mean cosine to files |")
     lines.append("|---|---:|---:|---:|---:|")
     for family, info in sorted(result["families"].items()):
-        delta = fmt(info["burrows_delta"], 3)
+        estimable = any(d["z"] is not None for d in info["top_deviations"])
+        delta = fmt(info["burrows_delta"] if estimable else None, 3)
         if info.get("capped_in_overall"):
             delta = f"{delta} (capped at {info['overall_delta_contribution_cap']:.1f} in overall)"
         lines.append(
@@ -938,6 +939,9 @@ def _claim_license(result: dict[str, Any]) -> ClaimLicense:
     return ClaimLicense(
         task_surface=TASK_SURFACE,
         licenses=(
+            "Only the available family diagnostics can be read. No overall "
+            "distance or drift band can be inferred without baseline variation."
+            if overall.get("weighted_delta") is None else
             "Stylometric distance from a target text to a writer / "
             "register baseline. Reports per-family distances "
             "(function words, character n-grams, POS trigrams, "

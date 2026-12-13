@@ -2,6 +2,12 @@
 
 The architectural narrative and the path from MVP to validated framework. Internal working notes (session logs, design discussions, private corpus references) live separately.
 
+## Status reconciliation (2026-12-12)
+
+- The [offline prototype](specs/vp-offline-prototype.md) compares a draft with a local baseline. Use CPU for LuAR on Apple silicon. The [app plan](specs/vp-offline-app.md) still requires LAPD and disconnected real-model acceptance. Packaging and installation remain open.
+- Voice distance now withholds the overall drift band when no feature has estimable baseline variance. A measured zero still counts. Surprisal and computed cosine reports count input words separately from model tokens.
+- The restoration packet and revision-writing skills have been removed. Revision post-checks remain available for measurement.
+
 ## Status reconciliation (2026-10-30)
 
 - **GX-A2 / B15 nested packaging:** `train_xgboost` now lives in
@@ -586,7 +592,7 @@ The `Stylometric surface expansion` section above catalogues *new things to meas
 
 That is the difference between a detector-shaped tool and a serious writing-forensics / voice-preservation system.
 
-The current suite already encodes much of this discipline at the surface level: every output carries a `task_surface` tag, the `claim_license` block names what the result does and does not entitle, `manifest_validator.py` enforces ESL ratchets, the General Imposters harness has gray-zone refusals, and the metric-targetability taxonomy in `restoration_packet.py` resists naive metric-gaming. The work below is the *systematization* of that discipline — promoting it from per-surface convention into a shared interpretive layer.
+The current suite already encodes much of this discipline at the surface level: every output carries a `task_surface` tag, the `claim_license` block names what the result does and does not entitle, `manifest_validator.py` enforces ESL ratchets, the General Imposters harness has gray-zone refusals, and revision post-checks describe changes without prescribing edits. The work below is the *systematization* of that discipline — promoting it from per-surface convention into a shared interpretive layer.
 
 ### Architectural shape
 

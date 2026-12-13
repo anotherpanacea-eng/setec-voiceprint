@@ -66,6 +66,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from setec.core.textprims import count_words_unicode
 from setec.paths import scripts_dir
 
 SCRIPT_DIR = scripts_dir()
@@ -330,7 +331,8 @@ def audit_surprisal(
           "tool": "surprisal_audit",
           "version": "1.0",
           "available": True,
-          "n_tokens": ...,
+          "n_words": ...,
+          "n_tokens_scored": ...,
           "series_length": ...,
           "summary": {
             "mean_surprisal_bits": ...,
@@ -346,8 +348,10 @@ def audit_surprisal(
           "band": {...provisional...},
         }
     """
+    n_words = count_words_unicode(text or "")
     if not text or not text.strip():
         return {
+            "n_words": n_words,
             "task_surface": TASK_SURFACE,
             "tool": TOOL_NAME,
             "version": SCRIPT_VERSION,
@@ -400,6 +404,7 @@ def audit_surprisal(
         MemoryError, RuntimeError, IndexError, ValueError, OSError,
     ) as exc:
         return {
+            "n_words": n_words,
             "task_surface": TASK_SURFACE,
             "tool": TOOL_NAME,
             "version": SCRIPT_VERSION,
@@ -419,6 +424,7 @@ def audit_surprisal(
     n_series = len(series_list)
     if n_series == 0:
         return {
+            "n_words": n_words,
             "task_surface": TASK_SURFACE,
             "tool": TOOL_NAME,
             "version": SCRIPT_VERSION,
@@ -463,6 +469,7 @@ def audit_surprisal(
         "tool": TOOL_NAME,
         "version": SCRIPT_VERSION,
         "available": True,
+        "n_words": n_words,
         "n_tokens_scored": n_series + 1,
         "series_length": n_series,
         "summary": summary,
@@ -543,7 +550,7 @@ def build_audit_payload(
     envelope per ``internal/SPEC_output_schema_unification.md``.
     """
     available = bool(audit.get("available", True))
-    target_words = int(audit.get("n_tokens_scored", 0) or 0)
+    target_words = int(audit.get("n_words", 0) or 0)
     target_extra: dict[str, Any] = {}
     if "preprocessing" in audit:
         target_extra["preprocessing"] = audit["preprocessing"]
