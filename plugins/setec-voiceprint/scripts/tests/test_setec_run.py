@@ -129,19 +129,22 @@ def test_unknown_surface_is_bad_input_exit_2(manifest):
 
 # ---- R3: version_floor -------------------------------------------------
 
-def test_version_floor_below_floor_exit_2(manifest):
-    # narrative_decision_audit floors at 1.107.0; pretend we run 1.0.0.
+@pytest.mark.parametrize("surface,observed,required", [
+    ("narrative_decision_audit", "1.0.0", "1.107.0"),
+    ("argument_certainty_calibration", "1.133.0", "2.0.0"),
+    ("cross_doc_argument_consistency", "1.133.0", "2.0.0"),
+])
+def test_version_floor_below_floor_exit_2(manifest, surface, observed, required):
     rc, env = _dispatch_capture(
-        "narrative_decision_audit", ["x.md"],
-        manifest=manifest, observed_version="1.0.0",
+        surface, ["x.md"], manifest=manifest, observed_version=observed,
     )
     assert rc == setec_run.EXIT_DISCOVERY == 2
     assert env["available"] is False
     assert env["reason_category"] == "version_floor"
     # BOTH the requested floor and the observed version are reported
     # machine-readably (no invented default).
-    assert env["version_floor"] == {"required": "1.107.0", "observed": "1.0.0"}
-    assert "1.107.0" in env["reason"] and "1.0.0" in env["reason"]
+    assert env["version_floor"] == {"required": required, "observed": observed}
+    assert required in env["reason"] and observed in env["reason"]
 
 
 def test_version_floor_satisfied_proceeds_to_run(manifest, monkeypatch):
@@ -171,8 +174,8 @@ def test_version_satisfies_floor_semver():
     # build metadata is ignored; a prerelease of the floor release does NOT
     # meet it (SemVer precedence), matching the consumers' meets_floor.
     assert setec_run.version_satisfies_floor("1.112.0+build.7", "1.112.0")
-    assert not setec_run.version_satisfies_floor("1.134.0-rc.1", "1.134.0")
-    assert setec_run.version_satisfies_floor("1.134.0-rc.1", "1.133.0")
+    assert not setec_run.version_satisfies_floor("2.0.0-rc.1", "2.0.0")
+    assert setec_run.version_satisfies_floor("2.0.0-rc.1", "1.133.0")
 
 
 # ---- R3: missing_dependency --------------------------------------------
@@ -989,7 +992,7 @@ def test_stdout_surface_keeps_refusal_category_on_nonzero_exit(
         )
     argv = [a.format(doc=doc, refdir=refdir) for a in args]
     rc, env = _dispatch_capture(
-        surface, argv, manifest=manifest, observed_version="1.134.0",
+        surface, argv, manifest=manifest, observed_version="2.0.0",
     )
     assert env["available"] is False
     assert env["reason_category"] == "text_too_short"

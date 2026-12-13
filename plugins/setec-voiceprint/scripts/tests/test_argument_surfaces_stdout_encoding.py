@@ -68,7 +68,7 @@ def _dispatch(surface: str, args: list[str]) -> tuple[int, dict]:
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = setec_run.dispatch(
-            surface, args, manifest=capabilities.load_manifest(), observed_version="1.134.0",
+            surface, args, manifest=capabilities.load_manifest(), observed_version="2.0.0",
         )
     return rc, json.loads(buf.getvalue())
 

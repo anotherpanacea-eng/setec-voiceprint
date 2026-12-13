@@ -119,8 +119,8 @@ def version_satisfies_floor(observed: str, floor: str) -> bool:
     """True iff ``observed`` meets the stable release ``floor``.
 
     Delegates to the shared consumer client's ``meets_floor`` so producer and
-    consumers agree: a prerelease of the floor release (``1.134.0-rc.1`` vs
-    floor ``1.134.0``) does NOT meet it. Raises ``ValueError`` (the client's
+    consumers agree: a prerelease of the floor release (``2.0.0-rc.1`` vs
+    floor ``2.0.0``) does NOT meet it. Raises ``ValueError`` (the client's
     ``VersionParseError``) on a malformed version."""
     from setec.consumer_client import meets_floor, parse_version
 

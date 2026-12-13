@@ -6,7 +6,7 @@ entries:
   handoff: none
   consumers:
   - apodictic
-  min_setec_version: "1.134.0"
+  min_setec_version: "2.0.0"
   json_delivery: stdout
   family: argument-calibration
   purpose: 'Per-claim argument certainty calibration (overclaim profile): for ONE
