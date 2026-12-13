@@ -452,6 +452,12 @@ def _run_stdout_surface(
     as R3."""
     cmd = [sys.executable, str(script), *surface_args, "--json"]
     proc = _run_subprocess(cmd)
+    if proc.returncode == EXIT_CONTRACT:
+        refusal = _extract_envelope(proc.stdout)
+        if refusal is not None and refusal.get("available") is False:
+            category = refusal.get("reason_category")
+            if isinstance(category, str) and _CATEGORY_DEFAULT_EXIT.get(category) == EXIT_CONTRACT:
+                return _emit_surface_envelope(surface, refusal)
     if proc.returncode != 0:
         # A surface that refuses with its OWN structured envelope (e.g.
         # ``text_too_short``) exits nonzero but still prints the envelope.

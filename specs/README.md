@@ -46,6 +46,7 @@ truth for each contract.
 | [`76-register-classifier-refusal-reasons.md`](76-register-classifier-refusal-reasons.md) | **H1 built and merged 2026-07-24.** H1-only additive structured refusal taxonomy for `classify_register`, so the H2 register-composition sweep can consume short/all-weak/tie outcomes without parsing warnings or reimplementing classifier rules. |
 | [`81-draft-first-integration-trains.md`](81-draft-first-integration-trains.md) | **Adopted** (PR #423, merged 2026-09-03). Repository delivery policy: independently cleared draft constituents, one fresh exact-head train, one complete hosted run, and a ruleset-independent exact-base landing. |
 | [`82-verbatim-mosaic-audit.md`](82-verbatim-mosaic-audit.md) | **M1 built** (PR #480, merged 2026-09-24); **M2 gated.** Descriptive verbatim-mosaic profile on `set_level_diversity` (source multiplicity and junction style distance against a named pool, extending the DJ-Search `originality_audit`). The local replay of shipped signals on public-domain Frankentext-style mosaics (arXiv 2505.18128) remains M2. No verdict; stdlib M1. |
+| [`84-lapd-alignment-imprint-audit.md`](84-lapd-alignment-imprint-audit.md) | **M1 built locally.** `lapd_audit` measures uncalibrated base-to-aligned likelihood changes. M2 weight and hardware checks remain gated. |
 | `_TEMPLATE.md` | Copy this to start a new spec. |
 
 The research-grade specs once listed here as future work — EditLens edit-magnitude (13),

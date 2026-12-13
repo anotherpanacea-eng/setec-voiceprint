@@ -3,8 +3,8 @@
 
 Measures the alpha tools that exist today on one machine: wall time, peak
 RAM, accelerator memory, CPU only versus an accelerator, at 1,000 / 5,000 /
-20,000 words, three repeats each, plus bare model-load timings. LAPD is
-not registered, so it is not measured (and nothing stands in for it).
+20,000 words, three repeats each, plus bare model-load timings. Use
+--phase lapd separately to measure one cached base/aligned pair.
 
     python3 tools/vp_hw_measure/measure.py --inputs DIR --out DIR \\
         --accelerator cuda:0|mps|none [--threads 4] [--phase all]
@@ -44,6 +44,8 @@ SIZES = ("1k", "5k", "20k")
 MODELS = {"luar": "rrivera1849/LUAR-MUD",
           "tinyllama": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T"}
 DEFAULT_SCRIPTS = Path(__file__).resolve().parents[2] / "plugins" / "setec-voiceprint" / "scripts"
+DEFAULT_LAPD_PAIR = "qwen25_0_5b"
+DEFAULT_LAPD_MAX_TOKENS = 1024
 GIB = 2**30
 
 
@@ -97,6 +99,11 @@ def _write_json(path: Path, rec: dict) -> None:
 
 def child_tool(result: str, device: str, launcher: str, tool_args: list[str]) -> int:
     t0 = time.perf_counter()
+    # run_path does not set sys.path[0] as a direct script launch would.
+    scripts = Path(launcher).resolve().parent
+    if scripts.parts[-2:] == ("setec", "surfaces"):
+        scripts = scripts.parents[1]
+    sys.path.insert(0, str(scripts))
     sys.argv = [launcher, *tool_args]
     code = 0
     try:
@@ -109,12 +116,12 @@ def child_tool(result: str, device: str, launcher: str, tool_args: list[str]) ->
     return 0
 
 
-def child_load(result: str, which: str, device: str) -> int:
+def child_load(result: str, which: str, device: str, model_id: str | None = None) -> int:
     t_start = time.perf_counter()
     import torch
     import transformers
     t_import = time.perf_counter()
-    mid = MODELS[which]
+    mid = model_id or MODELS[which]
     if which == "luar":
         transformers.AutoTokenizer.from_pretrained(mid, trust_remote_code=True)
         model = transformers.AutoModel.from_pretrained(mid, trust_remote_code=True)
@@ -125,9 +132,10 @@ def child_load(result: str, which: str, device: str) -> int:
         else:
             dt = torch.float32
         dtype = str(dt).replace("torch.", "")
-        transformers.AutoTokenizer.from_pretrained(mid)
+        options = {"local_files_only": True} if which.startswith("lapd_") else {}
+        transformers.AutoTokenizer.from_pretrained(mid, **options)
         # `torch_dtype`, as the surprisal backend passes it (accepted by transformers 4.x and 5.x)
-        model = transformers.AutoModelForCausalLM.from_pretrained(mid, torch_dtype=dt)
+        model = transformers.AutoModelForCausalLM.from_pretrained(mid, torch_dtype=dt, **options)
     t_load = time.perf_counter()
     model.to(device)
     model.eval()
@@ -147,7 +155,7 @@ def child_load(result: str, which: str, device: str) -> int:
     return 0
 
 
-def child_machine(result: str, accel: str) -> int:
+def child_machine(result: str, accel: str, *model_ids: str) -> int:
     rec = {"platform": platform.platform(), "machine": platform.machine(),
            "processor": platform.processor(), "python": sys.version.split()[0],
            "executable": sys.executable, "cpu_count_logical": os.cpu_count()}
@@ -174,7 +182,7 @@ def child_machine(result: str, accel: str) -> int:
     try:  # which cached snapshot the loaders will resolve (refs/main)
         from huggingface_hub import constants
         hub = Path(constants.HF_HUB_CACHE)
-        for mid in MODELS.values():
+        for mid in model_ids:
             ref = hub / ("models--" + mid.replace("/", "--")) / "refs" / "main"
             rec[f"cached_main_{mid}"] = ref.read_text().strip() if ref.is_file() else None
     except Exception as exc:
@@ -195,18 +203,37 @@ def _tag(dev: str) -> str:
     return "cpu" if dev == "cpu" else ("gpu" if dev.startswith("cuda") else dev)
 
 
-def cases(inputs: Path, accel: str, repeats: int, phase: str) -> list[dict]:
+def _lapd_pairs() -> dict[str, tuple[str, str]]:
+    # Read the surface's own table in the parent only, outside measured children.
+    sys.path.insert(0, str(DEFAULT_SCRIPTS))
+    try:
+        from setec.surfaces.lapd_audit import LAPD_MODEL_PAIRS
+        return LAPD_MODEL_PAIRS
+    finally:
+        sys.path.pop(0)
+
+
+def _models(lapd_pair: str | None) -> dict[str, str]:
+    if lapd_pair is None:
+        return MODELS
+    base, aligned = _lapd_pairs()[lapd_pair]
+    return {"lapd_base": base, "lapd_aligned": aligned}
+
+
+def cases(inputs: Path, accel: str, repeats: int, phase: str,
+          lapd_pair: str = DEFAULT_LAPD_PAIR,
+          lapd_max_tokens: int = DEFAULT_LAPD_MAX_TOKENS) -> list[dict]:
     # Accelerator first, then CPU, as on Code-PC (it affects which case meets
     # a warm OS file cache).
     devices = ([accel] if accel != "none" else []) + ["cpu"]
     base = str(inputs / "baseline")
     out: list[dict] = []
-    if phase in ("all", "load"):
-        for model in MODELS:
+    if phase in ("all", "load", "lapd"):
+        for model, mid in _models(lapd_pair if phase == "lapd" else None).items():
             for dev in devices:
                 for r in range(1, repeats + 1):
                     out.append({"kind": "load", "name": f"load_{model}_{_tag(dev)}_r{r}",
-                                "device": dev, "model": model})
+                                "device": dev, "model": model, "model_id": mid})
     for size in SIZES:
         d = str(inputs / f"draft_{size}.txt")
         for r in range(1, repeats + 1):
@@ -226,6 +253,13 @@ def cases(inputs: Path, accel: str, repeats: int, phase: str) -> list[dict]:
                     out.append({"kind": "surprisal", "name": f"surp_{_tag(dev)}_{size}_r{r}",
                                 "device": dev, "script": "surprisal_audit.py",
                                 "args": [d, "--json"]})
+                if phase == "lapd":
+                    out.append({"kind": "lapd", "name": f"lapd_{_tag(dev)}_{size}_r{r}",
+                                "device": dev, "lapd_pair": lapd_pair,
+                                "script": "setec/surfaces/lapd_audit.py",
+                                "args": [d, "--pair", lapd_pair, "--max-tokens",
+                                         str(lapd_max_tokens), "--device", dev,
+                                         "--local-files-only", "--json"]})
     return out
 
 
@@ -233,7 +267,7 @@ PROBED_PACKAGES = ("torch", "transformers", "tokenizers", "safetensors", "huggin
                    "spacy", "en_core_web_sm", "einops")
 
 
-def child_env_probe(result: str) -> int:
+def child_env_probe(result: str, *model_ids: str) -> int:
     """Run inside each interpreter the cases use, under the run's env: which
     cached snapshot each model's ``main`` resolves to there, and the
     installed package versions (read from metadata; nothing is imported
@@ -244,12 +278,12 @@ def child_env_probe(result: str) -> int:
         from huggingface_hub import constants
         hub = Path(constants.HF_HUB_CACHE)
         rec["hf_hub_cache"] = str(hub)
-        for mid in MODELS.values():
+        for mid in model_ids:
             ref = hub / ("models--" + mid.replace("/", "--")) / "refs" / "main"
             rec["model_snapshots"][mid] = (ref.read_text(encoding="utf-8").strip()
                                            if ref.is_file() else None)
     except Exception as exc:
-        rec["model_snapshots"] = {mid: None for mid in MODELS.values()}
+        rec["model_snapshots"] = {mid: None for mid in model_ids}
         rec["hf_probe_error"] = repr(exc)
     for name in PROBED_PACKAGES:
         try:
@@ -260,10 +294,10 @@ def child_env_probe(result: str) -> int:
     return 0
 
 
-def _probe_interpreter(py: str, out: Path, label: str, threads: str) -> dict:
+def _probe_interpreter(py: str, out: Path, label: str, threads: str, model_ids: list[str]) -> dict:
     tmp = out / f"env_probe.{label}.tmp.json"
     try:
-        subprocess.run([py, __file__, "--child-env-probe", str(tmp)],
+        subprocess.run([py, __file__, "--child-env-probe", str(tmp), *model_ids],
                        env=child_env("cpu", threads), check=False, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"error": f"probe failed: {exc!r}"}
@@ -288,7 +322,8 @@ def _tree_files(root: Path) -> dict:
 
 
 def run_config(inputs: Path, scripts: Path, threads: int, cpu_python: str,
-               out: Path) -> dict:
+               out: Path, lapd_pair: str | None = None,
+               lapd_max_tokens: int = DEFAULT_LAPD_MAX_TOKENS) -> dict:
     """What every case in one OUT folder must share. Plain fields, no hashes:
     each input and script file's size and modification time, and, per
     interpreter the cases use, each model's cached ``main`` snapshot and
@@ -304,10 +339,12 @@ def run_config(inputs: Path, scripts: Path, threads: int, cpu_python: str,
         st = f.stat()
         files[f.name] = [st.st_size, st.st_mtime_ns]
     tstr = str(threads)
-    interpreters = {"main": _probe_interpreter(sys.executable, out, "main", tstr)}
+    model_ids = list(_models(lapd_pair).values())
+    interpreters = {"main": _probe_interpreter(sys.executable, out, "main", tstr, model_ids)}
     if os.path.abspath(cpu_python) != os.path.abspath(sys.executable):
-        interpreters["cpu_python"] = _probe_interpreter(cpu_python, out, "cpu_python", tstr)
-    return {"inputs": str(inputs.resolve()), "input_files": files,
+        interpreters["cpu_python"] = _probe_interpreter(cpu_python, out, "cpu_python", tstr, model_ids)
+    lapd = {} if lapd_pair is None else {"lapd_pair": lapd_pair, "lapd_max_tokens": lapd_max_tokens}
+    return {**lapd, "inputs": str(inputs.resolve()), "input_files": files,
             "interpreters": interpreters, "measure_py": _tree_files(Path(__file__).parent),
             "scripts": str(scripts.resolve()), "script_files": _tree_files(scripts),
             "device_visibility": {
@@ -321,9 +358,10 @@ def snapshot_problem(config: dict, phase: str) -> str | None:
     """Model phases need a readable cached snapshot in every interpreter."""
     if phase == "core":
         return None
+    required = _models(config["lapd_pair"] if phase == "lapd" else None)
     for label, rec in config["interpreters"].items():
         snaps = rec.get("model_snapshots") or {}
-        missing = [mid for mid in MODELS.values() if not snaps.get(mid)]
+        missing = [mid for mid in required.values() if not snaps.get(mid)]
         if rec.get("error") or missing:
             return (f"cannot read the cached model snapshot in the {label} interpreter "
                     f"({rec.get('error') or ', '.join(missing)}); download the models "
@@ -368,6 +406,10 @@ def succeeded(rec: dict) -> bool:
         return False
     if rec["kind"] != "load" and rec.get("tool_available") is not True:
         return False
+    # An alternate --scripts checkout can assign the same alias to other IDs.
+    if rec["kind"] == "lapd":
+        measured = (rec.get("base_model_id"), rec.get("aligned_model_id"))
+        return measured == _lapd_pairs()[rec["lapd_pair"]]
     # The punctuation audit stays "available" with an empty baseline; without a
     # baseline comparison it did less work than the case claims, so retry it.
     if (rec.get("script") == "punctuation_cadence_audit.py"
@@ -387,7 +429,8 @@ def run_case(case: dict, out: Path, scripts: Path, threads: str, cpu_python: str
         if stale.exists():
             stale.unlink()
     if case["kind"] == "load":
-        argv = [py, __file__, "--child-load", str(child_json), case["model"], case["device"]]
+        argv = [py, __file__, "--child-load", str(child_json), case["model"], case["device"],
+                case["model_id"]]
     else:
         argv = [py, __file__, "--child-tool", str(child_json), case["device"],
                 str(scripts / case["script"]), *case["args"], "--out", str(envelope)]
@@ -448,6 +491,15 @@ def run_case(case: dict, out: Path, scripts: Path, threads: str, cpu_python: str
                 rec["n_tokens_scored"] = res.get("n_tokens_scored")
                 rec["dtype_loaded"] = backend.get("dtype_loaded")
                 rec["model_id"] = backend.get("id")
+            if case["kind"] == "lapd":
+                for key in ("lapd_score", "rai_sum_nats", "n_tokens_total",
+                            "n_tokens_evaluated", "n_positions_scored", "load_mode"):
+                    rec[key] = res.get(key)
+                for role in ("base", "aligned"):
+                    checkpoint = res.get(role) or {}
+                    rec[f"{role}_model_id"] = checkpoint.get("model_id")
+                    identifier = checkpoint.get("identifier_block") or {}
+                    rec[f"{role}_dtype_loaded"] = identifier.get("dtype_loaded")
             if case["kind"] == "luar":
                 rec["n_windows"] = res.get("n_windows")
                 rec["n_baseline_windows"] = res.get("n_baseline_windows")
@@ -511,11 +563,11 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["--child-tool"]:
         return child_tool(argv[1], argv[2], argv[3], argv[4:])
     if argv[:1] == ["--child-load"]:
-        return child_load(argv[1], argv[2], argv[3])
+        return child_load(*argv[1:])
     if argv[:1] == ["--child-machine"]:
-        return child_machine(argv[1], argv[2])
+        return child_machine(*argv[1:])
     if argv[:1] == ["--child-env-probe"]:
-        return child_env_probe(argv[1])
+        return child_env_probe(*argv[1:])
     p = argparse.ArgumentParser(prog="measure", description=__doc__.split("\n\n")[0])
     p.add_argument("--inputs", required=True)
     p.add_argument("--out", required=True)
@@ -524,7 +576,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--scripts", default=str(DEFAULT_SCRIPTS))
     p.add_argument("--threads", type=int, default=4, help="torch/BLAS thread cap (default 4)")
     p.add_argument("--repeats", type=int, default=3)
-    p.add_argument("--phase", default="all", choices=("all", "load", "core", "luar", "surprisal"))
+    p.add_argument("--phase", default="all", choices=("all", "load", "core", "luar", "surprisal", "lapd"))
+    p.add_argument("--lapd-pair", default=DEFAULT_LAPD_PAIR, choices=_lapd_pairs())
+    p.add_argument("--lapd-max-tokens", default=DEFAULT_LAPD_MAX_TOKENS, type=int)
     p.add_argument("--cooldown", type=float, default=30.0)
     p.add_argument("--case-timeout", type=float, default=1800.0,
                    help="kill a case after this many seconds (default 1800)")
@@ -538,12 +592,14 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--accelerator must be cuda:0, mps or none")
     if a.threads < 1 or a.repeats < 1:
         p.error("--threads and --repeats must be positive")
+    if a.lapd_max_tokens < 2:
+        p.error("--lapd-max-tokens must be at least 2")
     if not (math.isfinite(a.case_timeout) and a.case_timeout > 0):
         p.error("--case-timeout must be a positive number of seconds")
     if not (math.isfinite(a.cooldown) and a.cooldown >= 0):
         p.error("--cooldown must be zero or more seconds")
     inputs, out = Path(a.inputs), Path(a.out)
-    planned = cases(inputs, a.accelerator, a.repeats, a.phase)
+    planned = cases(inputs, a.accelerator, a.repeats, a.phase, a.lapd_pair, a.lapd_max_tokens)
     out.mkdir(parents=True, exist_ok=True)
     if a.summarize:
         (out / "summary.md").write_text(summarize(out, planned), encoding="utf-8")
@@ -553,7 +609,9 @@ def main(argv: list[str] | None = None) -> int:
         str(inputs / f"draft_{s}.txt") for s in SIZES if not (inputs / f"draft_{s}.txt").is_file()]
     if missing:
         p.error("inputs missing: " + ", ".join(missing))
-    config = run_config(inputs, Path(a.scripts), a.threads, a.cpu_python, out)
+    lapd_pair = a.lapd_pair if a.phase == "lapd" else None
+    config = run_config(inputs, Path(a.scripts), a.threads, a.cpu_python, out,
+                        lapd_pair, a.lapd_max_tokens)
     problem = snapshot_problem(config, a.phase) or check_run_config(out, config)
     if problem:
         print(f"REFUSED: {problem}", flush=True)
@@ -564,7 +622,8 @@ def main(argv: list[str] | None = None) -> int:
         for label, py in (("main", sys.executable), ("cpu_python", a.cpu_python)):
             tmp = out / f"machine.{label}.tmp.json"
             try:
-                subprocess.run([py, __file__, "--child-machine", str(tmp), a.accelerator],
+                subprocess.run([py, __file__, "--child-machine", str(tmp), a.accelerator,
+                                *_models(lapd_pair).values()],
                                env=child_env(a.accelerator, threads), check=False, timeout=600)
             except subprocess.TimeoutExpired:
                 pass

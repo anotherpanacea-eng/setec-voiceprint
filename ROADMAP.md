@@ -2,9 +2,24 @@
 
 The architectural narrative and the path from MVP to validated framework. Internal working notes (session logs, design discussions, private corpus references) live separately.
 
+## Status reconciliation (2026-12-13)
+
+- **VP-COLAB-1 M1 built.** The [attended notebook](notebooks/README.md)
+  supports surprisal, Binoculars and LAPD with explicit local consent,
+  checkpoint recovery and validated import. M2/M3 GPU parity awaits
+  owner-authorized Colab sessions. Offline acceptance is unchanged.
+
 ## Status reconciliation (2026-12-12)
 
-- The [offline prototype](specs/vp-offline-prototype.md) compares a draft with a local baseline. Use CPU for LuAR on Apple silicon. The [app plan](specs/vp-offline-app.md) still requires LAPD and disconnected real-model acceptance. Packaging and installation remain open.
+- **Spec 84 M1 + Code-Mac M2 built.** `lapd_audit` reports raw and standardized
+  information-weighted alignment imprint for matched checkpoints with
+  cache-only loading (`--local-files-only`), five curated Apache-2.0 pairs
+  (lean `smollm2_360m` / `qwen25_0_5b` through 1B–1.7B), and an opt-in
+  `--phase lapd` hardware harness. Code-Mac 3-repeat offline CPU + MPS
+  measurements (`qwen25_0_5b`) and Apache-2.0 weight verification are recorded
+  in `specs/vp-offline-app.md`; Code-PC measurement and disconnected alpha
+  acceptance remain gated.
+- The [offline prototype](specs/vp-offline-prototype.md) compares a draft with a local baseline. Use CPU for LuAR on Apple silicon. The [app plan](specs/vp-offline-app.md) still requires Code-PC LAPD measurement and disconnected real-model acceptance.
 - Voice distance now withholds the overall drift band when no feature has estimable baseline variance. A measured zero still counts. Surprisal and computed cosine reports count input words separately from model tokens.
 - The restoration packet and revision-writing skills have been removed. Revision post-checks remain available for measurement.
 

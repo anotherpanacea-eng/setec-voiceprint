@@ -278,6 +278,7 @@ class SurprisalBackend:
     # Mirrors ``EmbeddingBackend.device`` / the embedding side's
     # ``--embedding-device``.
     device: str | None = None
+    local_files_only: bool = False
     _model: Any = field(default=None, repr=False, init=False, compare=False)
     _tokenizer: Any = field(default=None, repr=False, init=False, compare=False)
     _alias: str | None = field(default=None, repr=False, init=False, compare=False)
@@ -350,6 +351,15 @@ class SurprisalBackend:
             return torch.device("mps")
         return torch.device("cpu")
 
+    def _pretrained_kwargs(self) -> dict[str, Any]:
+        """Use the same revision and cache policy for inspection and loading."""
+        kwargs: dict[str, Any] = {}
+        if self.revision:
+            kwargs["revision"] = self.revision
+        if self.local_files_only or os.environ.get("SETEC_LOCAL_FILES_ONLY") == "1":
+            kwargs["local_files_only"] = True
+        return kwargs
+
     def _load(self) -> tuple[Any, Any]:
         """Load the causal LM + tokenizer on demand.
 
@@ -380,9 +390,7 @@ class SurprisalBackend:
                 "scripts/calibration/RUNBOOK_tier4_install.md."
             ) from exc
         try:
-            kwargs: dict[str, Any] = {}
-            if self.revision:
-                kwargs["revision"] = self.revision
+            kwargs = self._pretrained_kwargs()
             self._tokenizer = AutoTokenizer.from_pretrained(
                 self.model_id, **kwargs,
             )
@@ -499,6 +507,74 @@ class SurprisalBackend:
             except Exception:  # noqa: BLE001
                 pass
         return self._model, self._tokenizer
+
+    def inspect_tokenizer_and_config(self) -> dict[str, Any]:
+        """Inspect a checkpoint before allocating any model weights."""
+        if os.environ.get("setec_hermetic_backend") == "stub":
+            raise SurprisalBackendError(
+                "setec_hermetic_backend=stub: the surprisal backend is disabled.")
+        try:
+            from transformers import AutoConfig, AutoTokenizer
+
+            kwargs = self._pretrained_kwargs()
+            tokenizer = AutoTokenizer.from_pretrained(self.model_id, **kwargs)
+            config = AutoConfig.from_pretrained(self.model_id, **kwargs)
+        except Exception as exc:
+            raise SurprisalBackendError(
+                f"Failed to inspect tokenizer/config for {self.model_id!r}: {exc}"
+            ) from exc
+        return {
+            "tokenizer": tokenizer,
+            "tokenizer_identity": self._tokenizer_identity(tokenizer, require_vocab=True),
+            "max_position_embeddings": self._context_limit(config),
+        }
+
+    @staticmethod
+    def _context_limit(config: Any) -> int:
+        for key in ("max_position_embeddings", "n_positions", "n_ctx"):
+            value = getattr(config, key, None)
+            if type(value) is int:
+                return value
+        return 1024
+
+    def score_token_ids_window_log_probs(
+        self, token_ids: list[int], *, start: int, end: int,
+    ) -> Any:
+        """One teacher-forced window, returning fp32 next-token log P in nats."""
+        if not (0 <= start < end <= len(token_ids) and end - start >= 2):
+            raise ValueError("Expected an in-bounds window of at least two tokens")
+        model, _ = self._load()
+        if end - start > self._context_limit(model.config):
+            raise ValueError("Window exceeds the loaded model's context")
+        # An added token can exceed the embedding table even when both
+        # tokenizers agree. Reject before an accelerator indexes that table.
+        window = token_ids[start:end]
+        embeddings = model.get_input_embeddings() if hasattr(model, "get_input_embeddings") else None
+        size = getattr(embeddings, "num_embeddings", None)
+        if size is None:
+            size = getattr(model.config, "vocab_size", getattr(model, "vocab_size", None))
+        if size is None or any(type(t) is not int or not 0 <= t < size for t in window):
+            raise ValueError("Token ID outside the loaded model's input embeddings")
+        import torch
+
+        with torch.no_grad():
+            ids = torch.tensor(window, device=self._device, dtype=torch.long)
+            logits = model(ids.unsqueeze(0)).logits
+            return torch.log_softmax(logits[0, :-1, :].float(), dim=-1)
+
+    def unload(self) -> None:
+        """Release weights between passes, retaining loaded dtype provenance."""
+        import gc
+        import sys
+
+        self._model = None
+        gc.collect()
+        torch = sys.modules.get("torch")
+        if torch is not None:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            if hasattr(torch, "mps") and torch.backends.mps.is_available():
+                torch.mps.empty_cache()
 
     def score_text(
         self, text: str, *, return_top_k: int = 0,
@@ -931,9 +1007,14 @@ class SurprisalBackend:
         cross-perplexity — they can match while ``vocab_sha256``
         differs, and vice versa.
         """
+        _, tokenizer = self._load()
+        return self._tokenizer_identity(tokenizer)
+
+    @staticmethod
+    def _tokenizer_identity(tokenizer: Any, *, require_vocab: bool = False) -> dict[str, Any]:
         import hashlib
         import json
-        _, tokenizer = self._load()
+
         vocab_size = getattr(tokenizer, "vocab_size", None)
         if vocab_size is None:
             try:
@@ -949,6 +1030,8 @@ class SurprisalBackend:
         vocab_sha256: str | None = None
         try:
             vocab_dict = tokenizer.get_vocab()
+            if require_vocab and (not isinstance(vocab_dict, dict) or not vocab_dict):
+                raise ValueError("Missing tokenizer vocabulary")
             vocab_bytes = json.dumps(
                 vocab_dict, sort_keys=True, ensure_ascii=False,
             ).encode("utf-8")

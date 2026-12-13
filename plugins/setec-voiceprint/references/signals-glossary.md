@@ -728,6 +728,11 @@ The offline handbook builds its searchable path inventory directly from these me
 
 ## Related references
 
+- `lapd_audit` (`lapd_alignment_discrepancy`) — RAI measures the observed
+  base-to-aligned log-likelihood change in nats. LAPD expresses the
+  information-weighted change relative to its conditional expectation under
+  the base model, in reference standard deviations. Both depend on the model
+  pair and are uncalibrated. See [Wu et al. (2026)](https://arxiv.org/abs/2604.16923v2).
 - `s5_distance` (`voice-distance`) — the locked six-family S5 measurement used
   by beat-matched parallel rendering: Burrows Delta for character 3/4/5-grams,
   POS trigrams, dependency n-grams, and punctuation, followed by their unweighted
