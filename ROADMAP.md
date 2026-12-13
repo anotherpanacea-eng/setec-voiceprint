@@ -2,6 +2,13 @@
 
 The architectural narrative and the path from MVP to validated framework. Internal working notes (session logs, design discussions, private corpus references) live separately.
 
+## Status reconciliation (2026-12-13)
+
+- **VP-COLAB-1 M1 built.** The [attended notebook](notebooks/README.md)
+  supports surprisal, Binoculars and LAPD with explicit local consent,
+  checkpoint recovery and validated import. M2/M3 GPU parity awaits
+  owner-authorized Colab sessions. Offline acceptance is unchanged.
+
 ## Status reconciliation (2026-12-12)
 
 - **Spec 84 M1 + Code-Mac M2 built.** `lapd_audit` reports raw and standardized
