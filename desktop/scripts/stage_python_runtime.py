@@ -110,7 +110,8 @@ def main():
     parser.add_argument("--archive", type=Path,
                         help="Use an already downloaded archive instead of fetching it")
     parser.add_argument("--requirements", type=Path, action="append",
-                        help="Requirements file (repeatable); default: the plugin's core requirements")
+                        help="Requirements file (repeatable); default: the plugin's core "
+                        "requirements plus desktop/requirements-models.txt (torch, transformers)")
     parser.add_argument("--no-spacy-model", action="store_true",
                         help="Skip the en_core_web_sm pipeline")
     args = parser.parse_args()
@@ -122,7 +123,8 @@ def main():
     out_dir = args.out_dir.expanduser().resolve()
     if out_dir.exists() and any(out_dir.iterdir()):
         parser.error(f"{out_dir} is not empty. Choose a fresh --out-dir.")
-    requirements = args.requirements or [PLUGIN / "requirements.txt"]
+    requirements = args.requirements or [PLUGIN / "requirements.txt",
+                                          DESKTOP / "requirements-models.txt"]
 
     out_dir.mkdir(parents=True, exist_ok=True)
     try:

@@ -129,11 +129,12 @@ executable may already carry a linker-generated ad-hoc signature.
 
 [stage_python_runtime.py](scripts/stage_python_runtime.py) downloads the
 pinned python-build-standalone CPython 3.12 build, checks its SHA-256, and
-installs the core requirements and the `en_core_web_sm` pipeline with that
-interpreter's own pip. Run it on the platform you stage for: macOS arm64, or
+installs the core requirements, the `en_core_web_sm` pipeline and
+[requirements-models.txt](requirements-models.txt) (torch, transformers and
+einops for LuAR, surprisal and LAPD) with that interpreter's own pip. Run it on the platform you stage for: macOS arm64, or
 Windows x64 (where the runtime holds `python.exe`). `--archive PATH` uses an
 already downloaded archive, and `--requirements FILE` (repeatable) replaces
-the core requirements file.
+both requirements files, for example to stage the core runtime alone.
 
 ```sh
 python3 desktop/scripts/stage_python_runtime.py --out-dir "$STAGING"
@@ -141,7 +142,9 @@ python3 desktop/scripts/package_macos_app.py --python-runtime "$STAGING/python" 
 ```
 
 `package_macos_app.py --stage-python` does both steps in one run, staging
-into a temporary directory. On macOS arm64 the core runtime is about 300 MB.
+into a temporary directory. On macOS arm64 the runtime is about 980 MB with
+torch and 300 MB without, and the assembled app about 1 GB. Model weights stay
+in the Hugging Face cache, outside the app.
 The shell runs the sidecar with `-I -B`, so the bundle is never written to.
 
 ### Third-party notices and SBOMs
