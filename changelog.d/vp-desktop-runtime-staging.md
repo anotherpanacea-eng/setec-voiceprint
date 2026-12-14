@@ -9,4 +9,4 @@ gains `--stage-python` and `--licenses`. `desktop/scripts/third_party_licenses.p
 cargo-cyclonedx), the CPython build and its bundled libraries, and every installed
 Python package. The assembler no longer copies the plugin's `tests/` tree
 (7.9 MB of fixtures whose paths overflow Windows' 260-character limit). The shell now runs the sidecar with `-B` so a signed bundle is never
-written to, and the desktop crate declares `GPL-3.0-or-later`.
+written to, a nonempty `SETEC_PYTHON` now overrides the bundled runtime, and the desktop crate declares `GPL-3.0-or-later`.

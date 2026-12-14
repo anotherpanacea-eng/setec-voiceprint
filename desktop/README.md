@@ -20,9 +20,11 @@ export setec_hermetic_backend=stub
 cargo run --offline --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The shell looks first for `python/bin/python3` in app resources
-(`python/python.exe` on Windows), then a nonempty `SETEC_PYTHON`, then
-`python3` (`python` on Windows). It runs the sidecar
+The shell uses a nonempty `SETEC_PYTHON` first, so your own environment
+(for example one with torch already installed) overrides the bundled runtime.
+Otherwise it uses `python/bin/python3` in app resources (`python/python.exe`
+on Windows), then `python3` (`python` on Windows). An override environment
+needs the core dependencies too. It runs the sidecar
 with isolated Python and passes the bundled plugin root explicitly. The
 standalone CLI uses `--plugin-root PATH` before the subcommand, then
 `SETEC_PLUGIN_ROOT`, then the repository plugin. Health reads plugin metadata.
