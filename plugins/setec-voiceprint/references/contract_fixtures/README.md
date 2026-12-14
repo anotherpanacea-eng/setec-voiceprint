@@ -8,7 +8,7 @@ surface, plus a stdlib-only reference fake. Implements R5 of
 
 | File | Purpose |
 |---|---|
-| `<surface>.json` × 19 | One canonical envelope per consumer surface — the pinned contract. |
+| `<surface>.json` | One canonical envelope per consumer surface — the pinned contract. |
 | `fake_setec.py` | Stdlib-only CLI that prints a surface's golden envelope. The consumer vendors a pinned copy to test its parser without SETEC's heavy deps. |
 | `semver_parser_cases.json` | `setec-consumer-client-contract.md` C1.1 — closed `{input, result, error}` rows both consumers pin their shared-client version parser tests against. |
 | `warning_classifier_coverage.json` | C1.2 — closed `{case_id, text, expected_consumer_tier, producer_disposition}` rows: one per `RELIABILITY_PATTERNS` branch plus one unmatched case. `producer_disposition` is `live_emission` (bound to a real row in `warning_producer_emissions.json`) or honest `classifier_only` (synthetic text). |
@@ -16,10 +16,12 @@ surface, plus a stdlib-only reference fake. Implements R5 of
 | `consumer_contract.json` | C2.1 — the worked exemplar of the manifest `contract` block (manifest_schema_version 0.4.0), for canonical-byte comparison. |
 | `README.md` | This file. |
 
-The nineteen surfaces (the `capabilities.d/` fragments carrying
-`min_setec_version` + a non-empty `consumers:` list; some serve both consumers):
+The generator registers the following surface envelopes. Run
+`python3 plugins/setec-voiceprint/scripts/gen_contract_fixtures.py --list`
+for the current list.
 
 ```
+surprisal_audit                                         (task_surface: smoothing_diagnosis)
 variance_audit  manuscript_audit  repetition_audit       (task_surface: smoothing_diagnosis)
 voice_distance  voice_profile  pov_voice_profile
 punctuation_cadence_audit  idiolect_detector

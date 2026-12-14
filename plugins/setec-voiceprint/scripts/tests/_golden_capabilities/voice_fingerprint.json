@@ -44,6 +44,16 @@
       "required": false
     },
     {
+      "flag": "--revision",
+      "type": "string",
+      "required": false
+    },
+    {
+      "flag": "--local-files-only",
+      "type": "bool",
+      "required": false
+    },
+    {
       "flag": "--json",
       "type": "bool",
       "required": false

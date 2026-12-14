@@ -384,7 +384,10 @@ def _parse_args(argv):
     parser.add_argument("--aligned")
     parser.add_argument("--base-revision")
     parser.add_argument("--aligned-revision")
-    parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="auto")
+    # fp32 by default: "auto" picks bf16 on CUDA/ROCm, which moved lapd_score by
+    # 0.29 on Code-PC; fp32 agrees across GPU, CPU and MPS within 0.0006.
+    parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="fp32",
+                        help="fp32 by default; lower precision shifts the score")
     parser.add_argument("--device")
     parser.add_argument("--local-files-only", action="store_true",
                         help="Use only local files or cached checkpoints (SETEC_LOCAL_FILES_ONLY=1)")

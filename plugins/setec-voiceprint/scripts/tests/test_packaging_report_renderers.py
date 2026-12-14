@@ -117,7 +117,9 @@ def test_copied_explain_file_stdin_output_and_invalid_input(copied_reporters):
     result = _run(copied_reporters, script, "-", stdin=json.dumps(unknown))
     assert result.returncode == 0, result.stderr
     assert "unknown_fixture_surface" in result.stdout and "Invented unavailable warning" in result.stdout
-    assert "evidence with a stated scope" in result.stdout and "`fixture`" not in result.stdout
+    # A refusal gets the check-your-input step, not the evidence-scope default (#890).
+    assert "did **not** produce a result" in result.stdout
+    assert "Check the input" in result.stdout and "`fixture`" not in result.stdout
     output = outside / "explanation.md"
     result = _run(copied_reporters, script, good, "--out", output)
     assert result.returncode == 0 and result.stdout == ""

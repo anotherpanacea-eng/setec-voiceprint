@@ -92,7 +92,7 @@ def _stub_encoder(monkeypatch: pytest.MonkeyPatch):
     Guarantees no real weights are touched."""
     monkeypatch.setattr(
         vf, "_load_encoder",
-        lambda model, device=None: _StubEncoder(model_id=model),
+        lambda model, device=None, **kwargs: _StubEncoder(model_id=model),
     )
 
 
@@ -402,7 +402,7 @@ def test_star_loads_lazily_by_default(monkeypatch):
 
 
 def test_star_run_records_its_model_and_caveat(tmp_path, monkeypatch, capsys):
-    def _loader(model, device=None):
+    def _loader(model, device=None, **kwargs):
         return _StubEncoder(model_id=vf.MODEL_ALIASES.get(model, model))
 
     monkeypatch.setattr(vf, "_load_encoder", _loader)
@@ -417,3 +417,45 @@ def test_star_run_records_its_model_and_caveat(tmp_path, monkeypatch, capsys):
     luar = vf._claim_license(model_id=vf.MODEL_ALIASES["luar"], mode="single")
     star = vf._claim_license(model_id=vf.MODEL_ALIASES["star"], mode="single")
     assert luar.does_not_license == star.does_not_license
+
+
+@pytest.mark.parametrize("model,env,flags", [
+    ("luar", "", ["--local-files-only"]),
+    ("luar", "1", []),
+    ("styledistance", " Yes ", []),
+    ("star", "TRUE", []),
+    ("wegmann", "", ["--local-files-only"]),
+])
+def test_cli_pins_encoder_and_tokenizer_offline(model, env, flags, tmp_path, monkeypatch, capsys):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("SETEC_LOCAL_FILES_ONLY", env)
+    tokenizer, weights, sentence = Mock(), Mock(), Mock()
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
+        AutoTokenizer=SimpleNamespace(from_pretrained=tokenizer),
+        AutoModel=SimpleNamespace(from_pretrained=weights),
+    ))
+    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=sentence))
+
+    # Stop before tensor operations, after the actual lazy load calls.
+    def load(*args, **kwargs):
+        encoder = _REAL_LOAD_ENCODER(*args, **kwargs)
+        encoder._load()
+        return _StubEncoder(encoder.model_id)
+
+    monkeypatch.setattr(vf, "_load_encoder", load)
+    src = _write(tmp_path, "draft.txt", _multi_para_text())
+    assert vf.main([str(src), "--model", model, "--revision", "abc123", "--device", "cpu",
+                    "--json", *flags]) == 0
+    assert json.loads(capsys.readouterr().out)["results"]["revision"] == "abc123"
+    for loader in ([sentence] if model == "wegmann" else [tokenizer, weights]):
+        assert loader.call_args.args == (vf.MODEL_ALIASES[model],)
+        kwargs = loader.call_args.kwargs
+        assert kwargs["local_files_only"] is True and kwargs["revision"] == "abc123"
+        if model == "wegmann":
+            assert kwargs["device"] == "cpu"
+        else:
+            assert kwargs.get("trust_remote_code", False) is (model != "star")
