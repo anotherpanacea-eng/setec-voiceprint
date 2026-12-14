@@ -4,10 +4,27 @@
 Acquires substantive regulatory comments into the ``regulatory_comment``
 population baseline. Mirrulations is the public AWS Open Data mirror of
 regulations.gov; it has pre-extracted the text of comment PDF attachments to
-``.txt`` in its S3 bucket. Substantive comments are almost always uploaded as
-attachments on organizational letterhead, so filtering to the extracted-text
-``.txt`` is itself the "PDF-attachments-only" filter — the one-line web-form
-comments have no attachment and so no extracted text.
+``.txt`` in its S3 bucket. Filtering to the extracted-text ``.txt`` drops the
+one-line web-form comments (no attachment, so no extracted text), but an
+attachment is not always an organizational letter. Two content filters run
+on the extracted text before preprocessing:
+
+  ``email-wrapper``             a forwarded web-form email (From:/Sent:/To:/
+                                Subject: style headers plus an email address
+                                near the top) — typically a private
+                                individual's name and address.
+  ``likely-prior-publication``  an attached prior publication (white paper,
+                                journal article) rather than a comment: two
+                                or more publication signals (copyright, DOI,
+                                ISBN/ISSN, Abstract / References headings,
+                                "white paper" label, journal volume) and no
+                                comment-letter marker (docket, proposed rule,
+                                salutation) in the opening.
+
+Both skip by default and are counted under ``skipped_filtered`` with those
+reason codes; ``--flagged-content keep`` keeps them and lists the flags in
+the sidecar's ``content_flags`` instead. The pdfminer text is hard-wrapped,
+so it is reflowed into blank-line paragraphs before preprocessing.
 
 Acquisition is: list the extracted-text keys for operator-chosen dockets ->
 read each ``.txt`` -> pipeline. No PDF parsing, no API key (anonymous public
@@ -31,7 +48,14 @@ lists no extracted text and acquires nothing. The default
 ``--dry-run`` before a bulk pull (see references/acquire-corpus-pattern.md).
 The opt-in --metadata-mode standard verifies the comment JSON/attachment
 join and records source dates in the private sidecar; off is the default.
-Neither mode infers an authored date. See
+In standard mode the manifest ``date_written`` is the agency **received**
+date (``receiveDate``), falling back to the **posted** date when received
+is missing or invalid; ``--date-written-from posted`` uses the posted date
+only and ``none`` keeps it absent. The calendar day is taken in the
+timestamp's own UTC offset. The sidecar's ``date_written_basis`` names the
+field used. This is the latest date by which the comment existed, not a
+proven composition date (the receipt keeps ``authored_date_proven: false``).
+Off mode has no metadata and leaves ``date_written`` absent. See
 references/mirrulations-metadata-provenance.md.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/<register>/
@@ -69,7 +93,9 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_mirrulations"
-SCRAPER_VERSION = "1.2"
+# 1.3: reflowed text (content hashes differ from 1.2 for the same object),
+# content filters, and standard-mode date_written.
+SCRAPER_VERSION = "1.3"
 
 METADATA_MAX_BYTES = 2 * 1024 * 1024
 _METADATA_REASONS = frozenset({
@@ -282,6 +308,8 @@ class ItemMeta:
     metadata_receipt: MetadataReceipt | None = field(
         default=None, repr=False, compare=False,
     )
+    # Content-filter flags kept under --flagged-content keep (sidecar only).
+    content_flags: list[str] = field(default_factory=list, compare=False)
 
 
 @dataclass
@@ -308,6 +336,8 @@ class ProcessOptions:
     strip_aggressive: bool
     acquired_via: str
     language_status: str = "unknown"
+    date_written_from: str = "received"   # received | posted | none
+    flagged_content: str = "skip"         # skip | keep
 
 
 # ---- Bounded metadata join ----------------------------------------
@@ -502,6 +532,195 @@ def _source_metadata(
     }
 
 
+def date_written_from_metadata(
+    source_metadata: dict[str, Any], preference: str,
+) -> tuple[_dt.date | None, str | None]:
+    """Return ``(date_written, basis)`` from a verified receipt.
+
+    ``received`` uses the agency receipt date and falls back to the posted
+    date; ``posted`` uses the posted date only; ``none`` returns no date.
+    The day is the calendar date in the timestamp's own UTC offset.
+    """
+    order = {
+        "received": ("received", "posted"),
+        "posted": ("posted",),
+        "none": (),
+    }[preference]
+    reported = source_metadata.get("reported_dates")
+    if not isinstance(reported, dict):
+        return None, None
+    for basis in order:
+        entry = reported.get(basis)
+        if isinstance(entry, dict) and entry.get("status") == "valid":
+            value = entry.get("value")
+            try:
+                return _dt.datetime.fromisoformat(
+                    value.replace("Z", "+00:00")
+                ).date(), basis
+            except (AttributeError, ValueError):
+                continue
+    return None, None
+
+
+# ---- Content filters ----------------------------------------------
+
+_EMAIL_ADDRESS_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_EMAIL_HEADER_RE = re.compile(r"^\s*(From|Sent|To|Cc|Subject|Date)\s*:", re.IGNORECASE)
+_EMAIL_HEADER_WINDOW = 40  # non-blank lines inspected at the top
+_PUBLICATION_SIGNALS = {
+    "copyright": re.compile(
+        r"(?:©|\(c\)|\bcopyright\b)\s*(?:\d{4}|by\b)|\ball rights reserved\b",
+        re.IGNORECASE,
+    ),
+    "doi": re.compile(r"\bdoi(?:\.org/|:\s*)10\.\d{4,}/", re.IGNORECASE),
+    "isbn_issn": re.compile(r"\bIS[BS]N(?:-1[03])?:?\s*[0-9][0-9X-]{6,}", re.IGNORECASE),
+    "abstract_heading": re.compile(r"(?m)^\s*Abstract\s*$"),
+    "references_heading": re.compile(r"(?m)^\s*(?:References|Bibliography|Works Cited)\s*$"),
+    "journal_volume": re.compile(r"\bJournal of\b[^\n]{0,120}\bVol(?:ume)?\.?\s*\d+", re.IGNORECASE),
+}
+_PAPER_LABEL_RE = re.compile(
+    r"\b(?:white|working|discussion|policy|research) paper\b|\btechnical report\b",
+    re.IGNORECASE,
+)
+_OPENING_CHARS = 3000
+_COMMENT_MARKER_RE = re.compile(
+    r"\bdocket\b|\bproposed (?:rule|rulemaking)\b|\bnotice of proposed\b"
+    r"|\bcomments? (?:on|regarding|in response)\b"
+    r"|\bDear (?:Administrator|Secretary|Director|Commissioner|Sir|Madam|Ms|Mr|Dr)\b"
+    r"|\b[A-Z]{2,}-[A-Z0-9]{2,}-\d{4}-\d{4}\b",
+    re.IGNORECASE,
+)
+
+
+def email_wrapper_headers(text: str) -> list[str]:
+    """Header names when the text opens as a forwarded email, else ``[]``.
+
+    Needs, within the first non-blank lines, a ``From:`` line and at least
+    two more of Sent/To/Cc/Subject/Date, plus an email address either on a
+    header line or (with an Outlook-style ``Sent:`` header) anywhere nearby.
+    A memo-format letter (To/From/Date/Subject with no address on those
+    lines and no ``Sent:``) is not a wrapper, even with an address in its
+    letterhead.
+    """
+    lines = [ln for ln in text.splitlines() if ln.strip()][:_EMAIL_HEADER_WINDOW]
+    names: set[str] = set()
+    address_on_header = False
+    for ln in lines:
+        m = _EMAIL_HEADER_RE.match(ln)
+        if m:
+            names.add(m.group(1).title())
+            address_on_header = address_on_header or bool(_EMAIL_ADDRESS_RE.search(ln))
+    if "From" not in names or len(names) < 3:
+        return []
+    if not address_on_header and not (
+        "Sent" in names and any(_EMAIL_ADDRESS_RE.search(ln) for ln in lines)
+    ):
+        return []
+    return sorted(names)
+
+
+def prior_publication_signals(text: str) -> list[str]:
+    """Publication signals when the text reads as an attached publication.
+
+    Two or more signals and no comment-letter marker in the opening.
+    """
+    opening = text[:_OPENING_CHARS]
+    if _COMMENT_MARKER_RE.search(opening):
+        return []
+    signals = [name for name, rx in _PUBLICATION_SIGNALS.items() if rx.search(text)]
+    if _PAPER_LABEL_RE.search(opening[:2000]):
+        signals.append("paper_label")
+    return sorted(signals) if len(signals) >= 2 else []
+
+
+# ---- Hard-wrap reflow ---------------------------------------------
+# Duplicated from acquire_everycrsreport.py because this change may not edit
+# the shared acquisition_core module. Keep the two copies identical until it
+# moves there.
+_TERMINAL_END_RE = re.compile(r"[.!?:;][\"'”’)\]]*$")
+_CONNECTOR_END_RE = re.compile(
+    r"(?:,|\b(?:a|an|and|are|as|at|be|between|but|by|for|from|in|into|is|"
+    r"its|nor|of|on|or|over|than|that|the|their|these|this|to|under|was|"
+    r"were|which|who|with))$",
+    re.IGNORECASE,
+)
+_LIST_ITEM_RE = re.compile(
+    r"^(?:[•▪◦●·*–—-]\s|\(?\d{1,2}[.)]\s|\([a-z]{1,3}\)\s)"
+)
+_BARE_NUMBER_LINE_RE = re.compile(
+    r"^(?:(?:page\s+)?\d{1,3}(?:\s+of\s+\d{1,3})?|-\s*\d{1,3}\s*-)$", re.IGNORECASE,
+)
+_HEADING_MAX_WORDS = 12
+_UNWRAPPED_LINE_CHARS = 160
+
+
+def _looks_like_heading(line: str, next_line: str | None, max_chars: float) -> bool:
+    if _TERMINAL_END_RE.search(line) or _CONNECTOR_END_RE.search(line):
+        return False
+    if len(line.split()) > _HEADING_MAX_WORDS or len(line) >= max_chars:
+        return False
+    if not (line[0].isupper() or line[0].isdigit()):
+        return False
+    return next_line is None or not next_line[0].islower()
+
+
+def reflow_hard_wraps(text: str) -> str:
+    """Join hard-wrapped lines into paragraphs, one blank line between them.
+
+    See acquire_everycrsreport.reflow_hard_wraps for the rules.
+    """
+    entries: list[tuple[str, bool]] = []
+    gap = False
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            gap = True
+            continue
+        if _BARE_NUMBER_LINE_RE.match(line):
+            continue
+        entries.append((line, gap))
+        gap = False
+    if not entries:
+        return ""
+    widths = sorted(len(line) for line, _ in entries if len(line.split()) >= 4)
+    wrap_width = widths[int(0.8 * (len(widths) - 1))] if widths else 0
+    hard_wrapped = 0 < wrap_width <= _UNWRAPPED_LINE_CHARS
+    max_heading_chars = 0.85 * wrap_width if hard_wrapped else float("inf")
+
+    def continues(current: list[str], line: str, nxt: str | None, gap_before: bool) -> bool:
+        prev = current[-1]
+        if _LIST_ITEM_RE.match(line):
+            return False
+        if _CONNECTOR_END_RE.search(prev):
+            return True
+        if len(current) == 1 and _looks_like_heading(prev, line, max_heading_chars):
+            return False
+        if _looks_like_heading(line, nxt, max_heading_chars):
+            return False
+        if not _TERMINAL_END_RE.search(prev):
+            return True
+        if gap_before or not hard_wrapped:
+            return False
+        return len(prev) >= 0.7 * wrap_width
+
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for i, (line, gap_before) in enumerate(entries):
+        nxt = entries[i + 1][0] if i + 1 < len(entries) else None
+        if current and continues(current, line, nxt, gap_before):
+            prev = current[-1]
+            if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
+                current[-1] = prev + line
+            else:
+                current.append(line)
+            continue
+        if current:
+            paragraphs.append(" ".join(current))
+        current = [line]
+    paragraphs.append(" ".join(current))
+    return "\n\n".join(paragraphs)
+
+
 # ---- Discovery + extraction ---------------------------------------
 
 
@@ -530,12 +749,14 @@ def extract_one(
 ) -> tuple[str, str, str, _dt.date | None]:
     """Read the object and decode its text. ``("", …)`` skips on missing/empty."""
     item.metadata_receipt = None
+    item.content_flags = []
     data = store.get_bytes(item.locator)
     if not data:
         return "", "", "", None
     text = data.decode("utf-8", "replace")
     if not text.strip():
         return "", "", "", None
+    date = None
     if options.metadata_mode == "standard":
         evidence = _source_metadata(item.locator, data, options, store)
         item.metadata_receipt = MetadataReceipt(
@@ -549,7 +770,10 @@ def extract_one(
             source_metadata=evidence,
             source_metadata_sha256=_source_metadata_digest(evidence),
         )
-    return text, item.title or "untitled", options.author or DEFAULT_AUTHOR, None
+        date, _basis = date_written_from_metadata(
+            evidence, options.date_written_from,
+        )
+    return text, item.title or "untitled", options.author or DEFAULT_AUTHOR, date
 
 
 # ---- Per-comment processing ---------------------------------------
@@ -613,13 +837,20 @@ def process_one_item(
     options: ProcessOptions,
     summary: ac.RunSummary,
 ) -> Optional[ac.AcquiredPiece]:
-    """Preprocess -> length-gate -> hash -> dedupe -> piece. Mutates summary."""
+    """Filter -> reflow -> preprocess -> length-gate -> hash -> dedupe -> piece.
+
+    Mutates summary. In standard mode ``date`` must be the date the verified
+    receipt yields under ``options.date_written_from``.
+    """
     completed = False
     try:
         if options.metadata_mode == "standard":
             receipt = _require_receipt(item, options, stage="fetched")
+            expected_date, _basis = date_written_from_metadata(
+                receipt.source_metadata, options.date_written_from,
+            )
             if (
-                date is not None
+                date != expected_date
                 or receipt.decoded_body_sha256
                 != hashlib.sha256(body_text.encode("utf-8")).hexdigest()
             ):
@@ -634,8 +865,23 @@ def process_one_item(
             )
             return None
 
+        # Content filters. Details name matched signals only, never text.
+        flags: list[tuple[str, str]] = []
+        headers = email_wrapper_headers(body_text)
+        if headers:
+            flags.append(("email-wrapper", "headers=" + ",".join(headers)))
+        signals = prior_publication_signals(body_text)
+        if signals:
+            flags.append(("likely-prior-publication", "signals=" + ",".join(signals)))
+        if flags and options.flagged_content == "skip":
+            reason, detail = flags[0]
+            summary.skipped_filtered += 1
+            summary.log_skip(reason=reason, url=item.locator, detail=detail)
+            return None
+        item.content_flags = [reason for reason, _ in flags]
+
         cleaned, prep_meta = ac.preprocess_text(
-            body_text,
+            reflow_hard_wraps(body_text),
             rules=options.strip_rules,
             allow_non_prose=options.allow_non_prose,
             strip_aggressive=options.strip_aggressive,
@@ -708,18 +954,24 @@ def emit_piece(
 ) -> None:
     """Write piece + sidecar + manifest entry. No-op for dry-run."""
     try:
-        extra_meta = None
+        extra_meta: dict[str, Any] = {}
         if options.metadata_mode == "standard":
             if item is None:
                 raise MetadataSkip("metadata-custody-mismatch")
             receipt = _require_receipt(item, options, stage="processed")
+            expected_date, basis = date_written_from_metadata(
+                receipt.source_metadata, options.date_written_from,
+            )
             if (
                 receipt.piece_source_url != piece.source_url
                 or receipt.piece_content_hash != piece.content_hash
-                or piece.date_written is not None
+                or piece.date_written != expected_date
             ):
                 raise MetadataSkip("metadata-custody-mismatch")
-            extra_meta = {"source_metadata": receipt.source_metadata}
+            extra_meta["source_metadata"] = receipt.source_metadata
+            extra_meta["date_written_basis"] = basis
+        if item is not None and item.content_flags:
+            extra_meta["content_flags"] = list(item.content_flags)
         if options.dry_run:
             sys.stderr.write(
                 f"  [dry-run] would write {piece.filename_stem()} "
@@ -729,7 +981,7 @@ def emit_piece(
             return
         text_path, _meta_path = ac.write_piece(
             piece, output_dir=options.output_dir, scraper_version=SCRAPER_VERSION,
-            extra_meta=extra_meta,
+            extra_meta=extra_meta or None,
         )
         entry = ac.compose_manifest_entry(
             piece, text_path=text_path,
@@ -777,6 +1029,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=("off (default): current text-only route; standard: verify the "
               "Mirrulations comment JSON/attachment join and write a "
               "source-metadata receipt to the private sidecar."),
+    )
+    p.add_argument(
+        "--date-written-from", choices=["received", "posted", "none"],
+        default="received",
+        help=("Standard metadata mode only: which source date becomes the "
+              "manifest date_written. received (default) uses the agency "
+              "receiveDate and falls back to postedDate; posted uses "
+              "postedDate only; none leaves date_written absent."),
+    )
+    p.add_argument(
+        "--flagged-content", choices=["skip", "keep"], default="skip",
+        help=("What to do with text flagged as a forwarded web-form email "
+              "(email-wrapper) or an attached prior publication "
+              "(likely-prior-publication). skip (default) counts it under "
+              "the filter skips; keep writes it and lists the flags in the "
+              "sidecar's content_flags."),
     )
 
     # Persona / impostor metadata.
@@ -899,6 +1167,8 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         strip_aggressive=args.strip_aggressive,
         acquired_via=acquired_via,
         language_status=getattr(args, "language_status", "unknown"),
+        date_written_from=getattr(args, "date_written_from", "received"),
+        flagged_content=getattr(args, "flagged_content", "skip"),
     )
 
 

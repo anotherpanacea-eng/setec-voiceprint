@@ -13,14 +13,25 @@ not argument-shaped. So:
     fullText is plain text, so there is no PDF/OCR and no HTML parsing.
 
 Works that OpenAlex surfaces but CORE has no full text for are skipped
-(``no-fulltext``). The discipline filter is OpenAlex's — a wrong filter
+(``no-fulltext``). CORE's keyless placeholder text ("Not available for
+public API users.") is skipped as ``core-public-placeholder``, and the run
+stops after ``CORE_PLACEHOLDER_STOP`` of them in a row. An HTTP 429 from
+CORE is retried for the same DOI after an exponential backoff
+(``--core-backoff-seconds``, doubling); after ``--core-max-429``
+consecutive 429s the DOI is skipped as ``core-rate-limited`` and the run
+stops with exit 1. The discipline filter is OpenAlex's — a wrong filter
 ingests STEM, so the operator owns ``--openalex-filter`` and should verify
 hit counts and CORE coverage with ``--dry-run`` before a bulk pull
 (see references/acquire-corpus-pattern.md).
 
 CORE requires an api.core.ac.uk key: ``--api-key`` else ``$CORE_API_KEY``.
-The key is added only at the fetch boundary; the stored ``source_url`` is
-the clean DOI URL, so the credential never lands in the corpus manifest.
+Without one the run stops before any request (exit 2), because nothing
+could be acquired. OpenAlex takes an optional key from
+``$OPENALEX_API_KEY`` only (no flag, so it stays out of shell history),
+sent as the documented ``api_key`` query parameter. Both keys are added
+only at the fetch boundary; the stored ``source_url`` is the clean DOI
+URL, so a credential never lands in the corpus manifest, and both are
+redacted from anything this run writes to stderr or the summary.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/
 <register>/<persona>/`` and the privacy guard refuses paths outside any
@@ -47,8 +58,10 @@ import argparse
 import datetime as _dt
 import json
 import os
+import contextlib
 import re
 import sys
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,6 +80,13 @@ DEFAULT_SINCE = "2000-01-01"
 DEFAULT_UNTIL = "2021-12-31"
 PAGE_SIZE = 100
 MAX_PAGES = 10000
+OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
+DEFAULT_CORE_BACKOFF_SECONDS = 30.0
+DEFAULT_CORE_MAX_429 = 3
+# Consecutive keyless-placeholder responses before the run stops: the key in
+# use evidently does not unlock full text, so nothing will be acquired.
+CORE_PLACEHOLDER_STOP = 10
+_CORE_PLACEHOLDER_RE = re.compile(r"not available for public api users", re.IGNORECASE)
 
 # Default OpenAlex filter: CC-licensed open-access research articles, not
 # retracted, in the Social Sciences domain (id 2 — covers law, political
@@ -118,6 +138,56 @@ class ProcessOptions:
     strip_rules: str | None
     strip_aggressive: bool
     acquired_via: str
+    openalex_api_key: str = ""
+    core_backoff_seconds: float = DEFAULT_CORE_BACKOFF_SECONDS
+    core_max_429: int = DEFAULT_CORE_MAX_429
+
+
+class CoreSkip(Exception):
+    """CORE answered, but not with usable full text (a fixed reason code)."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
+
+
+# ---- Secret redaction ---------------------------------------------
+
+
+def _redact(text: str, secrets: Iterable[str]) -> str:
+    for secret in secrets:
+        if secret:
+            for form in {secret, urllib.parse.quote_plus(secret), urllib.parse.quote(secret, safe="")}:
+                text = text.replace(form, "[REDACTED]")
+    return text
+
+
+class _RedactingStream:
+    """Stream proxy that masks secrets in everything written through it.
+
+    The shared fetcher prints the full request URL on a network error, and
+    the URL carries the api_key query parameter.
+    """
+
+    def __init__(self, stream: Any, secrets: list[str]) -> None:
+        self._stream = stream
+        self._secrets = secrets
+
+    def write(self, text: str) -> int:
+        return self._stream.write(_redact(text, self._secrets))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
+@contextlib.contextmanager
+def _stderr_redacting(secrets: list[str]) -> Iterator[None]:
+    original = sys.stderr
+    sys.stderr = _RedactingStream(original, [s for s in secrets if s])
+    try:
+        yield
+    finally:
+        sys.stderr = original
 
 
 # ---- URL + parse helpers ------------------------------------------
@@ -175,14 +245,27 @@ def _core_doi_search_url(doi: str) -> str:
 
 
 def _iter_openalex(
-    filter_str: str, fetcher: ac.Fetcher,
+    filter_str: str, fetcher: ac.Fetcher, api_key: str = "",
 ) -> Iterator[dict[str, Any]]:
-    """Yield OpenAlex works, following cursor pagination, bounded by MAX_PAGES."""
+    """Yield OpenAlex works, following cursor pagination, bounded by MAX_PAGES.
+
+    A non-empty ``api_key`` is added as the ``api_key`` query parameter at
+    the fetch boundary only.
+    """
     cursor: str | None = "*"
     pages = 0
     while cursor and pages < MAX_PAGES:
-        result = fetcher.fetch(_openalex_works_url(filter_str, cursor=cursor))
+        url = _openalex_works_url(filter_str, cursor=cursor)
+        if api_key:
+            url = _add_query(url, api_key=api_key)
+        result = fetcher.fetch(url)
         if not result.ok or not result.text:
+            # Say why discovery ended (e.g. 429 once the keyless daily budget
+            # is spent); the URL is not printed because it may carry the key.
+            sys.stderr.write(
+                f"  OpenAlex returned HTTP {result.status} on page {pages + 1}; "
+                "discovery stopped.\n"
+            )
             return
         try:
             data = json.loads(result.text)
@@ -210,7 +293,7 @@ def discover_items(
         f",from_publication_date:{since.isoformat()}"
         f",to_publication_date:{until.isoformat()}"
     )
-    for work in _iter_openalex(filter_str, fetcher):
+    for work in _iter_openalex(filter_str, fetcher, options.openalex_api_key):
         doi = _bare_doi(work.get("doi") or "")
         if not doi:
             continue  # no DOI → can't join to CORE
@@ -233,12 +316,16 @@ def _core_fulltext(
     """Fetch the CORE record for ``doi`` and return its fullText, or None.
 
     The api_key is added here, at the fetch boundary, so it never enters a
-    stored URL.
+    stored URL. Raises ``CoreSkip("core-rate-limited")`` on HTTP 429 and
+    ``CoreSkip("core-public-placeholder")`` when fullText is CORE's
+    keyless placeholder rather than the article.
     """
     if not doi:
         return None
     url = _add_query(_core_doi_search_url(doi), api_key=options.core_api_key)
     result = fetcher.fetch(url)
+    if result.status == 429:
+        raise CoreSkip("core-rate-limited")
     if not result.ok or not result.text:
         return None
     try:
@@ -249,14 +336,19 @@ def _core_fulltext(
     if not results:
         return None
     full_text = results[0].get("fullText")
-    return full_text if full_text and full_text.strip() else None
+    if not isinstance(full_text, str) or not full_text.strip():
+        return None
+    if len(full_text.strip()) < 200 and _CORE_PLACEHOLDER_RE.search(full_text):
+        raise CoreSkip("core-public-placeholder")
+    return full_text
 
 
 def extract_one(
     item: ItemMeta, options: ProcessOptions, fetcher: ac.Fetcher,
 ) -> tuple[str, str, str, _dt.date | None]:
     """Resolve one work's full text via CORE. Returns ``("", …)`` to skip
-    (CORE has no record / no fullText for this DOI)."""
+    (CORE has no record / no fullText for this DOI); raises ``CoreSkip``
+    for a rate limit or the keyless placeholder."""
     full_text = _core_fulltext(item.doi, options, fetcher)
     if not full_text:
         return "", "", "", None
@@ -388,7 +480,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--api-key", default=None,
-                   help="CORE (api.core.ac.uk) key. Defaults to $CORE_API_KEY.")
+                   help="CORE (api.core.ac.uk) key. Defaults to $CORE_API_KEY. "
+                        "Required: without a key the run stops before any "
+                        "request. The optional OpenAlex key is read from "
+                        f"${OPENALEX_KEY_ENV} only.")
+    p.add_argument("--core-backoff-seconds", type=float,
+                   default=DEFAULT_CORE_BACKOFF_SECONDS,
+                   help="First wait after a CORE HTTP 429, doubled on each "
+                        "consecutive 429 (default: "
+                        f"{DEFAULT_CORE_BACKOFF_SECONDS:g}).")
+    p.add_argument("--core-max-429", type=int, default=DEFAULT_CORE_MAX_429,
+                   help="Stop the run after this many consecutive CORE HTTP "
+                        f"429 responses (default: {DEFAULT_CORE_MAX_429}).")
     p.add_argument("--openalex-filter", default=DEFAULT_OPENALEX_FILTER,
                    help="OpenAlex filter string (the date window is appended "
                         "from --since/--until). Tune the discipline filter "
@@ -508,6 +611,11 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         strip_rules=args.strip_rules,
         strip_aggressive=args.strip_aggressive,
         acquired_via=acquired_via,
+        openalex_api_key=os.environ.get(OPENALEX_KEY_ENV, "").strip(),
+        core_backoff_seconds=max(0.0, float(getattr(
+            args, "core_backoff_seconds", DEFAULT_CORE_BACKOFF_SECONDS,
+        ))),
+        core_max_429=max(1, int(getattr(args, "core_max_429", DEFAULT_CORE_MAX_429))),
     )
 
 
@@ -524,9 +632,11 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
 
     if not options.core_api_key:
         sys.stderr.write(
-            "  warning: no CORE api key (--api-key / $CORE_API_KEY); CORE "
-            "full-text fetches will fail and nothing will be acquired.\n"
+            "error: no CORE api key (--api-key or $CORE_API_KEY). CORE "
+            "returns only a placeholder and then HTTP 429 without one, so "
+            "nothing could be acquired. Stopping before any request.\n"
         )
+        return 2
 
     if fetcher is None:
         fetcher = ac.make_requests_fetcher(
@@ -539,33 +649,90 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         draft_manifest_path=str(options.manifest_path) if not args.dry_run else None,
         output_dir=str(options.output_dir),
     )
+    secrets = [options.core_api_key, options.openalex_api_key]
 
     sys.stderr.write(
         f"Acquiring scholarly articles ({options.since}..{options.until}) "
         f"into {options.output_dir}\n"
         f"OpenAlex filter: {options.openalex_filter}\n"
+        f"OpenAlex api key: {'set' if options.openalex_api_key else 'not set'}"
+        f" (${OPENALEX_KEY_ENV})\n"
         f"Persona: {options.persona} (impostor_for: {options.impostor_for})\n"
     )
 
-    for item in discover_items(options, fetcher):
-        if summary.acquired >= options.max_items:
-            break
-        try:
-            body_text, title, author, date = extract_one(item, options, fetcher)
-        except Exception as exc:
-            summary.skipped_parse_error += 1
-            summary.log_skip(
-                reason="extract-error", url=item.locator,
-                detail=f"{type(exc).__name__}: {exc}",
-            )
-            continue
-        piece = process_one_item(
-            item, body_text, title, author, date,
-            options=options, summary=summary,
-        )
-        if piece is not None:
-            emit_piece(piece, options=options, summary=summary)
+    consecutive_429 = 0
+    consecutive_placeholder = 0
+    stop_reason = ""
 
+    def fetch_with_backoff(item: ItemMeta) -> tuple[str, str, str, _dt.date | None] | None:
+        """extract_one, retrying the same DOI after a backoff on HTTP 429.
+
+        Returns None (after logging the skip) when the item is skipped.
+        """
+        nonlocal consecutive_429, consecutive_placeholder, stop_reason
+        while True:
+            try:
+                extracted = extract_one(item, options, fetcher)
+            except CoreSkip as skip:
+                if skip.reason == "core-rate-limited":
+                    consecutive_429 += 1
+                    if consecutive_429 >= options.core_max_429:
+                        summary.skipped_network_error += 1
+                        summary.log_skip(
+                            reason=skip.reason, url=item.locator,
+                            detail=f"{consecutive_429} consecutive HTTP 429",
+                        )
+                        stop_reason = (
+                            f"CORE returned HTTP 429 {consecutive_429} times "
+                            "in a row"
+                        )
+                        return None
+                    delay = options.core_backoff_seconds * 2 ** (consecutive_429 - 1)
+                    sys.stderr.write(
+                        f"  CORE rate limited (HTTP 429); backing off "
+                        f"{delay:g}s before retrying {item.locator}\n"
+                    )
+                    time.sleep(delay)
+                    continue
+                consecutive_429 = 0
+                consecutive_placeholder += 1
+                summary.skipped_filtered += 1
+                summary.log_skip(reason=skip.reason, url=item.locator)
+                if consecutive_placeholder >= CORE_PLACEHOLDER_STOP:
+                    stop_reason = (
+                        f"CORE returned its public-API placeholder instead of "
+                        f"full text {consecutive_placeholder} times in a row "
+                        "(check that the key grants full-text access)"
+                    )
+                return None
+            except Exception as exc:
+                summary.skipped_parse_error += 1
+                summary.log_skip(
+                    reason="extract-error", url=item.locator,
+                    detail=_redact(f"{type(exc).__name__}: {exc}", secrets),
+                )
+                return None
+            consecutive_429 = 0
+            consecutive_placeholder = 0
+            return extracted
+
+    with _stderr_redacting(secrets):
+        for item in discover_items(options, fetcher):
+            if summary.acquired >= options.max_items or stop_reason:
+                break
+            extracted = fetch_with_backoff(item)
+            if extracted is None:
+                continue
+            body_text, title, author, date = extracted
+            piece = process_one_item(
+                item, body_text, title, author, date,
+                options=options, summary=summary,
+            )
+            if piece is not None:
+                emit_piece(piece, options=options, summary=summary)
+
+    if stop_reason:
+        sys.stderr.write(f"Stopped early: {stop_reason}.\n")
     sys.stderr.write("\n" + summary.render_stderr())
     if args.out:
         out_path = Path(args.out).expanduser()
@@ -575,6 +742,10 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             encoding="utf-8",
         )
 
+    if stop_reason:
+        # Incomplete run: the summary is written, but the caller must not
+        # treat the window as exhausted. Re-running resumes via dedupe.
+        return 1
     if summary.acquired == 0 and not args.allow_empty and not any(
         s.get("reason") == "duplicate-hash" for s in summary.skip_log
     ):

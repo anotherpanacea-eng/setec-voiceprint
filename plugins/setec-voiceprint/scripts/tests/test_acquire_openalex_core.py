@@ -53,6 +53,13 @@ KEY = "TESTKEY"
 DOIS = ["10.1234/d1", "10.1234/d2", "10.1234/d3", "10.1234/d4"]
 
 
+if pytest is not None:
+    @pytest.fixture(autouse=True)
+    def _no_host_openalex_key(monkeypatch):
+        """Keep a real OPENALEX_API_KEY in the host env out of every test."""
+        monkeypatch.delenv("OPENALEX_API_KEY", raising=False)
+
+
 # ------------------- Helpers -------------------------------------
 
 
@@ -404,6 +411,152 @@ def test_emitted_manifest_validates_with_scholarly_article(tmp_path):
     ]
     assert unknown_register == [], \
         f"scholarly_article should be a known register: {unknown_register}"
+
+
+# ------------------- VP-ARC2 smoke-test regressions ----------------
+
+
+def _core_url(doi: str, key: str = KEY) -> str:
+    return oc._add_query(oc._core_doi_search_url(doi), api_key=key)
+
+
+class _SequenceFetcher(ac.FixtureFetcher):
+    """FixtureFetcher that serves queued responses for a URL first, and
+    echoes the URL on a simulated network error the way the production
+    fetcher does."""
+
+    def __init__(self, url_map, sequences=None, network_error_urls=()):
+        super().__init__(url_map, fixture_dir=FIXTURE_DIR,
+                         rate_limit_seconds=0.0, respect_robots=False)
+        self.sequences = {k: list(v) for k, v in (sequences or {}).items()}
+        self.network_error_urls = set(network_error_urls)
+
+    def _do_fetch(self, url):
+        if url in self.network_error_urls:
+            self.fetched_urls.append(url)
+            sys.stderr.write(f"  network error: {url}: simulated\n")
+            return ac.FetchResult(url=url, status=0, text="", final_url=url)
+        if self.sequences.get(url):
+            self.fetched_urls.append(url)
+            return self.sequences[url].pop(0)
+        return super()._do_fetch(url)
+
+
+def _status(url: str, code: int, text: str = "") -> "ac.FetchResult":
+    return ac.FetchResult(url=url, status=code, text=text, final_url=url)
+
+
+def _run(tmp_path, name, fetcher, **overrides):
+    output_dir = tmp_path / "ai-prose-baselines-private" / name
+    out = tmp_path / f"{name}.json"
+    args = make_args(**{
+        "output_dir": str(output_dir), "emit_manifest": str(output_dir / "d.jsonl"),
+        "out": str(out), **overrides,
+    })
+    rc = oc.run(args, fetcher=fetcher)
+    summary = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
+    return rc, summary, output_dir
+
+
+def test_no_core_key_stops_before_any_request(tmp_path, monkeypatch, capsys):
+    """Smoke: keyless, the acquirer warned and then paged OpenAlex silently
+    until stopped by hand."""
+    monkeypatch.delenv("CORE_API_KEY", raising=False)
+    fetcher = make_fetcher()
+    rc, summary, _ = _run(tmp_path, "nokey", fetcher, api_key=None)
+    assert rc == 2
+    assert fetcher.fetched_urls == []
+    assert summary is None
+    assert "no CORE api key" in capsys.readouterr().err
+
+
+def test_core_429_backs_off_on_same_doi_then_stops(tmp_path, monkeypatch):
+    """Smoke: CORE answered HTTP 429 after the first call and the acquirer
+    silently counted it as no-fulltext."""
+    url_map = fixture_url_map()
+    for doi in DOIS:
+        url_map[_core_url(doi)] = _status(_core_url(doi), 429)
+    fetcher = _SequenceFetcher(url_map)
+    sleeps = []
+    monkeypatch.setattr(oc.time, "sleep", sleeps.append)
+    rc, summary, out_dir = _run(
+        tmp_path, "429", fetcher, core_backoff_seconds=1.5, core_max_429=3,
+    )
+    assert rc == 1
+    assert sleeps == [1.5, 3.0]
+    core_calls = [u for u in fetcher.fetched_urls if "core.ac.uk" in u]
+    assert core_calls == [_core_url(DOIS[0])] * 3
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-rate-limited"]
+    assert summary["skipped_network_error"] == 1
+    assert not out_dir.exists() or not list(out_dir.glob("*.txt"))
+
+
+def test_core_429_retry_succeeds_and_resets_backoff(tmp_path, monkeypatch):
+    first = _core_url(DOIS[0])
+    second = _core_url(DOIS[1])
+    fetcher = _SequenceFetcher(fixture_url_map(), sequences={
+        first: [_status(first, 429)], second: [_status(second, 429)],
+    })
+    sleeps = []
+    monkeypatch.setattr(oc.time, "sleep", sleeps.append)
+    rc, summary, out_dir = _run(
+        tmp_path, "retry", fetcher, core_backoff_seconds=2.0, core_max_429=2,
+    )
+    assert rc == 0
+    assert sleeps == [2.0, 2.0]  # the success in between reset the count
+    assert len(list(out_dir.glob("*.txt"))) == 2
+    assert not any(s["reason"] == "core-rate-limited" for s in summary["skip_log"])
+
+
+def test_core_public_placeholder_is_its_own_skip_reason(tmp_path):
+    placeholder = json.dumps({"results": [{"fullText": "Not available for public API users."}]})
+    url_map = fixture_url_map()
+    url_map[_core_url(DOIS[0])] = _status(_core_url(DOIS[0]), 200, placeholder)
+    rc, summary, _ = _run(tmp_path, "placeholder", make_fetcher(url_map))
+    assert rc == 0
+    reasons = {s["url"]: s["reason"] for s in summary["skip_log"]}
+    assert reasons["https://doi.org/10.1234/d1"] == "core-public-placeholder"
+    assert reasons["https://doi.org/10.1234/d3"] == "no-fulltext"
+
+
+def test_repeated_placeholders_stop_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(oc, "CORE_PLACEHOLDER_STOP", 2)
+    placeholder = json.dumps({"results": [{"fullText": "Not available for public API users."}]})
+    url_map = fixture_url_map()
+    for doi in DOIS:
+        url_map[_core_url(doi)] = _status(_core_url(doi), 200, placeholder)
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, "placeholders", fetcher)
+    assert rc == 1
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-public-placeholder"] * 2
+    assert sum("core.ac.uk" in u for u in fetcher.fetched_urls) == 2
+
+
+def test_openalex_key_from_env_sent_at_fetch_and_never_printed(
+    tmp_path, monkeypatch, capsys,
+):
+    oa_key = "OA-SECRET-123"
+    core_key = "CORE-SECRET-456"
+    monkeypatch.setenv("OPENALEX_API_KEY", oa_key)
+    page = oc._add_query(
+        oc._openalex_works_url(_filter_str(), cursor="*"), api_key=oa_key,
+    )
+    url_map = {page: "openalex_works.json"}
+    for doi in DOIS:
+        url_map[_core_url(doi, core_key)] = f"core_{doi.split('/')[-1]}.json"
+    fetcher = _SequenceFetcher(
+        url_map, network_error_urls=[_core_url(DOIS[2], core_key)],
+    )
+    rc, summary, out_dir = _run(tmp_path, "oakey", fetcher, api_key=core_key)
+    assert rc == 0
+    assert page in fetcher.fetched_urls
+    err = capsys.readouterr().err
+    assert "network error" in err  # the simulated fetcher message was printed
+    for secret in (oa_key, core_key):
+        assert secret not in err
+        assert secret not in json.dumps(summary)
+        assert all(secret not in e.get("source", "")
+                   for e in read_manifest(out_dir / "d.jsonl"))
 
 
 if __name__ == "__main__":

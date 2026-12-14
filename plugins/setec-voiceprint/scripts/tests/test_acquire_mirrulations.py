@@ -451,7 +451,9 @@ def test_zero_output_exit_code(tmp_path):
 # ------------------- Opt-in metadata custody ----------------------
 
 
-def test_standard_mode_emits_bound_source_dates_without_authored_date(tmp_path):
+def test_standard_mode_emits_bound_source_dates_and_received_date_written(tmp_path):
+    """Smoke: standard mode verified June 2014 dates but left date_written
+    null (files named undated_*). The received date now carries through."""
     output_dir = tmp_path / "ai-prose-baselines-private" / "standard"
     manifest_path = output_dir / "draft.jsonl"
     store = standard_store()
@@ -462,11 +464,14 @@ def test_standard_mode_emits_bound_source_dates_without_authored_date(tmp_path):
     assert mr.run(args, store=store) == 0
     assert store.metadata_got_keys == [STANDARD_METADATA_KEY]
     entry = read_manifest(manifest_path)[0]
-    sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
-    assert sidecar["scraper_version"] == "1.2"
+    sidecar_path = next(output_dir.glob("*.meta.json"))
+    sidecar = json.loads(sidecar_path.read_bytes())
+    assert sidecar["scraper_version"] == mr.SCRAPER_VERSION
     receipt = sidecar["source_metadata"]
-    assert "date_written" not in entry
-    assert sidecar["date_written"] is None
+    assert entry["date_written"] == "2014-06-02"
+    assert sidecar["date_written"] == "2014-06-02"
+    assert sidecar["date_written_basis"] == "received"
+    assert sidecar_path.name.startswith("2014-06-02_")
     assert receipt["schema"] == "setec.mirrulations_source_metadata.v1"
     assert receipt["status"] == "binding_verified"
     assert receipt["text_object_key"] == entry["source"] == STANDARD_TEXT_KEY
@@ -558,7 +563,7 @@ def test_standard_custom_bucket_and_invalid_mode_reject_before_fetch(tmp_path):
         ("postedDate", "2014-06-20T09:00:00+02:00", "valid"),
     ],
 )
-def test_date_fields_are_independent_and_never_infer_authored_date(
+def test_date_fields_are_independent_and_date_written_prefers_received(
     tmp_path, field, value, expected,
 ):
     payload = metadata_payload()
@@ -577,7 +582,142 @@ def test_date_fields_are_independent_and_never_infer_authored_date(
     assert receipt["reported_dates"][date_name]["value"] == (
         value if expected == "valid" else None
     )
-    assert "date_written" not in read_manifest(output_dir / "draft.jsonl")[0]
+    # An unusable received date falls back to the posted date (2014-06-20).
+    received_ok = field == "postedDate" or expected == "valid"
+    assert read_manifest(output_dir / "draft.jsonl")[0]["date_written"] == (
+        "2014-06-02" if received_ok else "2014-06-20"
+    )
+
+
+@pytest.mark.parametrize("preference,expected,basis", [
+    ("posted", "2014-06-20", "posted"),
+    ("none", None, None),
+])
+def test_date_written_from_option(tmp_path, preference, expected, basis):
+    output_dir = tmp_path / "ai-prose-baselines-private" / preference
+    args = make_args(
+        prefixes=[STANDARD_PREFIX], metadata_mode="standard",
+        date_written_from=preference,
+        output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+    )
+    assert mr.run(args, store=standard_store()) == 0
+    entry = read_manifest(output_dir / "d.jsonl")[0]
+    sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
+    assert entry.get("date_written") == expected
+    assert sidecar["date_written_basis"] == basis
+
+
+def test_date_written_day_is_taken_in_the_timestamps_own_offset():
+    late_evening = {"reported_dates": {
+        "received": {"status": "valid", "value": "2014-06-02T23:30:00-04:00"},
+    }}
+    assert mr.date_written_from_metadata(late_evening, "received") == (
+        __import__("datetime").date(2014, 6, 2), "received",
+    )
+
+
+_WRAPPER = (
+    "From: Pat Example <pat.example@example.net>\n"
+    "Sent: Monday, June 2, 2014 9:14 AM\n"
+    "To: Docket Center\n"
+    "Subject: Comment on proposed carbon rule\n\n"
+) + _C2
+
+_WHITE_PAPER = (
+    "Grid Reliability Under Accelerated Retirement\n\nA White Paper\n\n"
+    "Copyright 2013 Example Energy Consulting. All rights reserved.\n\n"
+    "Abstract\n\n" + _C1.replace("we submit these comments on the proposed rule",
+                                 "we examine reliability")
+    + "\n\nReferences\n\nSmith, J. (2012). Capacity margins.\n"
+)
+
+_MEMO_LETTER = (
+    "Example Association | 100 Main St | policy@example.org\n\n"
+    "To: EPA Docket Center\nFrom: Example Association\nDate: June 2, 2014\n"
+    "Subject: Comments on the carbon pollution proposal\n\n" + _C2
+)
+
+_LETTER_WITH_REFERENCES = (
+    "Re: Docket ID No. EPA-HQ-OAR-2013-0602\n\nDear Administrator:\n\n" + _C1
+    + "\n\nCopyright 2014 Example Association.\n\nReferences\n\nSmith (2012).\n"
+)
+
+
+def _filter_run(tmp_path, name, objects, **overrides):
+    output_dir = tmp_path / "ai-prose-baselines-private" / name
+    out = tmp_path / f"{name}.json"
+    args = make_args(**{
+        "output_dir": str(output_dir), "emit_manifest": str(output_dir / "d.jsonl"),
+        "out": str(out), "min_words": 50, **overrides,
+    })
+    rc = mr.run(args, store=mr.FixtureObjectStore(objects))
+    return rc, json.loads(out.read_text(encoding="utf-8")), output_dir
+
+
+def _key(name):
+    return f"{PREFIX}/derived/comments_extracted_text/{name}_extracted.txt"
+
+
+def test_email_wrapper_and_prior_publication_skipped_with_reason_codes(tmp_path):
+    """Smoke: one hit was a forwarded web-form email with a private
+    individual's name and address; the other an attached white paper."""
+    objects = {
+        _key("wrapper"): _WRAPPER.encode(),
+        _key("paper"): _WHITE_PAPER.encode(),
+        # Negative controls: a memo-format letter (letterhead address, no
+        # address on its header lines) and a letter citing references.
+        _key("letter"): _LETTER_WITH_REFERENCES.encode(),
+        _key("memo"): _MEMO_LETTER.encode(),
+    }
+    rc, summary, output_dir = _filter_run(tmp_path, "filters", objects)
+    assert rc == 0
+    assert sorted(e["source"] for e in read_manifest(output_dir / "d.jsonl")) == [
+        _key("letter"), _key("memo"),
+    ]
+    skips = {s["url"]: s for s in summary["skip_log"]}
+    assert skips[_key("wrapper")]["reason"] == "email-wrapper"
+    assert skips[_key("paper")]["reason"] == "likely-prior-publication"
+    assert summary["skipped_filtered"] == 2
+    # Skip details name matched signals only, never the address or prose.
+    assert "example.net" not in json.dumps(summary)
+    assert "Pat Example" not in json.dumps(summary)
+
+
+def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
+    rc, summary, output_dir = _filter_run(
+        tmp_path, "keep", {_key("wrapper"): _WRAPPER.encode()},
+        flagged_content="keep",
+    )
+    assert rc == 0 and summary["skipped_filtered"] == 0
+    sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
+    assert sidecar["content_flags"] == ["email-wrapper"]
+
+
+def test_pdfminer_hard_wraps_are_reflowed(tmp_path):
+    """Smoke: pdfminer text is hard-wrapped, with blank lines mid-sentence."""
+    wrapped = (
+        "Re: Docket ID No. EPA-HQ-OAR-2013-0602\n\n"
+        "The Association submits these comments on the proposed rule. The\n"
+        "baseline assumes a fleet composition that had already shifted by\n"
+        "\n"
+        "3\n"
+        "\x0c\n"
+        "the time the analysis was run, and the error propagates through every\n"
+        "downstream estimate.\n\n"
+        "We urge the agency to recompute the baseline using the current\n"
+        "inventory and to publish the revised figures for comment.\n"
+    ) * 3
+    _rc, _summary_doc, output_dir = _filter_run(
+        tmp_path, "reflow", {_key("wrapped"): wrapped.encode()}, min_words=20,
+    )
+    text = next(output_dir.glob("*.txt")).read_text(encoding="utf-8")
+    assert (
+        "The baseline assumes a fleet composition that had already shifted by "
+        "the time the analysis was run, and the error propagates through every "
+        "downstream estimate."
+    ) in text
+    assert "\n\nWe urge the agency to recompute the baseline using the current " \
+        "inventory and to publish the revised figures for comment." in text
 
 
 def test_reused_item_clears_receipt_on_failed_text_or_metadata_fetch(tmp_path):
@@ -607,7 +747,7 @@ def test_raw_and_replacement_decoded_hash_domains_are_distinct(tmp_path):
     ))
     item = mr.ItemMeta(locator=STANDARD_TEXT_KEY)
     body, _title, _author, date = mr.extract_one(item, options, store)
-    assert date is None and body.endswith("\ufffd")
+    assert body.endswith("\ufffd")
     receipt = item.metadata_receipt
     assert receipt is not None and receipt.stage == "fetched"
     assert receipt.raw_text_sha256 == hashlib.sha256(raw).hexdigest()
@@ -817,7 +957,7 @@ def test_fetched_receipt_rejects_mismatched_manual_processing(
     elif tamper == "raw_hash":
         item.metadata_receipt.raw_text_sha256 = "0" * 64
     elif tamper == "date":
-        date = __import__("datetime").date(2014, 6, 2)
+        date = __import__("datetime").date(1999, 1, 1)
     with pytest.raises(mr.MetadataSkip) as exc:
         mr.process_one_item(
             item, body, title, author, date,
@@ -843,7 +983,7 @@ def test_processed_receipt_rejects_tampered_piece_before_write(
     elif tamper == "cleaned_text":
         piece.cleaned_text += " changed"
     else:
-        piece.date_written = __import__("datetime").date(2014, 6, 2)
+        piece.date_written = __import__("datetime").date(1999, 1, 1)
     with pytest.raises(mr.MetadataSkip) as exc:
         mr.emit_piece(piece, item=item, options=options, summary=summary)
     assert exc.value.reason == "metadata-custody-mismatch"

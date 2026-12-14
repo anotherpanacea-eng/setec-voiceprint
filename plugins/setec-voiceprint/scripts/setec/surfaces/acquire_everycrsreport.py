@@ -22,8 +22,26 @@ Source shape (https://www.everycrsreport.com/download.html):
 By default this script fetches the latest HTML per report (preferred over PDF —
 clean text, no OCR), extracts the body, drops the CRS masthead / cover
 metadata / "Author Information" / "Contacts" trailer, and admits reports
-at or above ``--min-words`` (default 1500; CRS "In Focus" two-pagers fall
-below and are dropped as snapshots rather than briefs).
+at or above ``--min-words`` (default 1500). The word floor counts prose
+only: words inside HTML ``<table>`` elements are subtracted, so a table
+cannot carry a two-pager over the floor.
+
+Short-form products are excluded by report type before any HTML fetch:
+In Focus (``IF``), Insight (``IN``) and Legal Sidebar (``LSB``) report
+numbers are skipped as ``report-type-excluded`` unless the operator passes
+``--include-report-type in_focus`` (or ``insight`` / ``legal_sidebar``).
+
+The legacy HTML is often PDF-derived: hard line wraps, blank lines in the
+middle of sentences, "link to page N" runs and a repeated "Congressional
+Research Service" page footer. The legacy route drops that page furniture
+and reflows the text so each paragraph is one block separated by a blank
+line; the sidecar records a ``paragraph_qc`` count of paragraphs lacking
+terminal punctuation.
+
+``reports.csv`` lists reports newest-first, so a capped run clusters in the
+last year of the window. ``--spread-years`` instead takes candidates from
+each publication year in turn (one acquisition per year per round, in a
+stable hash order within a year) so the cap is shared evenly across years.
 
 Historical mode selects exact dated versions from per-report metadata in
 finite batches. It emits candidate text, a source sidecar, and a private
@@ -83,7 +101,9 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_everycrsreport"
-SCRAPER_VERSION = "1.1"
+# 1.2: legacy text is boilerplate-stripped and reflowed (content hashes differ
+# from 1.1 output for the same report).
+SCRAPER_VERSION = "1.2"
 
 # The public bulk index. Positional ``reports_csv_url`` defaults to this.
 DEFAULT_REPORTS_CSV_URL = "https://www.everycrsreport.com/reports.csv"
@@ -126,6 +146,24 @@ _TRAILER_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 
+# CRS product type from the report-number prefix. Anything not listed is a
+# full "report" (R, RL, RS, legacy numeric 98-123, ...). Longest prefix first.
+_REPORT_TYPE_PREFIXES = (
+    ("LSB", "legal_sidebar"),
+    ("IF", "in_focus"),
+    ("IN", "insight"),
+)
+SHORT_FORM_REPORT_TYPES = tuple(t for _, t in _REPORT_TYPE_PREFIXES)
+
+
+def report_type(number: str) -> str:
+    """Classify a CRS report number (``IF11998`` -> ``in_focus``)."""
+    n = (number or "").strip().upper()
+    for prefix, kind in _REPORT_TYPE_PREFIXES:
+        if re.match(prefix + r"\d", n):
+            return kind
+    return "report"
+
 
 @dataclass
 class ItemMeta:
@@ -134,6 +172,9 @@ class ItemMeta:
     title: str = ""
     date: _dt.date | None = None
     number: str = ""
+    # Words inside top-level <table> elements of the fetched HTML; set by
+    # extract_one and subtracted from the word-floor count.
+    table_words: int = 0
 
 
 @dataclass
@@ -160,6 +201,8 @@ class ProcessOptions:
     acquired_via: str
     content_selector: str | None = None
     language_status: str = "unknown"
+    excluded_report_types: frozenset[str] = frozenset(SHORT_FORM_REPORT_TYPES)
+    spread_years: bool = False
 
 
 # ---- Discovery ----------------------------------------------------
@@ -262,6 +305,191 @@ def _trim_crs_trailer(text: str) -> str:
     return text
 
 
+# ---- PDF-derived page furniture + hard-wrap reflow ----------------
+
+_LINK_TO_PAGE_RE = re.compile(r"(?:\blink to page \d+\b\s*)+", re.IGNORECASE)
+_CRS_FURNITURE_LINE_RE = re.compile(
+    r"^(?:Congressional Research Service(?:\s+\d{1,4})?"
+    r"|(?:https?://)?(?:www\.)?crsreports\.congress\.gov\S*(?:\s+[A-Z]{1,3}\d{3,6})?"
+    r"|Prepared for Members and Committees of Congress)$"
+)
+_PAGE_NUMBER_LINE_RE = re.compile(r"^\d{1,4}$")
+
+
+def strip_crs_page_furniture(text: str) -> str:
+    """Drop the PDF page furniture the legacy HTML carries.
+
+    Removes "link to page N" runs (anywhere in a line), whole-line
+    "Congressional Research Service" footers (with an optional page
+    number), crsreports.congress.gov lines, the cover's "Prepared for
+    Members and Committees of Congress", and a bare page-number line
+    directly beside a removed footer. A line that held only furniture is
+    removed outright rather than left blank, so it cannot fake a
+    paragraph break in the middle of a sentence.
+    """
+    out: list[str] = []
+    after_footer = False
+    for raw in text.splitlines():
+        had_links = bool(_LINK_TO_PAGE_RE.search(raw))
+        line = " ".join(_LINK_TO_PAGE_RE.sub(" ", raw).split())
+        if had_links and not line:
+            continue
+        if _CRS_FURNITURE_LINE_RE.match(line):
+            # A page number printed just above the footer goes too.
+            while out and not out[-1]:
+                out.pop()
+            if out and _PAGE_NUMBER_LINE_RE.match(out[-1]):
+                out.pop()
+            after_footer = True
+            continue
+        if after_footer and _PAGE_NUMBER_LINE_RE.match(line):
+            continue
+        if line:
+            after_footer = False
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+# Reflow: the same helper is duplicated in acquire_mirrulations.py because
+# this change may not edit the shared acquisition_core module. Keep the two
+# copies identical until it moves there.
+_TERMINAL_END_RE = re.compile(r"[.!?:;][\"'”’)\]]*$")
+_CONNECTOR_END_RE = re.compile(
+    r"(?:,|\b(?:a|an|and|are|as|at|be|between|but|by|for|from|in|into|is|"
+    r"its|nor|of|on|or|over|than|that|the|their|these|this|to|under|was|"
+    r"were|which|who|with))$",
+    re.IGNORECASE,
+)
+_LIST_ITEM_RE = re.compile(
+    r"^(?:[•▪◦●·*–—-]\s|\(?\d{1,2}[.)]\s|\([a-z]{1,3}\)\s)"
+)
+# A line holding only a page number ("7", "Page 7", "7 of 12", "- 7 -") or a
+# footnote-reference marker split out of its sentence.
+_BARE_NUMBER_LINE_RE = re.compile(
+    r"^(?:(?:page\s+)?\d{1,3}(?:\s+of\s+\d{1,3})?|-\s*\d{1,3}\s*-)$", re.IGNORECASE,
+)
+_HEADING_MAX_WORDS = 12
+# Above this 80th-percentile line length the text is not hard-wrapped (each
+# line is already a paragraph), so a newline after a sentence is a break.
+_UNWRAPPED_LINE_CHARS = 160
+
+
+def _looks_like_heading(line: str, next_line: str | None, max_chars: float) -> bool:
+    if _TERMINAL_END_RE.search(line) or _CONNECTOR_END_RE.search(line):
+        return False
+    if len(line.split()) > _HEADING_MAX_WORDS or len(line) >= max_chars:
+        return False
+    if not (line[0].isupper() or line[0].isdigit()):
+        return False
+    return next_line is None or not next_line[0].islower()
+
+
+def reflow_hard_wraps(text: str) -> str:
+    """Join hard-wrapped lines into paragraphs, one blank line between them.
+
+    A line joins the previous one when the previous line stops mid-sentence
+    (no terminal punctuation, or it ends in a comma, a hyphen before a
+    lowercase continuation, or a function word such as "the"), even across
+    blank lines. A paragraph break is kept before a list item or a
+    heading-like line (short, capitalised, no terminal punctuation), after a
+    heading, and after a sentence end that is followed by a blank line. In
+    hard-wrapped text with no blank line, a sentence end breaks only when its
+    line is visibly short of the wrap width (a paragraph's last line). Lines
+    holding only a page number or footnote marker are dropped.
+    """
+    entries: list[tuple[str, bool]] = []
+    gap = False
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            gap = True
+            continue
+        if _BARE_NUMBER_LINE_RE.match(line):
+            continue
+        entries.append((line, gap))
+        gap = False
+    if not entries:
+        return ""
+    widths = sorted(len(line) for line, _ in entries if len(line.split()) >= 4)
+    wrap_width = widths[int(0.8 * (len(widths) - 1))] if widths else 0
+    hard_wrapped = 0 < wrap_width <= _UNWRAPPED_LINE_CHARS
+    max_heading_chars = 0.85 * wrap_width if hard_wrapped else float("inf")
+
+    def continues(current: list[str], line: str, nxt: str | None, gap_before: bool) -> bool:
+        prev = current[-1]
+        if _LIST_ITEM_RE.match(line):
+            return False
+        if _CONNECTOR_END_RE.search(prev):
+            return True
+        if len(current) == 1 and _looks_like_heading(prev, line, max_heading_chars):
+            return False
+        if _looks_like_heading(line, nxt, max_heading_chars):
+            return False
+        if not _TERMINAL_END_RE.search(prev):
+            return True
+        if gap_before or not hard_wrapped:
+            return False
+        return len(prev) >= 0.7 * wrap_width
+
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for i, (line, gap_before) in enumerate(entries):
+        nxt = entries[i + 1][0] if i + 1 < len(entries) else None
+        if current and continues(current, line, nxt, gap_before):
+            prev = current[-1]
+            if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
+                current[-1] = prev + line
+            else:
+                current.append(line)
+            continue
+        if current:
+            paragraphs.append(" ".join(current))
+        current = [line]
+    paragraphs.append(" ".join(current))
+    return "\n\n".join(paragraphs)
+
+
+def paragraph_qc(text: str) -> dict[str, int]:
+    """Count blank-line paragraphs and those lacking terminal punctuation."""
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    return {
+        "paragraphs": len(paragraphs),
+        "without_terminal_punctuation": sum(
+            1 for p in paragraphs if not _TERMINAL_END_RE.search(p)
+        ),
+    }
+
+
+def _table_word_count(html: str, content_selector: str | None) -> int:
+    """Words inside top-level ``<table>`` elements of the extracted container.
+
+    Uses the same container ``html_to_text`` extracted from (the matching
+    selector, else ``<body>``), with chrome selectors removed, so a table
+    outside the report body is not subtracted from the report's prose.
+    """
+    from bs4 import BeautifulSoup  # type: ignore
+
+    soup = BeautifulSoup(html, "lxml")
+    for sel in DEFAULT_STRIP_SELECTORS:
+        for tag in soup.select(sel):
+            tag.decompose()
+    container = None
+    if content_selector:
+        try:
+            container = soup.select_one(content_selector)
+        except Exception:
+            container = None
+    if container is None:
+        container = soup.body or soup
+    # Top-level within the container: no table between it and the container.
+    outer = container.find_parent("table")
+    return sum(
+        len(re.findall(r"\S+", table.get_text(" ")))
+        for table in container.find_all("table")
+        if table.find_parent("table") is outer
+    )
+
+
 def extract_one(
     item: ItemMeta,
     options: ProcessOptions,
@@ -288,6 +516,7 @@ def extract_one(
 
     body_text = ""
     html_title = None
+    used_selector: str | None = None
     for sel in selectors:
         text, title_candidate = ac.html_to_text(
             result.text,
@@ -298,9 +527,15 @@ def extract_one(
             html_title = title_candidate
         if text and len(text) > 200:
             body_text = text
+            used_selector = sel
             break
 
+    # Furniture first (it would otherwise be joined into prose), then the
+    # trailer while headings are still on their own lines, then reflow.
+    body_text = strip_crs_page_furniture(body_text)
     body_text = _trim_crs_trailer(body_text)
+    body_text = reflow_hard_wraps(body_text)
+    item.table_words = _table_word_count(result.text, used_selector) if body_text else 0
     title = item.title or html_title or "untitled"
     return body_text, title, options.author or CRS_AUTHOR, item.date
 
@@ -344,14 +579,18 @@ def process_one_item(
         )
         return None
 
-    # CRS-specific length gate: drop "In Focus" two-pagers and snapshots
-    # below the argument-depth floor.
+    # CRS-specific length gate: drop snapshots below the argument-depth
+    # floor. Table words do not count toward it.
     word_count = len(re.findall(r"\S+", cleaned))
-    if word_count < options.min_words:
+    prose_words = max(0, word_count - item.table_words)
+    if prose_words < options.min_words:
         summary.skipped_filtered += 1
         summary.log_skip(
             reason="below-min-words", url=item.locator,
-            detail=f"words={word_count} < {options.min_words}",
+            detail=(
+                f"prose_words={prose_words} < {options.min_words} "
+                f"(words={word_count}, table_words={item.table_words})"
+            ),
         )
         return None
 
@@ -409,6 +648,7 @@ def emit_piece(
     text_path, _meta_path = ac.write_piece(
         piece, output_dir=options.output_dir,
         scraper_version=SCRAPER_VERSION,
+        extra_meta={"paragraph_qc": paragraph_qc(piece.cleaned_text)},
     )
     entry = ac.compose_manifest_entry(
         piece, text_path=text_path,
@@ -420,6 +660,35 @@ def emit_piece(
     sys.stderr.write(
         f"  acquired {text_path.name} ({piece.word_count} words)\n"
     )
+
+
+def _spread_by_year(items: list[ItemMeta], try_item) -> None:
+    """Offer candidates one publication year at a time until the cap.
+
+    Each round gives every year (ascending; undated last) one acquisition:
+    the year's queue is consumed until ``try_item`` returns True or the
+    queue empties. Within a year the order is a stable hash of the report
+    number, so a capped run does not cluster in December. ``try_item``
+    returns None when the run's cap is reached.
+    """
+    def order_key(it: ItemMeta) -> str:
+        return hashlib.sha256((it.number or it.locator).encode("utf-8")).hexdigest()
+
+    by_year: dict[int | None, list[ItemMeta]] = {}
+    for it in items:
+        by_year.setdefault(it.date.year if it.date else None, []).append(it)
+    years = sorted(y for y in by_year if y is not None)
+    if None in by_year:
+        years.append(None)
+    queues = [sorted(by_year[y], key=order_key) for y in years]
+    while any(queues):
+        for queue in queues:
+            while queue:
+                outcome = try_item(queue.pop(0))
+                if outcome is None:
+                    return
+                if outcome:
+                    break
 
 
 
@@ -919,6 +1188,8 @@ def run_historical(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) 
         _historical_invalid("max-items-below-metadata-limit")
     if not out_value or args.emit_manifest or args.allow_public_output or args.strip_aggressive or args.strip_rules or args.content_selector:
         _historical_invalid("invalid-historical-output-or-stripping")
+    if getattr(args, "spread_years", False) or getattr(args, "include_report_type", None):
+        _historical_invalid("legacy-only-selection-option")
     target_input = getattr(args, "report_number", None) or []
     targets: list[str] = []
     for raw in target_input:
@@ -1122,8 +1393,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-items", type=int, default=400,
                    help="Maximum number of reports to acquire (default: 400).")
     p.add_argument("--min-words", type=int, default=1500,
-                   help="Drop reports whose cleaned text is below this "
-                        "word count (default: 1500).")
+                   help="Drop reports whose cleaned prose (table words "
+                        "excluded) is below this word count (default: 1500).")
+    p.add_argument("--include-report-type", action="append", default=[],
+                   choices=list(SHORT_FORM_REPORT_TYPES),
+                   help="Admit a short-form CRS product type that is excluded "
+                        "by default (repeatable): in_focus (IF), insight (IN), "
+                        "legal_sidebar (LSB). Legacy route only.")
+    p.add_argument("--spread-years", action="store_true",
+                   help="Share --max-items evenly across the publication years "
+                        "in the window instead of walking reports.csv "
+                        "newest-first. Legacy route only; reads the whole "
+                        "index before fetching any report.")
 
     # Output paths.
     p.add_argument("--output-dir",
@@ -1196,6 +1477,10 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         acquired_via=acquired_via,
         content_selector=args.content_selector,
         language_status=getattr(args, "language_status", "unknown"),
+        excluded_report_types=frozenset(SHORT_FORM_REPORT_TYPES) - set(
+            getattr(args, "include_report_type", None) or []
+        ),
+        spread_years=bool(getattr(args, "spread_years", False)),
     )
 
 
@@ -1237,15 +1522,28 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         f"Persona: {options.persona} (impostor_for: {options.impostor_for})\n"
     )
 
-    for item in discover_items(args.reports_csv_url, options, fetcher):
-        if summary.acquired >= options.max_items:
-            break
+    def admissible(item: ItemMeta) -> bool:
+        """Cheap pre-fetch filters (report type, missing HTML); logs skips."""
+        kind = report_type(item.number)
+        if kind in options.excluded_report_types:
+            summary.skipped_filtered += 1
+            summary.log_skip(
+                reason="report-type-excluded",
+                url=item.locator or item.number, detail=kind,
+            )
+            return False
         if not item.locator:
             summary.skipped_filtered += 1
             summary.log_skip(
                 reason="no-html", url=item.title or item.number, detail="",
             )
-            continue
+            return False
+        return True
+
+    def try_item(item: ItemMeta) -> bool | None:
+        """Acquire one admissible item; None once the cap is reached."""
+        if summary.acquired >= options.max_items:
+            return None
         try:
             body_text, title, author, date = extract_one(
                 item, options, fetcher,
@@ -1256,13 +1554,25 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 reason="extract-error", url=item.locator,
                 detail=f"{type(exc).__name__}: {exc}",
             )
-            continue
+            return False
         piece = process_one_item(
             item, body_text, title, author, date,
             options=options, summary=summary,
         )
-        if piece is not None:
-            emit_piece(piece, options=options, summary=summary)
+        if piece is None:
+            return False
+        emit_piece(piece, options=options, summary=summary)
+        return True
+
+    discovered = discover_items(args.reports_csv_url, options, fetcher)
+    if options.spread_years:
+        _spread_by_year([it for it in discovered if admissible(it)], try_item)
+    else:
+        for item in discovered:
+            if summary.acquired >= options.max_items:
+                break
+            if admissible(item):
+                try_item(item)
 
     sys.stderr.write("\n" + summary.render_stderr())
     if args.out:

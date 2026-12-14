@@ -283,7 +283,8 @@ def test_end_to_end(tmp_path):
         meta = json.loads(meta_file.read_text(encoding="utf-8"))
         assert "preprocessing" in meta
         assert meta["scraper"].startswith("acquire_everycrsreport_")
-        assert meta["scraper_version"] == "1.1"
+        assert meta["scraper_version"] == ev.SCRAPER_VERSION
+        assert meta["paragraph_qc"]["paragraphs"] >= 1
 
 
 def test_min_words_gate_drops_everything_when_high(tmp_path):
@@ -1011,6 +1012,173 @@ def test_invalid_language_status_cli_rejects_before_run(tmp_path, monkeypatch):
         ])
     assert exc.value.code == 2
     assert not output_dir.exists()
+
+
+# ------------------- VP-ARC2 smoke-test regressions ----------------
+
+
+def _legacy_fetcher(rows, pages):
+    """reports.csv rows (number, date, title) + {number: html} pages."""
+    csv_text = "number,url,latestPubDate,title,latestHTML\n" + "".join(
+        f"{n},reports/{n}.json,{d},{t},{n}.html\n" for n, d, t in rows
+    )
+    urls = {CSV_URL: ac.FetchResult(CSV_URL, 200, csv_text, final_url=CSV_URL)}
+    for number, html in pages.items():
+        url = f"{BASE}/{number}.html"
+        urls[url] = ac.FetchResult(url, 200, html, final_url=url)
+    return ac.FixtureFetcher(urls, rate_limit_seconds=0, respect_robots=False)
+
+
+def _report_html(body: str) -> str:
+    return f"<html><body><div id='report'>{body}</div></body></html>"
+
+
+def _prose(tag: str, sentences: int) -> str:
+    return " ".join(
+        f"The {tag} analysis weighs option {i} against the statutory baseline."
+        for i in range(sentences)
+    )
+
+
+def _summary(tmp_path, name, fetcher, **overrides):
+    output_dir = tmp_path / "ai-prose-baselines-private" / name
+    out = tmp_path / f"{name}_summary.json"
+    args = make_args(
+        output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+        out=str(out), **overrides,
+    )
+    rc = ev.run(args, fetcher=fetcher)
+    return rc, json.loads(out.read_text(encoding="utf-8")), output_dir
+
+
+@pytest.mark.parametrize("number,kind", [
+    ("IF11998", "in_focus"), ("IN11234", "insight"),
+    ("LSB10123", "legal_sidebar"), ("R45678", "report"),
+    ("RL33456", "report"), ("RS21000", "report"), ("98-123", "report"),
+])
+def test_report_type_from_number(number, kind):
+    assert ev.report_type(number) == kind
+
+
+def test_short_form_types_excluded_before_fetch_unless_included(tmp_path):
+    """Smoke: an In Focus two-pager passed the floor on table text. Short
+    forms are now skipped by type without fetching their HTML."""
+    fetcher = make_fetcher()
+    rc, summary, _out_dir = _summary(tmp_path, "types", fetcher)
+    assert rc == 0
+    assert f"{BASE}/IF1.html" not in fetcher.fetched_urls
+    skips = [s for s in summary["skip_log"] if s["reason"] == "report-type-excluded"]
+    assert [(s["url"], s["detail"]) for s in skips] == [
+        (f"{BASE}/IF1.html", "in_focus"),
+    ]
+    fetcher = make_fetcher()
+    _rc, summary, _ = _summary(
+        tmp_path, "types3", fetcher, include_report_type=["in_focus"],
+    )
+    assert f"{BASE}/IF1.html" in fetcher.fetched_urls
+    assert not any(s["reason"] == "report-type-excluded" for s in summary["skip_log"])
+
+
+def test_table_words_do_not_carry_report_over_floor(tmp_path):
+    cells = "".join(f"<tr><td>Tariff line {i}</td><td>2.5 percent ad valorem</td></tr>"
+                    for i in range(80))
+    with_table = _report_html(f"<p>{_prose('tabled', 12)}</p><table>{cells}</table>")
+    prose_only = _report_html(f"<p>{_prose('plain', 40)}</p>")
+    fetcher = _legacy_fetcher(
+        [("R10", "2020-02-01", "Tabled"), ("R11", "2020-03-01", "Plain")],
+        {"R10": with_table, "R11": prose_only},
+    )
+    rc, summary, out_dir = _summary(tmp_path, "tables", fetcher, min_words=300)
+    assert rc == 0
+    [txt] = out_dir.glob("*.txt")
+    assert "plain" in txt.name
+    [skip] = [s for s in summary["skip_log"] if s["reason"] == "below-min-words"]
+    assert skip["url"] == f"{BASE}/R10.html"
+    assert "table_words=" in skip["detail"]
+
+
+def test_reflow_joins_pdf_wraps_and_drops_page_furniture():
+    """Smoke: PDF-derived HTML had hard wraps, blank lines mid-sentence,
+    'link to page N' runs and a repeated CRS footer. Paragraph breaks,
+    headings and list items survive."""
+    html = _report_html(
+        "<p>Background</p>"
+        "<p>Congress enacted the widget program in 1998, and the</p>"
+        "<p>program has since been reauthorized twice. See <a>link to page 4</a>"
+        "<a>link to page 7</a> for the funding history.</p>"
+        "<p>3</p><p>Congressional Research Service</p>"
+        "<p>The Congressional Budget Office estimates that the reauthorization</p>"
+        "<p>would cost $3 billion over</p><p></p><p>ten years.</p>"
+        "<p>Congressional Research Service 4</p>"
+        "<p>Options for Congress</p>"
+        "<p>Congress could take several approaches:</p>"
+        "<p>• extend the program as enacted;</p>"
+        "<p>• narrow the eligibility rules.</p>"
+        "<p>Each option carries tradeoffs that this report reviews in turn.</p>"
+    )
+    fetcher = _legacy_fetcher([("R12", "2020-01-01", "Widgets")], {"R12": html})
+    item = ev.ItemMeta(locator=f"{BASE}/R12.html", title="Widgets", number="R12")
+    body, *_ = ev.extract_one(item, ev.parse_options(make_args()), fetcher)
+    assert body.split("\n\n") == [
+        "Background",
+        "Congress enacted the widget program in 1998, and the program has "
+        "since been reauthorized twice. See for the funding history.",
+        "The Congressional Budget Office estimates that the reauthorization "
+        "would cost $3 billion over ten years.",
+        "Options for Congress",
+        "Congress could take several approaches:",
+        "• extend the program as enacted;",
+        "• narrow the eligibility rules.",
+        "Each option carries tradeoffs that this report reviews in turn.",
+    ]
+
+
+def test_reflow_keeps_sentence_end_breaks_in_hard_wrapped_text():
+    """In hard-wrapped text with no blank lines, a full-width line that ends
+    a sentence is a wrap; a visibly short one ends the paragraph."""
+    text = (
+        "The agency proposed the rule in 2019 after a long review period.\n"
+        "Commenters raised three objections to the proposed cost estimates\n"
+        "and the schedule.\n"
+        "A second paragraph begins here and continues past the wrap width\n"
+        "to its end.\n"
+    )
+    assert ev.reflow_hard_wraps(text).split("\n\n") == [
+        "The agency proposed the rule in 2019 after a long review period. "
+        "Commenters raised three objections to the proposed cost estimates "
+        "and the schedule.",
+        "A second paragraph begins here and continues past the wrap width "
+        "to its end.",
+    ]
+
+
+def test_spread_years_shares_cap_across_years(tmp_path):
+    """Smoke: a capped legacy run walked reports.csv newest-first and
+    clustered in the final year."""
+    rows, pages = [], {}
+    for year in (2021, 2020, 2019):  # reports.csv order: newest first
+        for k in range(3):
+            number = f"R{year}{k}"
+            rows.append((number, f"{year}-0{k + 4}-01", f"Report {number}"))
+            pages[number] = _report_html(f"<p>{_prose(number, 6)}</p>")
+
+    def years(name, **overrides):
+        _rc, _summary_doc, out_dir = _summary(
+            tmp_path, name, _legacy_fetcher(rows, pages),
+            min_words=20, max_items=3, **overrides,
+        )
+        return sorted(p.name[:4] for p in out_dir.glob("*.txt"))
+
+    assert years("newest") == ["2021", "2021", "2021"]
+    assert years("spread", spread_years=True) == ["2019", "2020", "2021"]
+
+
+def test_historical_mode_rejects_legacy_only_selection_options(tmp_path):
+    private = tmp_path / "ai-prose-baselines-private"
+    for extra in ({"spread_years": True}, {"include_report_type": ["insight"]}):
+        with pytest.raises(SystemExit) as exc:
+            ev.run(_historical_args(private, **extra), fetcher=make_fetcher({}))
+        assert exc.value.code == 2
 
 
 if __name__ == "__main__":
