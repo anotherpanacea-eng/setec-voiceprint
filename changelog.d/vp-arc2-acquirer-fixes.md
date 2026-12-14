@@ -32,3 +32,17 @@ consecutive 429s the run stops with exit 1 (`core-rate-limited`). CORE's
 (`core-public-placeholder`) rather than `no-fulltext`. An optional OpenAlex
 key is read from `$OPENALEX_API_KEY` and sent as the `api_key` parameter.
 Both keys are redacted from stderr and from the run summary.
+
+`acquire_openalex_core` now selects argument-shaped scholarship by default.
+The new `--preset argumentative` is the default. It keeps English
+CC-licensed journal articles whose primary OpenAlex subfield is philosophy,
+law, political science, public administration, history, history and
+philosophy of science, literature, classics, religious studies or cultural
+studies, and that have an open-access repository copy. `--until` defaults to
+2022-11-30 under this preset. `--preset social-sciences-domain` restores the
+earlier whole-Social-Sciences filter and its 2021-12-31 default.
+`--openalex-filter` now replaces the preset's filter. After the full text is
+fetched, a paper shaped like an empirical report is skipped as
+`empirical-shape` with its counts. That means two or more Methods/Results-type
+headings, or a dense run of p-values and confidence intervals.
+`--empirical-shape keep` turns the screen off.

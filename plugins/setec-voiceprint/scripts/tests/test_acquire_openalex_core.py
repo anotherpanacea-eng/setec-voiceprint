@@ -24,6 +24,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+import urllib.parse
 from pathlib import Path
 from conftest import make_fixture_fetcher, read_manifest  # noqa: E402
 
@@ -66,7 +67,9 @@ if pytest is not None:
 def make_args(**overrides) -> argparse.Namespace:
     base = dict(
         api_key=KEY,
+        preset="argumentative",
         openalex_filter=oc.DEFAULT_OPENALEX_FILTER,
+        empirical_shape="skip",
         persona="scholar",
         author="",
         impostor_for=["argscope_scholarly_article"],
@@ -378,6 +381,7 @@ def test_cli_help_lists_flags():
         "--api-key", "--openalex-filter", "--persona", "--impostor-for",
         "--register", "--consent-status", "--since", "--until",
         "--max-items", "--min-words", "--dry-run", "--allow-public-output",
+        "--preset", "--empirical-shape",
     ):
         assert flag in help_text, f"--help missing {flag}"
 
@@ -557,6 +561,166 @@ def test_openalex_key_from_env_sent_at_fetch_and_never_printed(
         assert secret not in json.dumps(summary)
         assert all(secret not in e.get("source", "")
                    for e in read_manifest(out_dir / "d.jsonl"))
+
+
+# ------------------- VP-ARC2 pass 2: argumentative preset + screen --------
+
+REQUIRED_ARGV = [
+    "--impostor-for", "argscope_scholarly_article",
+    "--register", "scholarly_article", "--consent-status", "cc_licensed",
+]
+
+
+def _cli_options(*extra: str):
+    return oc.parse_options(oc.build_arg_parser().parse_args(REQUIRED_ARGV + list(extra)))
+
+
+def _filter_terms(filter_str: str) -> dict:
+    """OpenAlex filter string -> {key: set of OR-ed values}."""
+    terms = {}
+    for part in filter_str.split(","):
+        key, _, value = part.partition(":")
+        assert key not in terms, f"duplicate filter key {key}"
+        terms[key] = set(value.split("|"))
+    return terms
+
+
+def _sent_filter(options) -> dict:
+    """The filter the first OpenAlex request actually carries."""
+    fetcher = make_fetcher({})
+    list(oc.discover_items(options, fetcher))
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(fetcher.fetched_urls[0]).query))
+    return _filter_terms(query["filter"])
+
+
+def test_default_preset_sends_the_argumentative_filter():
+    terms = _sent_filter(_cli_options())
+    assert terms.pop("primary_topic.subfield.id") == {
+        "1202", "1205", "1207", "1208", "1211", "1212",
+        "3308", "3316", "3320", "3321",
+    }
+    assert terms == {
+        "type": {"article"},
+        "language": {"en"},
+        "is_oa": {"true"},
+        "open_access.any_repository_has_fulltext": {"true"},
+        "best_oa_location.license": {"cc-by", "cc-by-sa", "cc-by-nc", "cc-by-nc-sa"},
+        "is_retracted": {"false"},
+        "from_publication_date": {oc.DEFAULT_SINCE},
+        "to_publication_date": {"2022-11-30"},
+    }
+
+
+def test_argumentative_preset_dates_default_to_the_human_text_cutoff():
+    options = _cli_options()
+    assert options.preset == "argumentative"
+    assert options.until == dt.date(2022, 11, 30)
+    assert _cli_options("--until", "2019-06-30").until == dt.date(2019, 6, 30)
+
+
+def test_legacy_preset_restores_the_old_filter_and_date():
+    options = _cli_options("--preset", "social-sciences-domain")
+    terms = _sent_filter(options)
+    assert terms["primary_topic.domain.id"] == {"2"}
+    assert "primary_topic.subfield.id" not in terms and "language" not in terms
+    assert terms["to_publication_date"] == {"2021-12-31"}
+
+
+def test_explicit_filter_replaces_the_preset_filter_but_keeps_its_date():
+    terms = _sent_filter(_cli_options("--openalex-filter", "primary_topic.subfield.id:1211"))
+    assert terms == {
+        "primary_topic.subfield.id": {"1211"},
+        "from_publication_date": {oc.DEFAULT_SINCE},
+        "to_publication_date": {"2022-11-30"},
+    }
+
+
+def _words(n: int, seed: str = "argument") -> str:
+    return " ".join(f"{seed}{i % 50}" for i in range(n))
+
+
+EMPIRICAL_BY_HEADINGS = "\n".join([
+    "Abstract", _words(150),
+    "1. Introduction", _words(400),
+    "2. Methods", _words(300),
+    "2.1 Participants", _words(200),
+    "2.2 Statistical analysis:", _words(200),
+    "3. Results", _words(400),
+    "4. Discussion", _words(300),
+])
+
+EMPIRICAL_BY_STATISTICS = " ".join(
+    f"{_words(60)} The effect held (p < 0.01; 95% CI [0.2, 0.9]) and the contrast did not (p = .34)."
+    for _ in range(10)
+)
+
+PHILOSOPHY_WITH_ONE_STATISTIC = "\n".join([
+    "1. Introduction",
+    "My method in this paper is conceptual: I argue that consent cannot carry the weight "
+    "contract theories place on it. " + _words(600),
+    "2. The Argument from Tacit Consent", _words(800),
+    "3. Objections and Replies", _words(800),
+    "4. Conclusion", _words(300),
+    "Notes",
+    "1 One survey found that most respondents endorsed tacit consent "
+    "(62%, p < .05, 95% CI 58-66), but nothing here depends on that result.",
+])
+
+
+def test_empirical_shape_screen_counts_headings_and_statistics():
+    by_headings = oc.empirical_shape(EMPIRICAL_BY_HEADINGS)
+    assert by_headings.headings == ["methods", "participants", "results", "statistical analysis"]
+    assert by_headings.is_empirical
+
+    by_stats = oc.empirical_shape(EMPIRICAL_BY_STATISTICS)
+    assert by_stats.headings == []
+    assert (by_stats.p_values, by_stats.intervals) == (20, 10)
+    assert by_stats.is_empirical
+
+
+def test_empirical_shape_keeps_a_philosophy_paper_with_one_footnoted_statistic():
+    shape = oc.empirical_shape(PHILOSOPHY_WITH_ONE_STATISTIC)
+    assert shape.headings == []
+    assert (shape.p_values, shape.intervals) == (1, 1)
+    assert not shape.is_empirical
+
+
+def _core_text_map(text: str) -> dict:
+    url_map = fixture_url_map()
+    body = json.dumps({"results": [{"fullText": text}]})
+    url_map[_core_url(DOIS[0])] = _status(_core_url(DOIS[0]), 200, body)
+    return url_map
+
+
+def test_empirical_paper_is_skipped_with_counts_and_kept_on_override(tmp_path):
+    rc, summary, out_dir = _run(
+        tmp_path, "emp", make_fetcher(_core_text_map(EMPIRICAL_BY_HEADINGS)),
+    )
+    assert rc == 0
+    skip = [s for s in summary["skip_log"] if s["reason"] == "empirical-shape"]
+    assert [s["url"] for s in skip] == ["https://doi.org/10.1234/d1"]
+    assert skip[0]["detail"].startswith(
+        "headings=4[methods,participants,results,statistical analysis] p_values=0"
+    )
+    assert summary["skipped_filtered"] == 3   # d3 no-fulltext, d4 short, d1
+    assert len(list(out_dir.glob("*.txt"))) == 1
+
+    rc, summary, out_dir = _run(
+        tmp_path, "emp-keep", make_fetcher(_core_text_map(EMPIRICAL_BY_HEADINGS)),
+        empirical_shape="keep",
+    )
+    assert rc == 0
+    assert not any(s["reason"] == "empirical-shape" for s in summary["skip_log"])
+    assert len(list(out_dir.glob("*.txt"))) == 2
+
+
+def test_philosophy_paper_with_one_statistic_is_acquired(tmp_path):
+    rc, summary, out_dir = _run(
+        tmp_path, "phil", make_fetcher(_core_text_map(PHILOSOPHY_WITH_ONE_STATISTIC)),
+    )
+    assert rc == 0
+    assert not any(s["reason"] == "empirical-shape" for s in summary["skip_log"])
+    assert len(list(out_dir.glob("*.txt"))) == 2
 
 
 if __name__ == "__main__":

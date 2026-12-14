@@ -6,11 +6,18 @@ academic genre's crux is the discipline filter — argumentative disciplines
 (law, philosophy, social science, policy) over STEM lab reports, which are
 not argument-shaped. So:
 
-  Stage 1 (OpenAlex, keyless): the precise filter — discipline (domain /
-    topic), open-access, publication-year window, not-retracted, type
-    article — yielding candidate works with DOIs.
+  Stage 1 (OpenAlex, keyless): the precise filter — discipline (primary
+    topic subfield), open-access, publication-date window, not-retracted,
+    type article, language — yielding candidate works with DOIs. The
+    filter comes from a named ``--preset`` (default ``argumentative``, the
+    argscope_scholarly_article pool; ``social-sciences-domain`` is the
+    pre-VP-ARC2 filter) unless ``--openalex-filter`` replaces it.
   Stage 2 (CORE, keyed): deliver the extracted ``fullText`` by DOI. CORE
     fullText is plain text, so there is no PDF/OCR and no HTML parsing.
+  Screen: a fetched text whose shape is an empirical report (two or more
+    Methods/Results-type headings, or a dense run of p-values and
+    confidence intervals) is skipped as ``empirical-shape`` with its
+    counts; ``--empirical-shape keep`` turns the screen off.
 
 Works that OpenAlex surfaces but CORE has no full text for are skipped
 (``no-fulltext``). CORE's keyless placeholder text ("Not available for
@@ -46,8 +53,12 @@ Usage:
         --register scholarly_article \\
         --consent-status cc_licensed \\
         --era pre_chatgpt \\
-        --since 2010-01-01 --until 2021-12-31 \\
+        --preset argumentative \\
+        --since 2010-01-01 \\
         --min-words 3000 --max-items 500
+
+(``--until`` defaults to the preset's cutoff: 2022-11-30 for
+``argumentative``.)
 
 See ``internal/SPEC_acquire_openalex_core.md`` for design context.
 """
@@ -77,7 +88,9 @@ SCRAPER_VERSION = "1.0"
 OPENALEX_BASE = "https://api.openalex.org"
 CORE_BASE = "https://api.core.ac.uk/v3"
 DEFAULT_SINCE = "2000-01-01"
-DEFAULT_UNTIL = "2021-12-31"
+# The human-text cutoff: the day before ChatGPT's public release.
+DEFAULT_UNTIL = "2022-11-30"
+LEGACY_UNTIL = "2021-12-31"
 PAGE_SIZE = 100
 MAX_PAGES = 10000
 OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
@@ -88,21 +101,99 @@ DEFAULT_CORE_MAX_429 = 3
 CORE_PLACEHOLDER_STOP = 10
 _CORE_PLACEHOLDER_RE = re.compile(r"not available for public api users", re.IGNORECASE)
 
-# Default OpenAlex filter: CC-licensed open-access research articles, not
-# retracted, in the Social Sciences domain (id 2 — covers law, political
-# science, sociology, economics; broaden via --openalex-filter for
-# philosophy / humanities fields). The date window is appended from
-# --since/--until. The license term is load-bearing for consent labeling:
-# bare ``is_oa:true`` also admits bronze OA (free to read, NO license) and
-# green repository copies, which must not be labeled ``cc_licensed``. Widen
-# the filter beyond CC licenses only with ``--consent-status
-# fair_use_research``. Brittle by nature (domain ids drift) — the operator
-# verifies hit counts in --dry-run.
-DEFAULT_OPENALEX_FILTER = (
+# OpenAlex filters. The date window is appended from --since/--until.
+#
+# The license term is load-bearing for consent labeling: bare ``is_oa:true``
+# also admits bronze OA (free to read, NO license) and green repository
+# copies, which must not be labeled ``cc_licensed``. Widen a filter beyond CC
+# licenses only with ``--consent-status fair_use_research``. Brittle by nature
+# (taxonomy ids can drift); the operator verifies hit counts in --dry-run.
+_CC_LICENSE_TERM = "best_oa_location.license:cc-by|cc-by-sa|cc-by-nc|cc-by-nc-sa"
+
+# OpenAlex primary-topic subfields (ASJC-derived ids) where argument, not
+# reported measurement, is the main mode: philosophy, law, political science
+# and public policy, history, and humanities essays. Being an allow-list, it
+# leaves out every medical, health, psychology and business subfield.
+# Also left out on purpose: Economics and Econometrics (2002), because theory
+# and econometrics share one subfield and an OpenAlex filter cannot OR a
+# topic with a subfield; and Sociology and Political Science (3312), which
+# mixes political theory with survey sociology.
+ARGUMENTATIVE_SUBFIELDS: dict[int, str] = {
+    1202: "History",
+    1205: "Classics",
+    1207: "History and Philosophy of Science",
+    1208: "Literature and Literary Theory",
+    1211: "Philosophy",
+    1212: "Religious studies",
+    3308: "Law",
+    3316: "Cultural Studies",
+    3320: "Political Science and International Relations",
+    3321: "Public Administration",
+}
+
+# ``argumentative``: English-language journal articles (``type:article``
+# excludes the separate review, editorial, letter, erratum, paratext and
+# dataset types) whose primary topic is in an argumentative subfield, that
+# are OA under a CC license, and that have an OA copy in a repository, the
+# copies CORE harvests and serves as fullText.
+ARGUMENTATIVE_FILTER = ",".join([
+    "primary_topic.subfield.id:" + "|".join(str(i) for i in ARGUMENTATIVE_SUBFIELDS),
+    "type:article",
+    "language:en",
+    "is_oa:true",
+    "open_access.any_repository_has_fulltext:true",
+    _CC_LICENSE_TERM,
+    "is_retracted:false",
+])
+
+# ``social-sciences-domain``: the filter used before VP-ARC2 (the whole Social
+# Sciences domain, id 2, which includes empirical psychology, business and
+# economics).
+LEGACY_OPENALEX_FILTER = (
     "primary_topic.domain.id:2,is_oa:true,"
-    "best_oa_location.license:cc-by|cc-by-sa|cc-by-nc|cc-by-nc-sa,"
+    f"{_CC_LICENSE_TERM},"
     "type:article,is_retracted:false"
 )
+
+
+@dataclass(frozen=True)
+class Preset:
+    openalex_filter: str
+    until: str
+
+
+PRESETS: dict[str, Preset] = {
+    "argumentative": Preset(ARGUMENTATIVE_FILTER, DEFAULT_UNTIL),
+    "social-sciences-domain": Preset(LEGACY_OPENALEX_FILTER, LEGACY_UNTIL),
+}
+# The default serves the argscope_scholarly_article impostor role, the pool
+# this acquirer builds.
+DEFAULT_PRESET = "argumentative"
+DEFAULT_OPENALEX_FILTER = PRESETS[DEFAULT_PRESET].openalex_filter
+
+# ---- Empirical-shape screen ----------------------------------------
+#
+# A cheap check on the fetched text: an empirical report is skipped even when
+# its subfield is argumentative. It is skipped when it has at least
+# EMPIRICAL_HEADING_MIN distinct Methods/Results-type section headings, or at
+# least EMPIRICAL_STATS_MIN p-values and confidence intervals at a density of
+# at least EMPIRICAL_STATS_PER_1K per 1,000 words. A single reported
+# statistic in an argued paper passes.
+EMPIRICAL_HEADING_MIN = 2
+EMPIRICAL_STATS_MIN = 5
+EMPIRICAL_STATS_PER_1K = 1.0
+_EMPIRICAL_HEADINGS = frozenset({
+    "method", "methods", "materials and methods", "methods and materials",
+    "data and methods", "subjects and methods", "participants",
+    "statistical analysis", "statistical analyses", "data analysis",
+    "data collection", "study design", "experimental design",
+    "research design", "measures", "results", "results and discussion",
+})
+# Section numbering before a heading: "2", "2.", "2.1", "II.", "B.".
+_HEADING_NUMBER_RE = re.compile(r"^(?:\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)\s+")
+_P_VALUE_RE = re.compile(r"(?<![\w.])p\s*(?:<=|>=|[<>=≤≥])\s*0?\.\d", re.IGNORECASE)
+_CI_ABBREV_RE = re.compile(r"\bCI\b")
+_CI_WORDS_RE = re.compile(r"\bconfidence intervals?\b", re.IGNORECASE)
 
 
 @dataclass
@@ -141,6 +232,8 @@ class ProcessOptions:
     openalex_api_key: str = ""
     core_backoff_seconds: float = DEFAULT_CORE_BACKOFF_SECONDS
     core_max_429: int = DEFAULT_CORE_MAX_429
+    preset: str = DEFAULT_PRESET
+    empirical_shape: str = "skip"   # "skip" | "keep"
 
 
 class CoreSkip(Exception):
@@ -286,8 +379,8 @@ def discover_items(
 ) -> Iterable[ItemMeta]:
     """Iterate OpenAlex works under the discipline/OA/year filter; yield the
     ones that carry a DOI (required for the CORE full-text join)."""
-    since = options.since or _dt.date(2000, 1, 1)
-    until = options.until or _dt.date(2021, 12, 31)
+    since = options.since or ac.parse_iso_date(DEFAULT_SINCE)
+    until = options.until or ac.parse_iso_date(PRESETS[options.preset].until)
     filter_str = (
         f"{options.openalex_filter}"
         f",from_publication_date:{since.isoformat()}"
@@ -355,6 +448,64 @@ def extract_one(
     return full_text, item.title, options.author or item.author, item.date
 
 
+# ---- Empirical-shape screen ---------------------------------------
+
+
+@dataclass
+class ShapeCounts:
+    """What the empirical-shape screen counted in one text."""
+    headings: list[str]
+    p_values: int
+    intervals: int
+    words: int
+
+    @property
+    def stats(self) -> int:
+        return self.p_values + self.intervals
+
+    @property
+    def stats_per_1k(self) -> float:
+        return 1000.0 * self.stats / self.words if self.words else 0.0
+
+    @property
+    def is_empirical(self) -> bool:
+        return len(self.headings) >= EMPIRICAL_HEADING_MIN or (
+            self.stats >= EMPIRICAL_STATS_MIN
+            and self.stats_per_1k >= EMPIRICAL_STATS_PER_1K
+        )
+
+    def detail(self) -> str:
+        return (
+            f"headings={len(self.headings)}"
+            f"[{','.join(self.headings)}] "
+            f"p_values={self.p_values} intervals={self.intervals} "
+            f"stats_per_1k_words={self.stats_per_1k:.2f} words={self.words}"
+        )
+
+
+def empirical_shape(text: str) -> ShapeCounts:
+    """Count Methods/Results-type headings and p-values / confidence intervals.
+
+    A heading is a whole line (after any section number and a trailing colon
+    or period) that names an empirical-report section.
+    """
+    headings: set[str] = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or len(line) > 60:
+            continue
+        label = _HEADING_NUMBER_RE.sub("", line).rstrip(":.").strip()
+        label = re.sub(r"\s+", " ", label).lower()
+        if label in _EMPIRICAL_HEADINGS:
+            headings.add(label)
+    return ShapeCounts(
+        headings=sorted(headings),
+        p_values=len(_P_VALUE_RE.findall(text)),
+        intervals=len(_CI_ABBREV_RE.findall(text)) + len(_CI_WORDS_RE.findall(text)),
+        words=len(re.findall(r"\S+", text)),
+    )
+
+
 # ---- Per-article processing ---------------------------------------
 
 
@@ -368,7 +519,8 @@ def process_one_item(
     options: ProcessOptions,
     summary: ac.RunSummary,
 ) -> Optional[ac.AcquiredPiece]:
-    """Preprocess -> length-gate -> hash -> dedupe -> piece. Mutates summary.
+    """Preprocess -> length-gate -> empirical-shape screen -> hash -> dedupe
+    -> piece. Mutates summary.
 
     An empty body is recorded as ``no-fulltext`` (CORE had no usable text)
     rather than the generic empty-body reason."""
@@ -402,6 +554,17 @@ def process_one_item(
             detail=f"words={word_count} < {options.min_words}",
         )
         return None
+
+    if options.empirical_shape == "skip":
+        # Screened on the raw text, where section headings are still lines.
+        shape = empirical_shape(body_text)
+        if shape.is_empirical:
+            summary.skipped_filtered += 1
+            summary.log_skip(
+                reason="empirical-shape", url=item.locator,
+                detail=shape.detail(),
+            )
+            return None
 
     piece = ac.AcquiredPiece(
         title=title or "untitled",
@@ -492,10 +655,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--core-max-429", type=int, default=DEFAULT_CORE_MAX_429,
                    help="Stop the run after this many consecutive CORE HTTP "
                         f"429 responses (default: {DEFAULT_CORE_MAX_429}).")
-    p.add_argument("--openalex-filter", default=DEFAULT_OPENALEX_FILTER,
-                   help="OpenAlex filter string (the date window is appended "
-                        "from --since/--until). Tune the discipline filter "
-                        "here; verify hit counts with --dry-run.")
+    p.add_argument("--preset", choices=sorted(PRESETS), default=DEFAULT_PRESET,
+                   help="Named OpenAlex discovery filter and --until default "
+                        f"(default: {DEFAULT_PRESET}). 'argumentative': "
+                        "English CC-licensed articles in philosophy, law, "
+                        "political science, public administration, history "
+                        "and humanities subfields, with a repository full-text "
+                        f"copy, until {DEFAULT_UNTIL}. 'social-sciences-domain': "
+                        "the earlier whole-Social-Sciences-domain filter, "
+                        f"until {LEGACY_UNTIL}.")
+    p.add_argument("--openalex-filter", default=None,
+                   help="OpenAlex filter string that replaces the preset's "
+                        "(the date window is still appended from "
+                        "--since/--until). Verify hit counts with --dry-run.")
+    p.add_argument("--empirical-shape", choices=["skip", "keep"],
+                   default="skip",
+                   help="'skip' (default) drops a fetched text shaped like an "
+                        "empirical report: two or more Methods/Results-type "
+                        "headings, or dense p-values and confidence "
+                        "intervals (logged as empirical-shape with counts). "
+                        "'keep' turns the screen off.")
 
     # Persona / impostor metadata.
     p.add_argument("--persona", default="scholar",
@@ -532,8 +711,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     # Date window + caps.
     p.add_argument("--since", default=DEFAULT_SINCE,
                    help=f"Inclusive lower-bound date (default: {DEFAULT_SINCE}).")
-    p.add_argument("--until", default=DEFAULT_UNTIL,
-                   help=f"Inclusive upper-bound date (default: {DEFAULT_UNTIL}).")
+    p.add_argument("--until", default=None,
+                   help="Inclusive upper-bound date (default: the preset's; "
+                        f"{DEFAULT_UNTIL} for {DEFAULT_PRESET}).")
     p.add_argument("--max-items", type=int, default=500,
                    help="Maximum articles to acquire (default: 500).")
     p.add_argument("--min-words", type=int, default=3000,
@@ -575,6 +755,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def parse_options(args: argparse.Namespace) -> ProcessOptions:
     core_api_key = args.api_key or os.environ.get("CORE_API_KEY") or ""
+    preset = PRESETS[args.preset]
+    until = args.until or preset.until
 
     if args.output_dir:
         output_dir = Path(args.output_dir).expanduser()
@@ -599,8 +781,8 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         consent_status=args.consent_status,
         era=args.era,
         since=ac.parse_iso_date(args.since) if args.since else None,
-        until=ac.parse_iso_date(args.until) if args.until else None,
-        openalex_filter=args.openalex_filter,
+        until=ac.parse_iso_date(until),
+        openalex_filter=args.openalex_filter or preset.openalex_filter,
         core_api_key=core_api_key,
         output_dir=output_dir,
         manifest_path=manifest_path,
@@ -616,6 +798,8 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
             args, "core_backoff_seconds", DEFAULT_CORE_BACKOFF_SECONDS,
         ))),
         core_max_429=max(1, int(getattr(args, "core_max_429", DEFAULT_CORE_MAX_429))),
+        preset=args.preset,
+        empirical_shape=args.empirical_shape,
     )
 
 
@@ -654,7 +838,10 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
     sys.stderr.write(
         f"Acquiring scholarly articles ({options.since}..{options.until}) "
         f"into {options.output_dir}\n"
+        f"OpenAlex preset: {options.preset}"
+        f"{' (filter replaced by --openalex-filter)' if args.openalex_filter else ''}\n"
         f"OpenAlex filter: {options.openalex_filter}\n"
+        f"Empirical-shape screen: {options.empirical_shape}\n"
         f"OpenAlex api key: {'set' if options.openalex_api_key else 'not set'}"
         f" (${OPENALEX_KEY_ENV})\n"
         f"Persona: {options.persona} (impostor_for: {options.impostor_for})\n"
