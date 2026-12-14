@@ -17,6 +17,9 @@ TAURI = DESKTOP / "src-tauri"
 PLUGIN = DESKTOP.parent / "plugins" / "setec-voiceprint"
 EXECUTABLE = "setec-voiceprint-desktop"
 IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc")
+# The plugin's test suite and fixtures are not app content, and their deep
+# paths overflow Windows' 260-character limit once copied into a bundle.
+PLUGIN_IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", "tests")
 SCRIPTS = DESKTOP / "scripts"
 
 
@@ -28,10 +31,11 @@ def assemble(out_dir, binary, runtime, licenses=False):
         raise ValueError(f"{app} already exists. Choose a fresh --out-dir.")
     if not binary.is_file():
         raise ValueError(f"Missing desktop executable: {binary}")
-    sources = [(DESKTOP / "sidecar", "sidecar"), (PLUGIN, "plugins/setec-voiceprint")]
+    sources = [(DESKTOP / "sidecar", "sidecar", IGNORE),
+               (PLUGIN, "plugins/setec-voiceprint", PLUGIN_IGNORE)]
     if runtime:
-        sources.append((runtime, "python"))
-    for source, _ in sources:
+        sources.append((runtime, "python", IGNORE))
+    for source, _, _ in sources:
         if out_dir.is_relative_to(source):
             raise ValueError(f"Choose an output directory outside {source}.")
 
@@ -46,8 +50,8 @@ def assemble(out_dir, binary, runtime, licenses=False):
         shutil.copy2(binary, exe)
         exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
         shutil.copy2(TAURI / "icons/icon.icns", resources)
-        for source, relative in sources:
-            shutil.copytree(source, resources / relative, symlinks=True, ignore=IGNORE)
+        for source, relative, ignore in sources:
+            shutil.copytree(source, resources / relative, symlinks=True, ignore=ignore)
         if runtime:
             python = resources / "python/bin/python3"
             if not python.is_file() or not python.resolve().is_relative_to(resources / "python"):
