@@ -12,7 +12,12 @@ use tauri::{AppHandle, Manager};
 
 type Reply = Result<Value, String>;
 
+// A nonempty SETEC_PYTHON wins, so someone with their own environment (for
+// example an existing torch install) can use it instead of the bundled runtime.
 fn resolve_python(resources: &Path, env_python: Option<OsString>, is_windows: bool) -> OsString {
+    if let Some(path) = env_python.filter(|path| !path.is_empty()) {
+        return path;
+    }
     let bundled = resources.join(if is_windows {
         "python/python.exe"
     } else {
@@ -21,9 +26,7 @@ fn resolve_python(resources: &Path, env_python: Option<OsString>, is_windows: bo
     if bundled.is_file() {
         return bundled.into_os_string();
     }
-    env_python
-        .filter(|path| !path.is_empty())
-        .unwrap_or_else(|| if is_windows { "python" } else { "python3" }.into())
+    if is_windows { "python" } else { "python3" }.into()
 }
 
 fn allowed_pack(key: &str) -> bool {
@@ -100,8 +103,11 @@ async fn sidecar(app: AppHandle, args: Vec<String>) -> Reply {
     tauri::async_runtime::spawn_blocking(move || {
         let root = dunce::simplified(&resources);
         let python = resolve_python(root, std::env::var_os("SETEC_PYTHON"), cfg!(windows));
+        // -B: never write bytecode into the (signed) app bundle; children get
+        // PYTHONDONTWRITEBYTECODE from the sidecar.
         let output = Command::new(python)
             .arg("-I")
+            .arg("-B")
             .arg(root.join("sidecar/vp_sidecar.py"))
             .arg("--plugin-root")
             .arg(root.join("plugins/setec-voiceprint"))
@@ -253,7 +259,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn interpreter_prefers_bundle_then_override_then_platform_default() {
+    fn interpreter_prefers_override_then_bundle_then_platform_default() {
         let root = std::env::temp_dir().join(format!("vp-python-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         std::fs::create_dir_all(root.join("python/bin")).unwrap();
@@ -273,8 +279,13 @@ mod tests {
             );
             let bundled = root.join(relative);
             File::create(&bundled).unwrap();
+            assert_eq!(resolve_python(&root, custom, windows), "custom python");
             assert_eq!(
-                resolve_python(&root, custom, windows),
+                resolve_python(&root, Some(OsString::new()), windows),
+                bundled.clone().into_os_string()
+            );
+            assert_eq!(
+                resolve_python(&root, None, windows),
                 bundled.into_os_string()
             );
         }

@@ -321,6 +321,7 @@ def test_macos_dry_assembly(tmp_path):
     assert info["CFBundleIconFile"] == "icon.icns" and (resources / "icon.icns").is_file()
     assert summary["python_runtime_bundled"] and (resources / "python/bin/python3").is_file()
     assert (resources / "plugins/setec-voiceprint/scripts/setec_run.py").is_file()
+    assert not (resources / "plugins/setec-voiceprint/scripts/tests").exists()
     assert not any(p.name in {"__pycache__", ".pytest_cache"} or p.suffix == ".pyc"
                    for p in resources.rglob("*"))
     plugin = resources / "plugins/setec-voiceprint"

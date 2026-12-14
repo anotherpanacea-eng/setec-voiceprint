@@ -20,9 +20,11 @@ export setec_hermetic_backend=stub
 cargo run --offline --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The shell looks first for `python/bin/python3` in app resources
-(`python/python.exe` on Windows), then a nonempty `SETEC_PYTHON`, then
-`python3` (`python` on Windows). It runs the sidecar
+The shell uses a nonempty `SETEC_PYTHON` first, so your own environment
+(for example one with torch already installed) overrides the bundled runtime.
+Otherwise it uses `python/bin/python3` in app resources (`python/python.exe`
+on Windows), then `python3` (`python` on Windows). An override environment
+needs the core dependencies too. It runs the sidecar
 with isolated Python and passes the bundled plugin root explicitly. The
 standalone CLI uses `--plugin-root PATH` before the subcommand, then
 `SETEC_PLUGIN_ROOT`, then the repository plugin. Health reads plugin metadata.
@@ -123,6 +125,40 @@ Symlinks are preserved. A host virtual environment linked to a system Python
 is unsuitable. The assembler performs no signing or notarization. The input
 executable may already carry a linker-generated ad-hoc signature.
 
+### Stage a relocatable runtime
+
+[stage_python_runtime.py](scripts/stage_python_runtime.py) downloads the
+pinned python-build-standalone CPython 3.12 build, checks its SHA-256, and
+installs the core requirements, the `en_core_web_sm` pipeline and
+[requirements-models.txt](requirements-models.txt) (torch, transformers and
+einops for LuAR, surprisal and LAPD) with that interpreter's own pip. Run it on the platform you stage for: macOS arm64, or
+Windows x64 (where the runtime holds `python.exe`). `--archive PATH` uses an
+already downloaded archive, and `--requirements FILE` (repeatable) replaces
+both requirements files, for example to stage the core runtime alone.
+
+```sh
+python3 desktop/scripts/stage_python_runtime.py --out-dir "$STAGING"
+python3 desktop/scripts/package_macos_app.py --python-runtime "$STAGING/python" --licenses
+```
+
+`package_macos_app.py --stage-python` does both steps in one run, staging
+into a temporary directory. On macOS arm64 the runtime is about 980 MB with
+torch and 300 MB without, and the assembled app about 1 GB. Model weights stay
+in the Hugging Face cache, outside the app.
+The shell runs the sidecar with `-I -B`, so the bundle is never written to.
+
+### Third-party notices and SBOMs
+
+`--licenses` runs [third_party_licenses.py](scripts/third_party_licenses.py),
+which writes `Resources/licenses/THIRD_PARTY_LICENSES.txt`,
+`sbom-rust.cdx.json` and `sbom-python.cdx.json`. Rust crates come from
+`cargo about` ([about.toml](src-tauri/about.toml)) and `cargo cyclonedx`, so
+install both and cache the crates first. The CPython and bundled-library
+licenses for the pinned build are in
+[licenses/python-build-standalone](licenses/python-build-standalone). Python
+packages are read from the staged runtime's installed metadata. Run the
+script directly with `--out-dir` to inspect the notices without assembling.
+
 ## Test and build
 
 From the repository root with the prepared environment above, run
@@ -142,8 +178,8 @@ The last command builds a local debug executable. The release assembler
 above embeds the frontend in the executable and copies the sidecar and plugin
 as resources. Source trees should contain only files intended for the app.
 
-Before alpha acceptance, prepare and validate platform runtimes and dependencies,
-confirm redistribution rights, complete Code-PC LAPD measurement, sign and
+Before alpha acceptance, stage and validate the platform runtimes, review the
+generated notices, complete Code-PC LAPD measurement, sign and
 notarize as applicable, and run the disconnected acceptance procedure with
 real models and network monitoring. Offline flags and stub tests alone cannot
 establish zero outbound connections.
