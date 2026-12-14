@@ -93,7 +93,7 @@
     </section>
     <section id="packs" role="tabpanel" aria-labelledby="packs-tab" hidden>
       <h2>Local model packs</h2>
-      <p>Check for weight files at the expected revisions. Presence alone doesn't verify integrity or readiness.</p>
+      <p>Check for weights and LuAR code, or verify their sizes and SHA-256 digests. Verifying all files reads about 6.7 GB when all packs are present.</p>
       <form id="inventory">
         <fieldset disabled>
           <label for="cache">Hugging Face cache folder</label>
@@ -101,7 +101,10 @@
             <input id="cache" placeholder="Default hub cache">
             <button type="button" data-choose="cache">Choose folder</button>
           </div>
-          <button class="primary">Check local files</button>
+          <div class="pack-actions">
+            <button class="primary">Check local files</button>
+            <button value="manifest">Verify all pinned files</button>
+          </div>
         </fieldset>
       </form>
       <div id="inventory-output"></div>

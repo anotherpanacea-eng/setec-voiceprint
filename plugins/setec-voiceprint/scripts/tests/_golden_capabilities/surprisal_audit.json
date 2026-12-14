@@ -38,6 +38,7 @@
     ],
     "target": "one .txt/.md file"
   },
+  "json_delivery": "stdout",
   "outputs": {
     "artifacts": [
       "Markdown surprisal report, or JSON envelope with --json (stdout or --out)"

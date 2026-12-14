@@ -1,9 +1,9 @@
 # SETEC Voiceprint desktop
 
 [VP-APP-1](../specs/vp-offline-app.md), Option A, with separate local model packs.
-This is a development scaffold. Tauri bundles the Python sidecar **source** and
-the Voiceprint plugin. It still needs an installed Python interpreter and its
-dependencies. There is no HTTP server, package downloader, updater or JS shell.
+This local development build includes the Python sidecar and Voiceprint
+plugin. Supply a prepared interpreter and dependencies on the host or stage
+a relocatable runtime in the macOS bundle. There is no HTTP server, package downloader, updater or JS shell.
 
 ## Run locally
 
@@ -20,7 +20,9 @@ export setec_hermetic_backend=stub
 cargo run --offline --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The shell otherwise uses `python3` (`python` on Windows). It runs the sidecar
+The shell looks first for `python/bin/python3` in app resources
+(`python/python.exe` on Windows), then a nonempty `SETEC_PYTHON`, then
+`python3` (`python` on Windows). It runs the sidecar
 with isolated Python and passes the bundled plugin root explicitly. The
 standalone CLI uses `--plugin-root PATH` before the subcommand, then
 `SETEC_PLUGIN_ROOT`, then the repository plugin. Health reads plugin metadata.
@@ -43,6 +45,8 @@ postMessage fallback.
 ```sh
 vp=desktop/sidecar/vp_sidecar.py
 "$SETEC_PYTHON" "$vp" model-packs
+"$SETEC_PYTHON" "$vp" verify-manifest
+"$SETEC_PYTHON" "$vp" verify-manifest --pack luar_mud --pack-dir "$HF_HUB_CACHE"
 "$SETEC_PYTHON" "$vp" verify-pack --file "$FILE" --expected-sha256 "$DIGEST"
 "$SETEC_PYTHON" "$vp" recommend --situation "Has my punctuation changed?"
 "$SETEC_PYTHON" "$vp" run-tool --tool punctuation_cadence_audit --draft "$DRAFT"
@@ -55,30 +59,69 @@ a `results` array of the same records. Warnings, the complete claim license and
 the explanation travel with the original envelope. The desktop adds no rating.
 A completed checksum comparison returns `ok: false` on mismatch.
 
-The bridge uses only `setec_run.py`, `explain.py` and `capabilities.py`.
-At the train base `4dc548e8`, `surprisal_audit` has no `json_delivery` in its
-capability. It therefore returns the dispatcher's unknown-surface refusal,
-including in stub mode. Enabling it requires a producer contract change.
-LAPD defaults to the Qwen 0.5B pair, local files only and a 1,024-token cap.
-Recommendations use installed dependencies, the desktop allowlist, dispatcher
-registration and local weight presence. They exclude live judges.
+The bridge dispatches checks through `setec_run.py`, including
+`surprisal_audit` with TinyLlama. Stub mode deliberately returns
+`missing_dependency` for model checks. Unset `setec_hermetic_backend` to run
+with an installed local pack. LAPD defaults to the Qwen 0.5B pair with a
+1,024-token cap. The tool picker filters on installed dependencies, dispatcher
+registration and pack presence. It excludes live judges.
 
-## Local weights and limits
+## Local packs and verification
 
-`model-packs --pack-dir PATH` inspects a Hugging Face hub cache containing
-`models--ORG--NAME/snapshots/REVISION/model.safetensors`. Set `HF_HUB_CACHE`
-before launch to use a different runtime cache. Picking a folder for inspection
-does not change the runtime cache. The inventory checks for nonempty files,
-including both Qwen files. It does not load models or validate tokenizers,
-custom code or file contents. The verifier streams one selected file and
-compares its digest with the supplied hex value. Only the Qwen files have
-reference hashes here. Verification is separate from execution.
+[pack_manifest.json](sidecar/pack_manifest.json) pins the Route b Apache-2.0
+packs. Model files stay in the local Hugging Face hub cache, outside the app.
 
-Default Qwen and TinyLlama requests specify the catalog revisions. LuAR's
-current CLI uses cached `main` and cannot pin its custom code by revision.
-Use only a trusted cache. Enforcing a verified release manifest and binding
-all model loads to it are still open. Offline environment flags and stub tests
-alone cannot demonstrate zero outbound connections.
+| Pack key | Pinned files | Approximate size |
+| --- | --- | --- |
+| `luar_mud` | LuAR-MUD weights, `config.py`, `model.py` | 330 MB |
+| `tinyllama_1_1b` | TinyLlama intermediate weights | 4.4 GB |
+| `lapd_qwen25_0_5b` | Qwen2.5 base and instruct weights | 1.98 GB |
+
+Set `HF_HUB_CACHE` before launch to change the runtime cache. Picking a folder
+in **Model Packs** or using `--pack-dir PATH` only changes the inspection root.
+Paths follow `models--ORG--NAME/snapshots/REVISION/FILENAME`.
+
+- **Check local files** checks for nonempty files. Expand a filename for its
+  path, expected size and SHA-256. **Use for verification** fills in the single
+  file form.
+- **Verify all pinned files** streams the listed files and checks size and
+  SHA-256. The CLI equivalent is `verify-manifest`. Pass `--pack KEY` for one
+  pack. Inspect the JSON `ok` fields for the overall, pack and file results.
+- The default desktop model checks request pinned revisions and cache-only
+  loading. Before a non-stub LuAR run, the bridge checks both Python files
+  and uses a fresh Transformers modules cache. Missing or altered code stops
+  the launch. Standalone `voice_fingerprint.py` accepts `--revision` and
+  `--local-files-only` (also `SETEC_LOCAL_FILES_ONLY=1`). It reports a requested
+  revision in `results`. The automatic code check belongs to the desktop bridge.
+
+Use a trusted cache. Weight verification is manual. The manifest covers the
+listed files only. Tokenizers, other configuration, Python dependencies and
+actual model readiness require separate checks.
+
+## Assemble a macOS app locally
+
+From the repository root, with crates already cached, run
+
+```sh
+python3 desktop/scripts/package_macos_app.py
+```
+
+The assembler runs a locked offline release build with `custom-protocol`
+and writes `desktop/dist/SETEC Voiceprint.app`. Its JSON summary includes
+the executable and resources paths, runtime presence and signing status.
+Use a fresh `--out-dir` for another build. To reuse an existing executable
+and include a prepared runtime with its dependencies, run
+
+```sh
+python3 desktop/scripts/package_macos_app.py --out-dir desktop/dist/with-python \
+  --skip-cargo-build --binary desktop/src-tauri/target/release/setec-voiceprint-desktop \
+  --python-runtime "$RELOCATABLE_PYTHON"
+```
+
+The runtime must contain `bin/python3` that resolves inside the copied tree.
+Symlinks are preserved. A host virtual environment linked to a system Python
+is unsuitable. The assembler performs no signing or notarization. The input
+executable may already carry a linker-generated ad-hoc signature.
 
 ## Test and build
 
@@ -95,15 +138,12 @@ cargo test --locked --offline
 cargo build --locked --offline --features custom-protocol
 ```
 
-The last command builds a local executable. For a development bundle, use
-`CARGO_NET_OFFLINE=true cargo tauri build` from `desktop/` with the Tauri v2
-CLI and packaging tools already installed. Build from a clean checkout since
-resource directories are copied recursively. The cross-target lockfile includes
-Tauri's mobile dependencies. Check the actual desktop graph with
-`cargo tree --offline -i reqwest` in `src-tauri/`.
+The last command builds a local debug executable. The release assembler
+above embeds the frontend in the executable and copies the sidecar and plugin
+as resources. Source trees should contain only files intended for the app.
 
-Before alpha, bundle platform-specific Python, spaCy and torch dependencies,
-verify redistribution rights and pack integrity, complete Code-PC LAPD
-measurement, sign and notarize as applicable, and run the full disconnected
-acceptance procedure with real models and network monitoring. No alpha
-acceptance or release is implied.
+Before alpha acceptance, prepare and validate platform runtimes and dependencies,
+confirm redistribution rights, complete Code-PC LAPD measurement, sign and
+notarize as applicable, and run the disconnected acceptance procedure with
+real models and network monitoring. Offline flags and stub tests alone cannot
+establish zero outbound connections.
