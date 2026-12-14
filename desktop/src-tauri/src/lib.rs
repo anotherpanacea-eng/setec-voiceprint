@@ -100,8 +100,11 @@ async fn sidecar(app: AppHandle, args: Vec<String>) -> Reply {
     tauri::async_runtime::spawn_blocking(move || {
         let root = dunce::simplified(&resources);
         let python = resolve_python(root, std::env::var_os("SETEC_PYTHON"), cfg!(windows));
+        // -B: never write bytecode into the (signed) app bundle; children get
+        // PYTHONDONTWRITEBYTECODE from the sidecar.
         let output = Command::new(python)
             .arg("-I")
+            .arg("-B")
             .arg(root.join("sidecar/vp_sidecar.py"))
             .arg("--plugin-root")
             .arg(root.join("plugins/setec-voiceprint"))
