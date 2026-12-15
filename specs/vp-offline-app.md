@@ -36,7 +36,7 @@ The full inventory is the capability entries in `capabilities.d/` (147 at this s
 
 | Tier | Rule | Members (proposed) |
 |---|---|---|
-| **Alpha** | Required scope. Before alpha acceptance, every member must run fully offline on the target hardware, have verified redistribution rights where needed, and have no unresolved implementation or registration blocker | **LuAR** (`voice_fingerprint`, `cosine_explanation`; card tier `optional`), **surprisal** (`surprisal_audit`; card tier `surprisal`), **LAPD** (required but blocked; see below), and the `core`-tier tools the first workflow uses (`voice_distance`, `punctuation_cadence_audit`) |
+| **Alpha** | Required scope. Before alpha acceptance, every member must run fully offline on the target hardware, have verified redistribution rights where needed, and have no unresolved implementation or registration blocker | **LuAR** (`voice_fingerprint`, `cosine_explanation`; card tier `optional`), **surprisal** (`surprisal_audit`; card tier `surprisal`), **LAPD** (`lapd_audit`, registered under Spec 84; see below), and the `core`-tier tools the first workflow uses (`voice_distance`, `punctuation_cadence_audit`) |
 | **Optional** | Offline, but a heavier install or a narrower use | Other `surprisal`-tier tools (`variance_audit`, `binoculars_audit`, `fast_detect_curvature`), the StyleDistance encoder for `voice_fingerprint`, and the rest of the `core` tools |
 | **Future** | Outside the required alpha scope and not yet ready: an unreleased checkpoint or an unverified license | `muar` (no public checkpoint, `_UNRELEASED_MODEL_IDS`), STAR (no license; private research only), Wegmann (no license tag) |
 | **Not offline** | Needs a live API | Live-judge modes of `api_llm` tools. Their precomputed-manifest modes stay offline (handbook spec). |
@@ -58,15 +58,15 @@ LAPD becomes an app tool only through the normal capability path:
 2. a registered surface and `capabilities.d` entry;
 3. verified weights and license.
 
-Until these blockers are resolved and its offline implementation passes acceptance, LAPD remains **required for alpha but unavailable**. Alpha cannot be accepted without it; only an explicit owner scope change could remove that requirement. No app screen, handbook entry or video describes it as available. This planning correction does not implement or register LAPD.
+All three steps are done: Spec 84 names the method, `lapd_audit` is registered with its surface and `capabilities.d` entry, and the lean pair `qwen25_0_5b` has verified weights and Apache-2.0 licenses (table above). It has been measured offline on Code-Mac and Code-PC (Hardware). LAPD is required for alpha, and what remains is the disconnected real-model acceptance below; alpha cannot be accepted without it, and only an explicit owner scope change could remove that requirement.
 
 ## Installation and model setup
 
 - **Install:**
   - The app ships the Python runtime, Voiceprint, and the `core` dependency group with its spaCy model. The alpha set also needs the `surprisal` group (torch, transformers); `voice_fingerprint` needs `transformers` too (its card), and the LUAR checkpoint loads with `trust_remote_code` and `einops` (CHANGELOG, spec 02).
-  - Model weights install separately, by tier. Alpha needs LUAR-MUD (about 330 MB), TinyLlama (about 4.4 GB), and the LAPD artifacts still to be identified and verified. LAPD pack size and dependencies are unresolved alpha blockers.
+  - Model weights install separately, by tier. Alpha needs LUAR-MUD (about 330 MB), TinyLlama (about 4.4 GB) and the LAPD pair `qwen25_0_5b` (about 1.98 GB, two `model.safetensors`). LAPD needs only the `surprisal` group's torch and transformers.
 - **Two install routes** (owner decision 2):
-  - **(a) Offline bundle:** everything in one installer. The existing LUAR/TinyLlama estimates imply roughly 5 GB or more before unresolved LAPD artifacts and runtime overhead; a complete alpha bundle size cannot yet be stated.
+  - **(a) Offline bundle:** everything in one installer. The alpha weights come to roughly 6.7 GB (LUAR-MUD 0.33, TinyLlama 4.4, the LAPD pair 1.98), before the Python runtime and installer overhead.
   - **(b) Base app plus model packs:** a model pack is downloaded once, or copied from a file for machines that stay offline. The app verifies each pack's sha256 against the release manifest before use.
 - **Runtime:** no network. Models load from the app's local store only, never a remote hub at run time.
 - **Testing without models:** the built hermetic mode (`setec_hermetic_backend=stub`) already refuses the judge, embedding and surprisal backends before import, and CB-13 closes the remaining construction sites. App CI uses it. Hermetic tests prove refusals and plumbing, not real-model behavior.
@@ -79,7 +79,7 @@ The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, th
 |---|---|---|---|---|
 | `voice_fingerprint` (LUAR-MUD) | weights 330 MB (`model.safetensors`; the cache also holds a 330 MB `pytorch_model.bin` the tool does not need), plus the runtime | CPU: 3.1 GiB at 1,000 and 5,000 words, 6.5 GiB at 20,000. GPU: 1.1 GiB RAM and 3.1 to 5.5 GiB GPU memory | about 1.8 s per added 1,000 draft words, plus about 25 s fixed (a straight-line fit to the three medians; the fixed part covers start-up, model load and embedding the 12,600-word baseline) | Code-PC and Code-Mac measured |
 | `surprisal_audit` (TinyLlama 1.1B) | weights 4.4 GB (fp32 `model.safetensors`), plus the runtime | CPU: 5.0 to 5.6 GiB. GPU: 6.7 GiB RAM and 2.8 to 3.5 GiB GPU memory | about 11 s per 1,000 words, plus about 8 s fixed (straight-line fit; 1,000 words of this text is about 1,600 tokens) | Code-PC and Code-Mac measured |
-| LAPD (`lapd_audit`, `qwen25_0_5b`) | weights 1.98 GB (`988 MB` × 2 safetensors, Apache-2.0), plus the runtime | CPU: 4.9 GiB. GPU (fp32): 5.4 GiB RAM and 3.4 GiB GPU memory (Code-Mac CPU 3.6–3.8 GiB) | 21 to 25 s per run (medians) at every size at `--max-tokens 1024`, CPU and GPU alike (bounded prefix; flat compute cost, only preflight tokenization grows with length; Code-Mac CPU 10.2–22.3 s) | Code-Mac measured 2026-12-12; Code-PC measured 2026-12-13 |
+| LAPD (`lapd_audit`, `qwen25_0_5b`) | weights 1.98 GB (`988 MB` × 2 safetensors, Apache-2.0), plus the runtime | CPU: 4.9 GiB. GPU (fp32): 5.4 GiB RAM and 3.4 GiB GPU memory (Code-Mac CPU 3.6–3.8 GiB) | 22 to 25 s per run (medians) at every size at `--max-tokens 1024`, CPU and GPU alike (bounded prefix; flat compute cost, only preflight tokenization grows with length; Code-Mac CPU 10.2–22.3 s) | Code-Mac measured 2026-12-12; Code-PC measured 2026-12-13 |
 | first-workflow `core` tools | `voice_distance`: spaCy 90 MB plus `en_core_web_sm` 15 MB. `punctuation_cadence_audit`: standard library only | `voice_distance` 0.7 to 1.1 GiB; `punctuation_cadence_audit` under 0.05 GiB | `voice_distance` (recomputes stylometric features for draft and baseline; no neural model) about 0.4 s per added 1,000 draft words plus about 23 s fixed (straight-line fit); `punctuation_cadence_audit` 0.3 s per run at every size | Code-PC and Code-Mac measured |
 
 ### Code-PC results
@@ -98,11 +98,11 @@ The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, th
 | `surprisal_audit` | GPU | 14.5 | 15.0 | 16.3 | 6.7 | 2.8 / 3.5 / 3.5 |
 | `voice_distance` | CPU | 23.1 | 25.3 | 31.1 | 0.7 / 0.8 / 1.1 | |
 | `punctuation_cadence_audit` | CPU | 0.3 | 0.3 | 0.3 | under 0.05 | |
-| `lapd_audit` (`qwen25_0_5b`, 1,024-tok cap) | CPU | 25.1 | 23.9 | 24.1 | 4.73 / 4.88 / 4.85 | |
+| `lapd_audit` (`qwen25_0_5b`, 1,024-tok cap) | CPU | 25.1 | 23.9 | 24.1 | 4.86 / 4.88 / 4.73 | |
 | `lapd_audit` (`qwen25_0_5b`, 1,024-tok cap) | GPU (fp32, the default since `5b8a18b`) | 23.0 | 23.3 | 22.1 | 5.35 (5.26 to 5.35) | 3.41 |
 | `lapd_audit` (`qwen25_0_5b`, 1,024-tok cap) | GPU (bf16, the old `auto` default) | 24.0 | 21.2 | 23.8 | 2.52 | 2.58 |
 
-All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percent (spread = (max - min) / median of the wall times), with two exceptions: the first `punctuation_cadence_audit` run (0.5 s against 0.3 s, interpreter start-up) and one CPU `surprisal_audit` run at 20,000 words (302 s against 225 and 228 s), while other sessions' jobs shared the machine; the causes were not isolated. The tool envelopes record that `surprisal_audit` scored 1,621, 8,081 and 31,890 tokens at the three sizes (`results.n_tokens_scored`) and loaded TinyLlama in bf16 on the GPU and fp32 on the CPU (`results.backend.dtype_loaded`).
+All 54 tool runs of the 2026-12-09 run exited 0 with `available: true`. Their repeats agreed within 7 percent (spread = (max - min) / median of the wall times), with two exceptions: the first `punctuation_cadence_audit` run (0.5 s against 0.3 s, interpreter start-up) and one CPU `surprisal_audit` run at 20,000 words (302 s against 225 and 228 s), while other sessions' jobs shared the machine; the causes were not isolated. The tool envelopes record that `surprisal_audit` scored 1,621, 8,081 and 31,890 tokens at the three sizes (`results.n_tokens_scored`) and loaded TinyLlama in bf16 on the GPU and fp32 on the CPU (`results.backend.dtype_loaded`).
 
 **Model load alone** (import, `from_pretrained`, move to device; three separate processes each; times are end-to-end process wall time):
 
@@ -112,16 +112,17 @@ All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percen
 | LUAR-MUD | CPU build | 18.8 s | 6.8, 6.8 s | 0.4 | |
 | TinyLlama | GPU (bf16) | 38.1 s | 26.5, 14.0 s | 6.7 | 2.1 |
 | TinyLlama | CPU build (fp32) | 6.3 s | 6.3, 6.3 s | 0.5 | |
-| `Qwen/Qwen2.5-0.5B` (LAPD base) | GPU (bf16) | median 16.3 s (16.1 to 20.3) | | 1.50 | 0.97 |
+| `Qwen/Qwen2.5-0.5B` (LAPD base) | GPU (bf16; history, see below) | median 16.3 s (16.1 to 20.3) | | 1.50 | 0.97 |
 | `Qwen/Qwen2.5-0.5B` (LAPD base) | CPU build (fp32) | median 9.1 s (8.3 to 21.7) | | 3.2 | |
-| `Qwen/Qwen2.5-0.5B-Instruct` (LAPD aligned) | GPU (bf16) | median 16.6 s (16.0 to 17.0) | | 1.50 | 0.97 |
+| `Qwen/Qwen2.5-0.5B-Instruct` (LAPD aligned) | GPU (bf16; history, see below) | median 16.6 s (16.0 to 17.0) | | 1.50 | 0.97 |
 | `Qwen/Qwen2.5-0.5B-Instruct` (LAPD aligned) | CPU build (fp32) | median 10.7 s (10.0 to 12.0) | | 3.2 | |
 
 The CPU TinyLlama load figures understate the real cost, possibly because the fp32 weights are memory-mapped and read only when inference touches them (the probes record no paging evidence); the full CPU runs above, at 5.0 to 5.6 GiB, show the cost. The GPU load peaks at 6.7 GiB of RAM, consistent with the fp32 file being read and converted to bf16 in RAM before the move; the probes record the requested dtype and the peak, not the phases. "First load in the session" is not a true cold start: the weights may already have been in the OS file cache, and emptying that cache needs a reboot. Every tool run is a fresh process; importing torch and transformers took 6.6 to 10.2 s in the later GPU load probes.
 
-**LAPD Code-PC measurement details (2026-12-13):** Measured twice via `tools/vp_hw_measure/measure.py --accelerator cuda:0 --phase lapd --lapd-pair qwen25_0_5b --repeats 3 --cpu-python <CPU build>`: first at train commit `4dc548e` (GPU in bf16 under the old `auto` default), then at `5b8a18b`, which defaults `lapd_audit` to fp32. The CPU and fp32 GPU rows come from the second run, and the CPU figures agree between the two runs within 1.3 s and 0.15 GiB. Both runs used on the stacks above (GPU: Python 3.12.10, torch 2.9.1 ROCm, transformers 5.5.4; CPU: Python 3.13.14, torch 2.12.0 CPU build, transformers 5.8.1), 4 threads, `HF_HUB_OFFLINE=1`, the same Oliphant inputs. The rows for LAPD loads above are medians of three, with the range in brackets, not first and later loads; they come from the first run, and the GPU rows are bf16 loads, because the harness's bare-load probe still uses the `auto` rule (a later fix should load `lapd_*` models in fp32 there; the second run's CPU loads were 11.1 s base and 10.7 s aligned). In each run, all 30 runs (12 bare loads + 18 scoring runs) exited 0 with `available: true`. Snapshots and `model.safetensors` hashes matched Code-Mac's exactly (`060db6499f32...`, `sha256:88c14255...`; `7ae557604adf...`, `sha256:fdf756fa...`). Scored positions matched too (1,023 of 1,416 / 7,130 / 28,410 tokens). Within each device all 9 repeats were bit-exact. Both runs gave the same fp32 CPU score: `lapd_score = -1.6137326305875945`, `rai_sum_nats = -70.21808603065438` (Code-Mac CPU differs by 0.00040 and 0.024, with transformers 5.8.1 here and 5.9.0 there).
+**LAPD Code-PC measurement details (2026-12-13):** Measured twice via `tools/vp_hw_measure/measure.py --accelerator cuda:0 --phase lapd --lapd-pair qwen25_0_5b --repeats 3 --cpu-python <CPU build>`: first at train commit `4dc548e` (GPU in bf16 under the old `auto` default), then at `5b8a18b`, which defaults `lapd_audit` to fp32. The CPU and fp32 GPU rows come from the second run, and the CPU figures agree between the two runs within 1.3 s and 0.15 GiB. Both runs used the stacks above (GPU: Python 3.12.10, torch 2.9.1 ROCm, transformers 5.5.4; CPU: Python 3.13.14, torch 2.12.0 CPU build, transformers 5.8.1), 4 threads, `HF_HUB_OFFLINE=1`, the same Oliphant inputs. The rows for LAPD loads above are medians of three, with the range in brackets, not first and later loads; they come from the first run. The GPU rows are bf16 loads, made before the harness's bare-load probe switched `lapd_*` models to fp32 (`038dbe8`); the tool no longer loads that way by default, and fp32 GPU loads were not timed. The second run's CPU loads were 11.1 s base and 10.7 s aligned. In each run, all 30 runs (12 bare loads + 18 scoring runs) exited 0 with `available: true`. Snapshots and `model.safetensors` hashes matched Code-Mac's exactly (`060db6499f32...`, `sha256:88c14255...`; `7ae557604adf...`, `sha256:fdf756fa...`). Scored positions matched too (1,023 of 1,416 / 7,130 / 28,410 tokens). Within each device all 9 repeats were bit-exact. Both runs gave the same fp32 CPU score: `lapd_score = -1.6137326305875945`, `rai_sum_nats = -70.21808603065438` (Code-Mac CPU differs by 0.00040 and 0.024, with transformers 5.8.1 here and 5.9.0 there). Every LAPD figure on both machines comes from transformers 5.x (5.5.4, 5.8.1, 5.9.0), outside the `transformers>=4.40,<5` pin in `requirements-surprisal.txt`; a runtime built from that pin would run 4.x, which has not been measured. The pin has to be settled, or 4.x measured, before acceptance.
 
-- **The old GPU score differed because of the dtype, not the hardware.** Under the old `auto` default, `lapd_audit` loaded both models in bf16 on CUDA/ROCm, and the first run's GPU cases scored `lapd_score = -1.3264532834076708`, `rai_sum_nats = -68.50253323750803`, 0.287 away from fp32. The train now defaults to fp32 (`5b8a18b`), and the second run's GPU cases scored `-1.6139471902099298` / `-70.22270872374065` (`dtype_loaded` fp32 for both models), bit-exact across 9 repeats, within 0.00021 of Code-PC CPU, 0.00003 of Code-Mac MPS and 0.0006 of Code-Mac CPU. bf16 stays selectable, but its scores are not comparable with fp32 ones. fp32 costs memory, not time, on the GPU: peak RAM 2.5 to 5.3 GiB and GPU memory 2.6 to 3.4 GiB, with wall time unchanged.
+- **The old GPU score differed because of the dtype, not the hardware.** Under the old `auto` default, `lapd_audit` loaded both models in bf16 on CUDA/ROCm, and the first run's GPU cases scored `lapd_score = -1.3264532834076708`, `rai_sum_nats = -68.50253323750803`, 0.287 away from fp32. The train now defaults to fp32 (`5b8a18b`), and the second run's GPU cases scored `-1.6139471902099298` / `-70.22270872374065` (`dtype_loaded` fp32 for both models), bit-exact across 9 repeats, within 0.00022 of Code-PC CPU, 0.00004 of Code-Mac MPS and 0.00062 of Code-Mac CPU; the four fp32 results (two machines, three devices) span 0.00065, so they agree within 0.0007, not a tolerance. bf16 stays selectable, but its scores are not comparable with fp32 ones. fp32 costs memory, not time, on the GPU: peak RAM 2.5 to 5.4 GiB and GPU memory 2.6 to 3.4 GiB, with wall time unchanged.
+- LAPD scoring repeats spread more than the 2026-12-09 tools: up to 9.8 percent (fp32 GPU) and 7.7 percent (CPU) at 20,000 words in the second run, 10.1 and 8.1 percent in the first. Differences of a second or two between LAPD rows, such as the GPU's 22.1 s against 23.3 s, are within that noise.
 - CPU peak RAM (4.9 GiB) runs about 1.1 GiB above Code-Mac's CPU figure; the cause was not isolated.
 - `lapd_audit` envelopes record `revision: null`, since the tool loads each model's cached `main`; `machine.json` records which snapshot `main` resolved to.
 
@@ -172,7 +173,7 @@ The CPU TinyLlama load figures understate the real cost, possibly because the fp
   4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase load`, then the same command with `--phase core` and `--phase surprisal`, and LuAR on the CPU only: `--accelerator none --repeats 1 --phase luar` (LuAR fails on MPS; see the notes above).
   5. Then the full run into a new folder, as the same four phase commands without `--repeats 1`: `--accelerator mps` with `--phase load`, `--phase core` and `--phase surprisal`, and `--accelerator none --phase luar`. Rerun each until it exits 0 (three successful repeats of every case). The harness refuses a rerun into a folder whose inputs, scripts, cached model snapshots or package versions, thread cap or `--cpu-python` changed (`run_config.json`; see the harness README); start a new folder instead. Then summarize each phase with its own command plus `--summarize` (for example `--accelerator none --phase luar --summarize`). A summary covers only the plan its flags describe and overwrites `summary.md`, so copy each one aside before the next.
   MPS has no peak memory counter. The harness records the MPS allocations at exit, which are not peaks, and RAM and GPU memory are shared on Apple silicon.
-- **LAPD**: done on Code-Mac (2026-12-12) and Code-PC (2026-12-13) for `qwen25_0_5b`. The default is now fp32 on every device and the GPU rows were rerun at it. Still open: the harness's bare-load probe for `lapd_*` models should load in fp32 too.
+- **LAPD**: done on Code-Mac (2026-12-12) and Code-PC (2026-12-13) for `qwen25_0_5b`. The default is now fp32 on every device and the GPU scoring rows were rerun at it; the bare-load probe loads `lapd_*` models in fp32 since `038dbe8`, and the bf16 GPU load rows are kept as history. Still open: the transformers pin (details above).
 - A true cold-start load (after a reboot) on each machine, if the owner wants it; not measured here.
 
 **Measurement protocol** (followed above):
@@ -183,7 +184,7 @@ The CPU TinyLlama load figures understate the real cost, possibly because the fp
 
 ## Disconnected real-model acceptance (the alpha bar, for the owner to ratify)
 
-**Prerequisite:** resolve the required LAPD capability registration, implementation, weights and licensing blockers. A LuAR-plus-surprisal subset is not an accepted alpha.
+**Prerequisite (met):** LAPD is registered and implemented, and the weights and licenses of its `qwen25_0_5b` pair are verified. A LuAR-plus-surprisal subset is not an accepted alpha.
 
 On a clean machine with networking **disabled** before install:
 1. Install by the chosen route.
@@ -213,13 +214,13 @@ On a clean machine with networking **disabled** before install:
 | 1 | Packaging | A, a desktop shell with a Python sidecar |
 | 2 | Install route | (b) base app plus model packs, with an offline file option |
 | 3 | Additional alpha membership | Minimum fixed by the owner: LuAR, LAPD and surprisal. Proposed additions: the first workflow's core tools. Resolve LAPD readiness before alpha acceptance; it is not deferred. |
-| 4 | Authorize the hardware measurement run | **Decided 2026-12-09: authorized.** Code-PC measured 2026-12-09 and Code-Mac (Apple silicon) 2026-12-10, with LuAR on the Mac measured on the CPU only, since it fails on MPS (see Hardware); LAPD remains |
+| 4 | Authorize the hardware measurement run | **Decided 2026-12-09: authorized.** Code-PC measured 2026-12-09 and Code-Mac (Apple silicon) 2026-12-10, with LuAR on the Mac measured on the CPU only, since it fails on MPS (see Hardware). LAPD (`qwen25_0_5b`) measured on Code-Mac 2026-12-12 and Code-PC 2026-12-13. |
 | 5 | Acceptance bar | Disconnected real-model acceptance as above |
 
 ## Not in scope
 
 - Building the app.
 - Running models, beyond the authorized decision-4 measurement run.
-- Registering LAPD.
+- Registering LAPD (done under Spec 84, not by this spec).
 - Writing handbook entries or videos.
 - Publishing or releasing anything.

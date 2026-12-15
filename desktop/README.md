@@ -143,7 +143,7 @@ above embeds the frontend in the executable and copies the sidecar and plugin
 as resources. Source trees should contain only files intended for the app.
 
 Before alpha acceptance, prepare and validate platform runtimes and dependencies,
-confirm redistribution rights, complete Code-PC LAPD measurement, sign and
+confirm redistribution rights, sign and
 notarize as applicable, and run the disconnected acceptance procedure with
 real models and network monitoring. Offline flags and stub tests alone cannot
 establish zero outbound connections.
