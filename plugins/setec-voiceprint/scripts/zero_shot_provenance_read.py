@@ -145,8 +145,8 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
 
     Each fragment must start after the end of the one before, so reversed or repeated fragments
     do not pass."""
-    parts = [p.strip(" .\"'") for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
-    parts = [_norm(p) for p in parts if p.strip(" .\"'")]
+    parts = [p.strip(" .\"'“”‘’") for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
+    parts = [_norm(p) for p in parts if p]
     if not parts:
         return False
     pos = 0
@@ -159,80 +159,163 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
 
 
 _FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
-_FIELD_AFTER_MARK = re.compile(r"\s*" + _FIELD_RE.pattern)
 _QUOTE_MARK = re.compile(r'["“”]')
-_CLOSERS = {'"': '"', "“": "”"}
+# Each opening mark's own closer first, then the mixed closer readers also use.
+_CLOSERS = {'"': ('"', "”"), "“": ("”", '"'), "”": ("”",)}
+_MAX_CANDIDATES = 4
+_CLEAN_TAIL = re.compile(r"[\s.,;:!?]*(?:" + _FIELD_RE.pattern + r"|\Z)")
+_SPLIT_PAIR = re.compile(r'^(?P<a>[^"“”]*\S)["”]\s*(?:,|;|/|&|\band\b|\bor\b)?\s*["“](?P<b>.+)$')
+
+
+class _NoCleanCloser(ReadError):
+    """No mark closes the QUOTE right before a field name or the end of the item."""
+
+
+def _opener_shaped(chunk: str, i: int, start: int) -> bool:
+    """A straight mark with space (or the outer mark) before it and text after it opens."""
+    before = chunk[i - 1] if i > 0 else " "
+    after = chunk[i + 1] if i + 1 < len(chunk) else " "
+    return (before.isspace() or i - 1 == start) and not after.isspace()
+
+
+def _pairs_ok(chunk: str, start: int, end: int, family: str) -> bool:
+    """True when the inner marks of ``family`` ("straight" or "curly") pair up in order."""
+    depth = 0
+    for t in _QUOTE_MARK.finditer(chunk, start + 1, end):
+        i, mark = t.start(), t.group()
+        if family == "straight" and mark == '"':
+            opens = _opener_shaped(chunk, i, start)
+        elif family == "curly" and mark in "“”":
+            opens = mark == "“"
+        else:
+            continue
+        if opens:
+            depth += 1
+        elif depth:
+            depth -= 1
+        else:
+            return False
+    return depth == 0
 
 
 def _quote_end(chunk: str, start: int) -> int:
-    """Find the outer closer, keeping paired quotes of the other style in the evidence."""
-    closer = _CLOSERS.get(chunk[start])
-    if not closer:
-        raise ReadError("a QUOTE begins with a closing quotation mark")
-    inner = None
-    for token in _QUOTE_MARK.finditer(chunk, start + 1):
-        mark = token.group()
-        if inner:
-            if mark != inner:
-                raise ReadError("mismatched quotation marks in a QUOTE")
-            inner = None
-        elif mark == closer:
-            return token.start()
-        elif mark in _CLOSERS and mark != chunk[start]:
-            # Two mismatched fields (e.g. “one" QUOTE: "two”) can look like nesting.
-            # Keep the legacy “text." WHY: form only if the next mark cannot
-            # complete a nested pair or close the original curly quotation.
-            field = _FIELD_AFTER_MARK.match(chunk, token.end())
-            if mark == '"' and field:
-                left_space = chunk[token.start() - 1].isspace()
-                right_space = chunk[token.end()].isspace()
-                if left_space and not right_space:  # e.g. She read "WHY: wait"
-                    inner = '"'
-                    continue
-                following = _QUOTE_MARK.search(chunk, field.end())
-                if (not left_space and right_space and field.group(1) == "WHY"
-                        and (not following or following.group() == "“")):
-                    return token.start()
-                raise ReadError("ambiguous field boundary in a QUOTE")
-            inner = _CLOSERS[mark]
+    """Index of the mark that closes the quotation opened at ``start``.
+
+    A closer is a mark of the right kind followed only by punctuation and then a field name or
+    the end of the item; marks before it are evidence text, so dialogue inside a cited passage
+    stays in the quote. When several marks could close it, the one whose inner marks pair up
+    wins; if that leaves more than one, the read of this quote is refused as ambiguous.
+    """
+    opener = chunk[start]
+    own = _CLOSERS[opener][0]
+    family = "straight" if opener == '"' else "curly"
+    cands = []
+    for t in _QUOTE_MARK.finditer(chunk, start + 1):
+        i, mark = t.start(), t.group()
+        if mark not in _CLOSERS[opener]:
+            continue
+        if mark == '"' and _opener_shaped(chunk, i, start):
+            continue
+        if _CLEAN_TAIL.match(chunk, i + 1):
+            cands.append(i)
+            if len(cands) == _MAX_CANDIDATES:   # keeps long answers linear
+                break
+    if len(cands) == 1 and chunk[cands[0]] == own:
+        return cands[0]
+    ok = []
+    for n, i in enumerate(cands):
+        if chunk[i] == own:
+            if _pairs_ok(chunk, start, i, family):
+                ok.append(i)
+        # A mixed closer (“text." or "text”) counts only as the first candidate, and only when
+        # the straight marks inside it pair up.
+        elif n == 0 and _pairs_ok(chunk, start, i, "straight"):
+            ok.append(i)
+    if len(ok) == 1:
+        return ok[0]
+    if len(ok) > 1:
+        raise ReadError("ambiguous quotation marks: more than one mark could close the QUOTE")
+    if cands:
+        raise ReadError("no closing mark leaves the QUOTE's inner quotation marks paired")
+    raise _NoCleanCloser("the QUOTE never closes its quotation mark")
+
+
+def _quoted_value(chunk: str, pos: int) -> tuple[list[str], int, str | None]:
+    """Read one quoted QUOTE value; return ``(quotes, index after it, warning or None)``."""
+    try:
+        end = _quote_end(chunk, pos)
+    except _NoCleanCloser:
+        # No mark is followed by a field name: close at the first plausible closer and treat
+        # what follows ("a" and "b", "a" (line 3)) as trailing text.
+        for t in _QUOTE_MARK.finditer(chunk, pos + 1):
+            if t.group() in _CLOSERS[chunk[pos]] and not (
+                    t.group() == '"' and _opener_shaped(chunk, t.start(), pos)):
+                end = t.start()
+                break
         else:
-            raise ReadError("ambiguous quotation marks in a QUOTE")
-    raise ReadError("a QUOTE in the reader answer never closes its quotation mark")
+            raise
+    quotes = [chunk[pos + 1:end].strip()]
+    m = _SPLIT_PAIR.match(quotes[0])
+    if m and chunk[pos] == '"':
+        quotes = [m.group("a").strip(), m.group("b").strip()]
+    fm = _FIELD_RE.search(chunk, end + 1)
+    tail = chunk[end + 1:fm.start() if fm else None]
+    warning = None
+    more = re.findall(r'["“]([^"“”]+)["”]', tail)
+    rest = re.sub(r'["“][^"“”]+["”]', "", tail)
+    if more and not re.sub(r"(?:,|;|/|&|\band\b|\bor\b|[\s.])", "", rest):
+        quotes += [q.strip() for q in more]
+    elif tail.strip(" \t\n.,;:!?"):
+        warning = f"text after a closed quotation was ignored: {tail.strip()[:40]!r}"
+    return quotes, (fm.start() if fm else len(chunk)), warning
+
+
+def _split_fields(chunk: str, quote_aware: bool) -> tuple[dict[str, list[str]], list[str]]:
+    fields: dict[str, list[str]] = {"CLAIM": []}
+    notes: list[str] = []
+    key, pos = "CLAIM", 0
+    while True:
+        if quote_aware and key == "QUOTE" and _QUOTE_MARK.match(chunk, pos):
+            quotes, nxt, warning = _quoted_value(chunk, pos)
+            fields.setdefault(key, []).extend(quotes)
+            if warning:
+                notes.append(warning)
+            fm = _FIELD_RE.match(chunk, nxt)
+        else:
+            fm = _FIELD_RE.search(chunk, pos)
+            value = chunk[pos:fm.start() if fm else None].strip()
+            if key == "QUOTE":   # an unquoted value keeps the old stray-mark trim
+                value = value.strip('"“”').strip()
+            fields.setdefault(key, []).append(value)
+        if not fm:
+            break
+        key, pos = fm.group(1), fm.end()
+    return fields, notes
 
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
     # Items end where the reasoning section begins, so the last item's WHY stays its own.
-    end = re.search(r"(?m)^\s*REASONING\b", block)
-    block = block[: end.start()] if end else block
+    stop = re.search(r"(?m)^\s*REASONING\b", block)
+    block = block[: stop.start()] if stop else block
     starts = list(re.finditer(rf"(?m)^\s*(?:\d+[.)]\s*)?{head}:", block))
     items = []
     for i, m in enumerate(starts):
         chunk = block[m.end(): starts[i + 1].start() if i + 1 < len(starts) else len(block)]
-        fields: dict[str, list[str]] = {"CLAIM": []}
-        key = "CLAIM"
-        pos = 0
-        while True:
-            if key == "QUOTE" and _QUOTE_MARK.match(chunk, pos):
-                end = _quote_end(chunk, pos)
-                value = chunk[pos + 1:end].strip()
-                fm = _FIELD_RE.search(chunk, end + 1)
-                if chunk[end + 1:fm.start() if fm else None].strip():
-                    raise ReadError("unexpected text after a quoted QUOTE")
-            else:
-                fm = _FIELD_RE.search(chunk, pos)
-                value = chunk[pos:fm.start() if fm else None].strip()
-                if key == "QUOTE":   # an unquoted value keeps the old stray-mark trim
-                    value = value.strip('"“”').strip()
-            fields.setdefault(key, []).append(value)
-            if not fm:
-                break
-            key, pos = fm.group(1), fm.end()
+        try:
+            fields, notes = _split_fields(chunk, quote_aware=True)
+        except ReadError as exc:
+            # One unreadable quote costs that item's quotes, not the whole read.
+            fields, _ = _split_fields(chunk, quote_aware=False)
+            fields["QUOTE"] = []
+            notes = [f"quotes dropped: {exc}"]
         item: dict[str, Any] = {
             "claim": " ".join(fields["CLAIM"]).strip(),
             "strength": (fields.get("STRENGTH", [""])[0].split() or [None])[0],
             "quotes": [q for q in fields.get("QUOTE", []) if q],
             "why": " ".join(fields.get("WHY", [])).strip() or None,
         }
+        if notes:
+            item["quote_notes"] = notes
         if "LEANS" in fields:
             item["leans"] = (fields["LEANS"][0].split() or [None])[0]
         if "POINTS TO" in fields:
@@ -304,6 +387,17 @@ def parse_which_model(answer: str) -> dict[str, Any]:
         "reasoning": _section(answer, "REASONING", r"DECISIVE FACTOR"),
         "decisive_factors": _section(answer, r"DECISIVE FACTOR\(S\)", r"confidence"),
     }
+
+
+def _evidence_items(parsed: dict[str, Any]):
+    """Yield ``(label, item)`` for every evidence item, labelled like "prose item 2"."""
+    for name in ("ideas", "prose"):
+        if name in parsed:
+            for n, item in enumerate(parsed[name].get("evidence", []), 1):
+                yield f"{name} item {n}", item
+    if "ideas" not in parsed and "prose" not in parsed:
+        for n, item in enumerate(parsed.get("evidence", []), 1):
+            yield f"item {n}", item
 
 
 def check_quotes(parsed: dict[str, Any], text: str) -> dict[str, Any]:
@@ -459,6 +553,9 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
     if quote_check["n_quotes"] and quote_check["n_found"] < quote_check["n_quotes"]:
         warnings.append(f"{quote_check['n_quotes'] - quote_check['n_found']} of "
                         f"{quote_check['n_quotes']} cited quotes do not occur in the target")
+    for where, item in _evidence_items(parsed):
+        for note in item.get("quote_notes", []):
+            warnings.append(f"{where}: {note}")
     if not generator_labs:
         warnings.append("no --generator-lab declared: if the reader's own lab wrote or edited "
                         "this text, the read is self-assessment")

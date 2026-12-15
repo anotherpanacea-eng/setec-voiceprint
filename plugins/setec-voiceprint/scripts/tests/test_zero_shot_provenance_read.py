@@ -275,8 +275,9 @@ def test_field_name_inside_a_quote_is_kept_or_refused():
         'OBSERVATION: x. LEANS: ai STRENGTH: low QUOTE: "The label said WHY: none." WHY: y.',
         "OBSERVATION")
     assert kept[0]["quotes"] == ["The label said WHY: none."] and kept[0]["why"] == "y."
-    with pytest.raises(zsp.ReadError):
-        zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
+    unclosed, = zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
+    assert unclosed["quotes"] == [] and unclosed["why"] == "y."
+    assert "never closes" in unclosed["quote_notes"][0]
     # Mixed quote styles (curly open, straight close) are common; the WHY after them must
     # stay its own field.
     mixed = zsp._parse_items(
@@ -303,19 +304,65 @@ def test_unquoted_quote_value_still_drops_a_stray_closing_mark():
     assert item["quotes"] == ["the road was closed"]
 
 
+@pytest.mark.parametrize("value, expected", [
+    # Dialogue copied exactly inside a cited passage (Fable review of PR 888, finding 1).
+    ('""You look thin," the boatman said" WHY: y.', ['"You look thin," the boatman said']),
+    ('"He said, "No," and left." WHY: y.', ['He said, "No," and left.']),
+    ('“She said, “wait,” and left.” WHY: y.', ['She said, “wait,” and left.']),
+    ('"said that,” she replied" WHY: y.', ['said that,” she replied']),
+    ('“she replied, "I never did” WHY: y.', ['she replied, "I never did']),
+    ('"She said "wait" WHY: the tide." WHY: y.', ['She said "wait" WHY: the tide.']),
+    # Curly open, straight close, wherever the quote sits (finding 2).
+    ('“The road was closed."\nQUOTE: "the tide turned" WHY: y.',
+     ['The road was closed.', 'the tide turned']),
+    ('“The road was closed." STRENGTH: low WHY: y.', ['The road was closed.']),
+    ('"Stop.” WHY: y.', ['Stop.']),
+    # Text after the closing mark (finding 3).
+    ('"the keeper laughed". WHY: y.', ['the keeper laughed']),
+    ('"the keeper laughed" and "counting tins" WHY: y.', ['the keeper laughed', 'counting tins']),
+    # A straight-nested field name stays in the quote (finding 4).
+    ('"The board read "WHY: wait" all day" WHY: y.', ['The board read "WHY: wait" all day']),
+    ('"the form had "QUOTE: none" printed on it" WHY: y.',
+     ['the form had "QUOTE: none" printed on it']),
+    # Swedish and Finnish ”…” (finding 6).
+    ('”Vägen var stängd” WHY: y.', ['Vägen var stängd']),
+])
+def test_quotes_with_inner_marks_parse(value, expected):
+    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+    assert item["quotes"] == expected and item["why"] == "y."
+    assert "quote_notes" not in item
+
+
+def test_trailing_text_after_a_quote_is_dropped_with_a_note():
+    item, = zsp._parse_items(
+        'OBSERVATION: x. QUOTE: "the keeper laughed" (opening line) WHY: y.', "OBSERVATION")
+    assert item["quotes"] == ["the keeper laughed"] and item["why"] == "y."
+    assert "(opening line)" in item["quote_notes"][0]
+
+
 @pytest.mark.parametrize("value", [
-    '"She said "wait" WHY: the tide." WHY: outside.',  # ambiguous straight nesting
-    '"Stop.” WHY: The word "go" follows.',             # a later straight mark cannot close it
-    '“first" QUOTE: "next” WHY: outside.',             # two mismatches cannot form one quote
+    '“first" QUOTE: "next” WHY: outside.',             # two readings both complete
     '“first " WHY: "next”',
     '“The sign read:" WHY: none" was all.” WHY: outside.',
     '“She said "wait" WHY: outside.',                   # missing outer closer
-    '“She said "wait.” WHY: outside.',                  # missing inner closer
-    '”Missing opener” WHY: outside.',
 ])
-def test_ambiguous_or_unterminated_quote_is_refused(value):
-    with pytest.raises(zsp.ReadError):
-        zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+def test_ambiguous_quote_drops_only_that_items_quotes(value):
+    item, = zsp._parse_items(f"OBSERVATION: x. LEANS: ai QUOTE: {value}", "OBSERVATION")
+    assert item["quotes"] == [] and item["leans"] == "ai"
+    assert item["quote_notes"][0].startswith("quotes dropped:")
+
+
+def test_unreadable_quote_keeps_the_read_and_names_the_item(tmp_path):
+    answer = IDEAS_PROSE_ANSWER.replace(
+        "OBSERVATION:", 'OBSERVATION: x. QUOTE: “first" QUOTE: "next” WHY: z.\nOBSERVATION:', 1)
+    assert answer != IDEAS_PROSE_ANSWER
+    code, env = _run(tmp_path, answer)
+    assert code == 0 and env["available"] is True
+    assert any(w.startswith("prose item 1: quotes dropped") for w in env["warnings"])
+
+
+def test_double_wrapped_quote_is_found():
+    assert zsp.quote_in_text("“The road was closed”", zsp._norm("The road was closed."))
 
 
 # ---- RV-1 review fixes ----
