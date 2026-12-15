@@ -5,19 +5,22 @@ names cross this boundary. The original bundle is the local record of the job.
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
 import re
 import secrets
+import shutil
+import tempfile
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 
-def _pin(alias, revision, license="Apache-2.0", **extra):
-    return dict(alias=alias, revision=revision, license=license, **extra)
+def _pin(alias, revision, license="Apache-2.0"):
+    return dict(alias=alias, revision=revision, license=license)
 
 
 ALLOWED_MODELS = {
@@ -36,10 +39,6 @@ ALLOWED_MODELS = {
         _pin("smollm2_1_7b_instruct", "31b70e2e869a7173562077fd711b654946d38674"),
     "allenai/OLMo-2-0425-1B": _pin("olmo2_1b", "a1847dff35000b4271fa70afc5db10fd29fedbdf"),
     "allenai/OLMo-2-0425-1B-Instruct": _pin("olmo2_1b_instruct", "48d788eca847d4d7548f375ad03d3c9312f6139e"),
-    "thinkingmachines/Inkling-2-Mini-Base":
-        _pin("inkling_2_mini", "b733a3f3232b24bf3f8015d80ca16705d972d40a", min_vram_gb=40),
-    "thinkingmachines/Inkling-2-Mini":
-        _pin("inkling_2_mini_instruct", "5703cc202c340ac1bfcaa761345d5fd4cfc1d21c", min_vram_gb=40),
 }
 ALIASES = {p["alias"]: key for key, p in ALLOWED_MODELS.items()}
 ALLOWED_LAPD_PAIRS = {
@@ -145,11 +144,16 @@ def _checked_paths(inputs, protected_list):
     try:
         listing.lstat()
     except FileNotFoundError:
+        # Only the default location may be absent. A named list that is missing is a typo.
+        if protected_list is not None:
+            raise FileNotFoundError(f"Protected-folder list not found at {listing}. "
+                                    "Correct the path. Pack does not run without a named list.") from None
         print(f"no protected-folder list found at {listing}")
     else:
-        for line in listing.read_text(encoding="utf-8").splitlines():
+        # utf-8-sig accepts the byte-order mark Windows PowerShell 5.1 writes.
+        for line in listing.read_text(encoding="utf-8-sig").splitlines():
             if line.strip():
-                folder = Path(line).expanduser()
+                folder = Path(line.strip()).expanduser()
                 folder = (listing.parent / folder).resolve(strict=True)
                 require(folder.is_dir(), f"Invalid protected folder {folder}")
                 protected.append(folder)
@@ -182,6 +186,7 @@ def pack_bundle(inputs, *, tool, models, provenance, setec_version, setec_commit
     for i, path in enumerate(_checked_paths(inputs, protected_list), 1):
         data = path.read_bytes()
         words = len(data.decode("utf-8").split())
+        require(words > 0, f"No words to score in {path}")
         name = f"input-{i:03d}.txt"
         payloads[name] = data
         job["inputs"].append(dict(name=name, words=words, bytes=len(data), provenance=provenance))
@@ -221,8 +226,8 @@ def validate_job(job):
     require(isinstance(job["inputs"], list) and job["inputs"], "Missing inputs")
     for i, item in enumerate(job["inputs"], 1):
         require(_object(item, "input").get("name") == f"input-{i:03d}.txt"
-                and item.get("provenance") in PROVENANCE and _integer(item.get("bytes"), 0)
-                and _integer(item.get("words"), 0), "Invalid input metadata or provenance")
+                and item.get("provenance") in PROVENANCE and _integer(item.get("bytes"))
+                and _integer(item.get("words")), "Invalid input metadata or provenance")
 
 
 def _read(archive, name):
@@ -238,6 +243,15 @@ def _members(archive):
     return set(names)
 
 
+def decode_input(data):
+    """Return the text the shipped CLIs score for these bytes.
+
+    They read with ``Path.read_text``, which translates CRLF and CR to LF.
+    The bundle keeps the confirmed bytes unchanged.
+    """
+    return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8").read()
+
+
 def read_bundle(path):
     with ZipFile(path) as archive:
         names = _members(archive)
@@ -249,7 +263,7 @@ def read_bundle(path):
         texts = {}
         for item in job["inputs"]:
             data = _read(archive, "inputs/" + item["name"])
-            text = data.decode("utf-8")
+            text = decode_input(data)
             require(len(data) == item["bytes"] and len(text.split()) == item["words"],
                     "Input size or word count mismatch")
             texts[item["name"]] = text
@@ -266,11 +280,16 @@ def _numbers(obj, keys):
         require(_finite(obj.get(key)), f"Missing or non-finite {key}")
 
 
-def _identity(block, pin, dtype, id_key="id"):
+def _identity(block, pin, id_key="id"):
     require(_object(block, "model identity").get(id_key) == pin["id"]
             and block.get("revision") == pin["revision"], "Model or revision mismatch")
+
+
+def _identifier(block, pin, dtype):
+    """A backend identifier block. Both dtype fields are required, never defaulted."""
+    _identity(block, pin)
     for key in ("dtype_requested", "dtype_loaded"):
-        require(block.get(key, dtype) == dtype, f"{key} mismatch")
+        require(block.get(key) == dtype, f"Missing or mismatched {key}")
 
 
 def validate_envelope_for_tool(envelope, job, name):
@@ -289,9 +308,11 @@ def validate_envelope_for_tool(envelope, job, name):
     r = _object(envelope.get("results"), "results")
     for role, pin in job["models"].items():
         block = r.get(role)
-        _identity(block, pin, job["dtype"], "id" if role == "backend" else "model_id")
-        if "identifier_block" in block:
-            _identity(block["identifier_block"], pin, job["dtype"])
+        if role == "backend":
+            _identifier(block, pin, job["dtype"])
+        else:
+            _identity(block, pin, "model_id")
+            _identifier(block.get("identifier_block"), pin, job["dtype"])
     if tool == "surprisal_audit":
         require(_integer(r.get("series_length")) and _integer(r.get("n_tokens_scored"))
                 and r["n_tokens_scored"] == r["series_length"] + 1, "Invalid token counts")
@@ -302,6 +323,9 @@ def validate_envelope_for_tool(envelope, job, name):
         require(r.get("score_version") == "binoculars_cross_perplexity_v2",
                 "Binoculars fallback (check tokenizer alignment and cross-perplexity)")
         _numbers(r, BIN_FIELDS)
+        # v1 passes no threshold flags, so the producer always writes these values.
+        require(r.get("thresholds") == {"low": None, "high": None}
+                and r.get("verdict_band") == "uncalibrated", "Binoculars thresholds are not allowed in v1")
         return
     require(r.get("score_version") == "lapd_analytical_v1", "Wrong LAPD score_version")
     require(_integer(r.get("n_positions_scored")) and _integer(r.get("n_tokens_evaluated"))
@@ -342,7 +366,7 @@ def _check_manifest(manifest, job, runtime):
     require(set(models) == set(job["models"]), "Model roles mismatch")
     for role, pin in job["models"].items():
         info = _object(models[role], role)
-        _identity(info.get("identifier_block"), pin, job["dtype"])
+        _identifier(info.get("identifier_block"), pin, job["dtype"])
         _object(info.get("tokenizer_identity"), "tokenizer_identity")
     entries = manifest.get("inputs")
     require(isinstance(entries, list), "Malformed manifest inputs")
@@ -410,18 +434,27 @@ def import_results(results, *, bundle, output_dir="."):
     job, _ = read_bundle(bundle)
     manifest, valid = validate_results_archive(results, job)
     out = Path(output_dir) / ("remote-" + job["job_id"])
-    out.mkdir(parents=True, exist_ok=False)
-    for filename, envelope in valid.items():
-        envelope["warnings"].append(REMOTE_WARNING)
-        (out / filename).write_text(dump(envelope), encoding="utf-8")
-    notes = [REMOTE_WARNING]
-    for entry in manifest["inputs"]:
-        if entry["status"] != "complete":
-            note = f"{entry['name']} not run ({entry.get('reason') or entry['status']})"
-            print(note)
-            notes.append(note)
-    (out / "result.json").write_text(dump(manifest), encoding="utf-8")
-    (out / "README.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
+    if out.exists():
+        raise FileExistsError(f"{out} already exists. Choose a new --output-dir.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Build beside the destination and rename, so a failure never leaves a partial folder.
+    staging = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
+    try:
+        for filename, envelope in valid.items():
+            envelope["warnings"].append(REMOTE_WARNING)
+            (staging / filename).write_text(dump(envelope), encoding="utf-8")
+        notes = [REMOTE_WARNING]
+        for entry in manifest["inputs"]:
+            if entry["status"] != "complete":
+                note = f"{entry['name']} not run ({entry.get('reason') or entry['status']})"
+                print(note)
+                notes.append(note)
+        (staging / "result.json").write_text(dump(manifest), encoding="utf-8")
+        (staging / "README.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
+        staging.rename(out)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
     return out
 
 
@@ -447,6 +480,8 @@ def compare_parity(cpu, gpu):
             and job["setec_commit"] in (None, cpu["commit"]), "Different Voiceprint commits")
     tool = job["tool"]
     for capture, kind in ((cpu, "cpu"), (gpu, "cuda")):
+        require(all(_string(capture.get(lib)) for lib in ("torch", "transformers")),
+                "Capture lacks torch or transformers version")
         check_devices(capture.get("devices"), job["models"], kind)
         validate_envelope_for_tool(capture.get("envelope"), job, job["inputs"][0]["name"])
         ids = capture.get("token_ids")
