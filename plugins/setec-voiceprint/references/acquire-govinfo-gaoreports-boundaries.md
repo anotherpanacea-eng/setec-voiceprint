@@ -2,33 +2,45 @@
 
 `acquire_govinfo_gaoreports` stages GAO reports from GovInfo's GAOREPORTS
 collection as a labelled second source in the policy-analysis genre. Every
-draft manifest row carries `register: policy_analysis`, `source: gao`,
-`persona: gao`, `era: pre_chatgpt` and `consent_status: public_record` by
-default, with the GovInfo package id as `source_id`. The per-report sidecar
-keeps the key-free rendition URL as `source_url`.
+draft manifest row carries `register: policy_analysis`, `persona: gao`,
+`era: pre_chatgpt` and `consent_status: public_record` by default, with the
+GovInfo package id as `source_id`. `source` is the key-free rendition URL,
+as in every acquirer's rows; the per-report sidecar keeps the same URL as
+`source_url`. `policy_analysis` is a registered leaf (tier
+`public_composed`). The frozen `register_families/v2` classifier does not
+map it, so it resolves to that classifier's `unknown` sentinel.
 
 GAOREPORTS is a fixed archive covering roughly 1990 to September 2008
 (<https://govinfo.gov/help/gaoreports>). The default window is
 1990-01-01..2008-12-31. With `--era pre_chatgpt` the tool refuses an
-`--until` later than 2022-11-30, the VP-ARC2 human-text cutoff.
+`--until` outside the shared `pre_chatgpt` era band
+(`acquisition_core.era_from_date`, which ends it on 2022-10-31).
 
-**Not verified against the live API.** The collection code, the
-`GAOREPORTS-` package-id prefix and the summary `download` link keys follow
-the GovInfo services the CHRG acquirer verified on 2026-06-11. They have not
-been checked for this collection. Before a bulk pull, run with `--dry-run`
-against a single year. Then read a few emitted texts next to their PDFs.
+**What has been checked live.** The 2026-12-15 independent review checked
+the API shapes with `DEMO_KEY`: the `published` listing, `nextPage`, the
+summary's `download.txtLink` / `pdfLink`, and `docClass`. The text layout
+below was checked against two live renditions, `GAOREPORTS-HEHS-97-74`
+(1997) and `GAOREPORTS-GAO-05-248` (2005). Trimmed copies are the test
+fixtures in `scripts/tests/fixtures/gao/`. They were read through a markdown
+fetch, so exact whitespace and the raw HTML wrapper are not verified. Two
+reports do not cover eighteen years of layouts. Before a bulk pull, run
+`--dry-run` on a single year, then read a few emitted texts next to their
+PDFs.
 
 ## Selection
 
 Products are classified from the report number taken from the package id
 (and from any `reportNumber` / `documentNumber` / `productNumber` summary
 field), then from any product-type field, then from the title. Only reports
-are admitted.
+are admitted. Division prefixes may repeat on joint products
+(`GGD-AIMD-98-42R`).
 
 | Excluded as | Evidence |
 |---|---|
-| testimony | number starts `T-` or `GAO-T-`; new-style `GAO-yy-nnnT`; title starts "Testimony" or "Statement of", or contains "testimony before" or "statement for the record" |
-| correspondence | number ends in `R` after the serial (`GAO-08-1048R`, `GAO/HEHS-96-12R`) |
+| testimony | number starts `T-` or `GAO-T-`, or ends in `T` after the serial (`GAO-05-123T`); title starts "Testimony" or "Statement of", or contains "testimony before" or "statement for the record" |
+| correspondence | number ends in `R` after the serial (`GAO-08-1048R`, `GAO/HEHS-96-12R`, `GGD-AIMD-98-42R`) |
+| briefing report | number ends in `BR` (`NSIAD-93-295BR`) |
+| fact sheet | number ends in `FS` (`RCED-94-13FS`) |
 | legal decision | bare `B-nnnnnn` file number, `OGC-` number, or a "Decision of the Comptroller General" / "bid protest" / "Matter of:" title |
 
 Listing-level exclusions are decided without fetching the package. A
@@ -38,12 +50,42 @@ cleaning. Special publications (`SP`) and other suffixes are admitted.
 
 ## Per-year spread
 
-The window is walked one calendar year at a time. Each year is capped at
-`--per-year`, which defaults to `ceil(max-items / years in window)`.
-`--max-items` and `--per-year` count reports already in the output
-directory. A year with too few eligible reports leaves the total below
-`--max-items`, and the shortfall is not moved to later years. Raise
-`--per-year` to fill it.
+The window is walked one calendar year at a time. `--max-items` and
+`--per-year` count reports already in the output directory.
+
+- **Default.** Each year's cap is its count already on disk plus the
+  remaining target divided by the remaining years, this one included,
+  rounded up. A year with too few eligible reports moves its shortfall to
+  the later years. The early 1990s are thin (the review counted 271
+  packages for 1990 to 1993, against 1,169 in 2005).
+- **`--per-year N`.** A fixed cap. The shortfall of a thin year is not moved.
+- The last years can still leave the total below `--max-items` when they
+  run out too.
+
+## Rate limits and incomplete runs
+
+`DEMO_KEY` is the default key and is rate-limited.
+
+- An HTTP 429 is retried for the same URL after `--backoff-seconds`
+  (default 30), doubled on each consecutive 429. After `--max-429`
+  (default 3) in a row, the run stops.
+- Five network errors or 5xx answers in a row also stop it.
+- HTTP 401 or 403 (a bad key, or a robots refusal) stops it at once.
+- When a package summary is rate-limited, refused or fails upstream, its
+  granule, HTM and PDF fallbacks are not tried. The package is skipped as
+  `no-usable-rendition` and retried on the next run.
+- The PDF fetch reports no status, so it does not count toward the 429
+  stop.
+
+Exit codes:
+
+- **2:** a refused key (401/403).
+- **1:** a stopped run, or a run in which any listing page failed (skip
+  reason `listing-fetch-failed:<status>`), even if it acquired reports.
+  The window was not exhausted, and a rerun resumes.
+- **1:** a run that acquired nothing, unless it was a rerun that only found
+  done work, or `--allow-empty` was passed.
+- **0:** otherwise.
 
 ## Rendition
 
@@ -58,39 +100,92 @@ OCR is out of scope.
 
 ## Cleaning
 
-These physical-line recognizers run before reflow:
+The live text renditions have this layout:
 
-- Folios: `Page N` (Arabic or Roman numerals, optionally bracketed),
-  `Page N  GAO-… title` footers, and `GAO-… title … Page N` footers.
-- Report-number headers: bare `GAO-…` / `GAO/…` lines and bare `B-nnnnnn`
-  file numbers.
-- Running heads: a line of 120 characters or fewer that starts with a GAO
-  number or contains the package's own number, and occurs at least twice.
-- Markers: `[End of section]`, `[End of table]`, `[See PDF for image]` and
-  similar standalone brackets, rule lines of five or more `= _ - * ~`
-  characters (trailing heading text is kept), and the letterhead lines
-  "GAO", "United States Government Accountability Office" / "General
-  Accounting Office" and "Washington, D.C. 20548".
-- Front matter: a "Contents" line in the first 40% of the text, through the
-  next standalone "Letter" line. Without that close the contents are kept.
-- Highlights: a "Highlights" / "Highlights of GAO-…" line in the first 30%
-  of the text, through the next standalone "Contents" or "Letter" line. The
-  block is dropped only when at least `--highlights-overlap` (default 0.4,
-  uncalibrated) of its word 4-grams recur in the rest of the report.
-  Otherwise it is kept. The sidecar records `highlights_status` and the
-  measured overlap, so the threshold can be calibrated.
-- Back matter: the first "GAO's Mission", "Obtaining Copies of GAO Reports
-  and Testimony", ordering-information or fraud-reporting heading in the
-  last 25% of lines, and everything after it.
-- The "This is a work of the U.S. government…" notice paragraph.
+- An abstract, then an "Indexing Terms" block (`REPORTNUM:`, `ACCNO:`,
+  `SUBJECT:` …), then an asterisk box holding the notice "This file contains
+  an ASCII representation of the text of a GAO report".
+- **1990s:** each heading sits directly above a rule line that carries an
+  outline tag (`==== COVER`, `==== ABBREV`, `==== LETTER`,
+  `---- Chapter 0:1`, `==== Appendix XIII`). There is no Contents page.
+- **2000s:** a cover page; "Contents", whose first entry is "Letter 1"
+  (never a bare "Letter"); "Abbreviations"; the copyright notice; and the
+  letterhead "United States Government Accountability Office Washington, DC
+  20548". Back-matter headings share a line with their text, separated by a
+  tab ("GAO's Mission⇥The Government Accountability Office, …").
+- The letter closes with a contact paragraph that names staff with phone
+  numbers, then a signature.
+- The text ends with "*** End of document. ***".
+
+The steps run in this order, before the reflow. The sidecar's `cleaning`
+object records what each one did.
+
+1. **Front matter** (`front_matter_status`, `front_matter_lines_dropped`):
+   everything through the closing border of the box that holds the notice,
+   searched for in the first 600 lines. Without such a box nothing is cut.
+2. **Trailer** (`trailer_trimmed`): from the first line in the last 25% of
+   lines that *starts with* "GAO's Mission", "Obtaining Copies of", "Order
+   by Mail" / "Order by Phone", "Ordering Information" or "To Report Fraud,"
+   (case-sensitive), to the end.
+3. **Sections** (`sections_dropped`): the cover, abbreviations, GAO
+   contacts and staff acknowledgments, major contributors, bibliography and
+   related GAO products.
+   - 1990s format: a section runs from its heading block (up to four lines
+     above the tagged rule) to the next heading of the same or a higher
+     level. A cover or abbreviations section with no later heading is kept.
+   - 2000s format: a whole-line back-matter heading ("Appendix III: GAO
+     Contacts and Staff Acknowledgments") in the last 60% runs to the next
+     `Appendix N:` or back-matter heading, else to the end.
+4. **Highlights** (`highlights_status`, `highlights_overlap`): a
+   "Highlights" / "Highlights of GAO-…" line in the first 30% of the text,
+   through the next standalone "Contents" or "Letter" line. The block is
+   dropped only when at least `--highlights-overlap` (default 0.4,
+   uncalibrated) of its word 4-grams recur in the rest of the report.
+   Otherwise it is kept, and the measured overlap is recorded so the
+   threshold can be calibrated.
+5. **Contents** (`contents_status`, `cover_lines_dropped`): a "Contents"
+   line in the first 40% of the text, through the abbreviations heading, the
+   letterhead or a bare "Letter" line, whichever comes first. Without one of
+   those closes the contents are kept. When step 1 cut the box, and the
+   contents start within 120 lines of it, the cover page before them goes
+   too.
+6. **Abbreviations** (`abbreviation_lines_dropped`): the "Abbreviations"
+   heading and the block of short lines under it.
+7. **Staff contacts** (`contact_paragraphs_dropped`,
+   `signature_lines_dropped`):
+   - A paragraph goes when it holds a phone number or an email address, or
+     is the letter's close ("If you have any questions about this report,
+     please call me").
+   - After that close, a sign-off ("Sincerely yours,") goes, and so does
+     the signature block that follows it.
+   - A signature block is one to four short lines, none ending a sentence,
+     not all capitals and not an `Appendix N:` heading.
+8. **Furniture** (`furniture_lines_dropped`, `running_head_lines_dropped`):
+   - Every rule line of five or more `= _ - * ~` characters, together with
+     its outline tag.
+   - Notice-box lines (`** … **`) and "*** End of document. ***".
+   - Folios: `Page N` (Arabic or Roman numerals, optionally bracketed),
+     `Page N  GAO-… title` footers, and `GAO-… title … Page N` footers.
+   - Report-number headers: bare `GAO-…` / `GAO/…` lines and bare
+     `B-nnnnnn` file numbers.
+   - Running heads: a line of 120 characters or fewer that starts with a GAO
+     number or contains the package's own number, and occurs at least twice.
+   - Markers: `[End of section]`, `[End of table]`, `[See PDF for image]`
+     and similar standalone brackets.
+   - Letterhead lines: "GAO", "United States Government Accountability
+     Office" / "General Accounting Office" (with or without "Washington, DC
+     20548" on the same line), and "Washington, D.C. 20548".
+9. After the reflow, the "This is a work of the U.S. government…" notice
+   paragraph (`copyright_notice_dropped`).
 
 After the recognizers, the text goes through the shared
 `acquisition_core.reflow_hard_wraps` (the same reflow CRS and Mirrulations
 use; its rules are in `references/acquire-corpus-pattern.md`). GAO adds two
 things in front of it:
 
-- A dropped folio, running head or form feed reaches the reflow as a blank
-  line. The reflow joins across it only when the sentence plainly runs on.
+- A dropped folio, running head, section or form feed reaches the reflow as
+  a blank line. The reflow joins across it only when the sentence plainly
+  runs on.
 - GAO's `o` bullets are rewritten to `•`, so each one opens a list item.
 
 A non-`<pre>` HTML rendition is one paragraph per line, so every line is
@@ -99,13 +194,21 @@ given a blank line before the reflow. The sidecar records the shared
 
 Known limits:
 
-- Cover lines such as "Report to Congressional Requesters" are kept.
+- Headings stay as short paragraphs ("EXECUTIVE SUMMARY", "Appendix II:
+  Comments from …"), and so do the date and the addressee lines of the
+  letter. `paragraph_qc` counts the headings as unterminated.
+- A body paragraph that quotes a phone number or email address (a hotline,
+  say) is dropped with the contact paragraphs.
+- Abbreviation lists broken by blank lines lose only their first block.
 - In PDF text, a paragraph whose last line is nearly full width merges with
   the next one, because pypdf does not preserve blank lines. A large
-  `paragraph_qc.longest_paragraph_words` shows it.
+  `paragraph_qc.longest_paragraph_words` shows it. The notice box belongs to
+  the text rendition, so step 1 is not expected to fire on PDF text (not
+  checked live).
 - Column-aligned table rows lose their spacing, and each row becomes its own
   short paragraph.
-- These recognizers are narrower than all GAO layouts across eighteen years.
+- These recognizers come from two live reports and cannot cover every GAO
+  layout across eighteen years.
 
 ## Resume and keys
 
@@ -120,6 +223,10 @@ manifest row is appended with fsync. On a rerun:
   fingerprint of the processing parameters. Changing `--min-words`,
   `--highlights-overlap` or the preprocessing flags re-evaluates them.
 - Network failures are always retried.
+- A text file left without its sidecar by a kill between the two writes is
+  replaced when the same report is written again, not duplicated beside it.
+- `SCRAPER_VERSION` 1.1 changed the cleaning. Start a fresh output directory
+  rather than resume into one that version 1.0 wrote.
 - `--no-resume` ignores the sidecars and the ledger, but content-hash dedupe
   still applies.
 

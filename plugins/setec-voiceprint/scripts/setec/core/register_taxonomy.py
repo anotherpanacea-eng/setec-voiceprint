@@ -99,6 +99,7 @@ EXPECTED_REGISTER_LEAVES = frozenset({
     "message.imessage",
     "personal",
     "policy_advocacy",
+    "policy_analysis",
     "policy_brief",
     "professional_letter",
     "regulatory_comment",
@@ -110,7 +111,7 @@ EXPECTED_REGISTER_LEAVES = frozenset({
     "testimony_policy",
 })
 EXPECTED_REGISTRY_DIGEST = (
-    "sha256:06d1949e9951ad5ac7383c41d85028aeeee2fb29a9e178c20d6993b79a1e69aa"
+    "sha256:2c77347fe64cb2a9130dd53b5593002ec31ac4709a93982a2a7fea82262e16dc"
 )
 
 

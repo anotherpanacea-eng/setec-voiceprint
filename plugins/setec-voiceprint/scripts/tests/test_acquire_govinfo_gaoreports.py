@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Regression tests for acquire_govinfo_gaoreports.py (fixtures only, no network).
 
-The GovInfo API is mocked with ``acquisition_core.FixtureFetcher``; every
-fixture is synthetic prose built in this file, keyed by URLs produced by the
+The GovInfo API is mocked with ``acquisition_core.FixtureFetcher``; the API
+fixtures are synthetic prose built in this file, keyed by URLs produced by the
 module's own URL helpers so the map cannot drift from what discovery requests.
+The cleaning tests also read trimmed live renditions from ``fixtures/gao/``.
 
 Fixture archive (window 2003-01-01..2004-12-31, two year windows):
 
@@ -237,6 +238,12 @@ def run_into(output_dir: Path, fetcher=None, **overrides) -> int:
     (["OGC-98-5"], "Major Rule Report", "legal_decision"),
     (["GAO-05-1"], "Testimony before the Committee on Finance", "testimony"),
     (["GAO-05-2"], "Decision of the Comptroller General", "legal_decision"),
+    # Joint-division numbers repeat the division prefix.
+    (["GGD-AIMD-98-42R"], "Year 2000 Computing", "correspondence"),
+    (["AIMD-GGD-98-12T"], "Year 2000 Computing", "testimony"),
+    (["NSIAD-93-295BR"], "Army Training", "briefing_report"),
+    (["RCED-94-13FS"], "Superfund Sites", "fact_sheet"),
+    (["HEHS-97-74"], "Welfare Reform: States' Early Experiences", "report"),
 ])
 def test_classify_product(numbers, title, kind):
     assert gao.classify_product(numbers, title).kind == kind
@@ -265,14 +272,109 @@ def test_clean_drops_furniture_and_reflows_across_page_break():
     ])
     result = gao.clean_gao_text(raw, ["GAO-05-1234"])
     paras = result.text.split("\n\n")
+    # The rule line's outline tag ("Chapter 2") is a position marker, not text.
     assert paras == [
         "The agency reviews each application against a formula and reports "
         "the result to headquarters each quarter.",
         "Funding grew in every year we reviewed, and the cost-effective use of "
         "funds was not measured by the regional offices, which report to "
         "headquarters only when asked.",
-        "Chapter 2",
     ]
+
+
+# ------------------- Live-format fixtures --------------------------
+#
+# Trimmed copies of two live GovInfo renditions (see fixtures/gao/README.md).
+# Staff names, emails and phone numbers are placeholders there, so a
+# surviving placeholder means staff contact text survived cleaning.
+
+FIXTURES = Path(__file__).parent / "fixtures" / "gao"
+_NOT_BODY = (
+    "[NAME]", "[PHONE]", "[EMAIL]", "Indexing Terms", "REPORTNUM", "ASCII",
+    "Pursuant to a congressional request", "COVER", "ABBREV", "Chapter 0",
+    "Appendix XIII", "End of document", "GAO's Mission", "Order by Mail",
+    "Sincerely", "Associate Director", "Income Security Issues", "AFDC - Aid", "Contents", "Letter 1", "Briefing Slides", "Disability Insurance",
+    "not subject to copyright", "Washington, DC 20548", "BIBLIOGRAPHY",
+    "Welfare Realities", "RELATED GAO PRODUCTS", "GAO/HEHS-95-28",
+    "Report to the Ranking Minority Member", "Report to Congressional Committees",
+    "Staff Acknowledgments", "please call me", "please contact me",
+)
+
+
+def _fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def test_live_1990s_format_keeps_only_report_text():
+    """HEHS-97-74 (1997): headings sit above tagged rule lines. The review
+    found the abstract, notice box, rule tags, cover, abbreviations, staff
+    contacts and back matter all surviving, about 430 of 1,330 words."""
+    result = gao.clean_gao_text(_fixture("GAOREPORTS-HEHS-97-74.trimmed.txt"),
+                                ["HEHS-97-74"])
+    stats = result.stats
+    assert stats["front_matter_status"] == "dropped_through_box"
+    assert stats["sections_dropped"] == [
+        "cover", "abbreviations", "gao contacts and staff acknowledgments",
+        "bibliography", "related gao products",
+    ]
+    assert stats["contact_paragraphs_dropped"] == 1
+    assert stats["signature_lines_dropped"] == 4
+    for junk in _NOT_BODY:
+        assert junk not in result.text, junk
+    paras = result.text.split("\n\n")
+    assert paras[0] == "Letter"
+    assert "Dear Senator Moynihan:" in paras
+    letter, summary, purpose, body1, background, body2 = paras[-6:]
+    assert letter.startswith("This report, prepared at your request")
+    assert letter.endswith("implementing these provisions.")
+    assert (summary, purpose, background) == ("EXECUTIVE SUMMARY", "PURPOSE", "BACKGROUND")
+    assert body1.startswith("The Personal Responsibility and Work Opportunity")
+    assert body1.endswith("or after a certain time period.")
+    assert body2.startswith("Since its inception in 1935")
+    assert body2.endswith("HHS had federal oversight responsibility.")
+
+
+def test_live_2000s_format_keeps_only_report_text():
+    """GAO-05-248 (2005): "Contents" lists "Letter 1" (never a bare
+    "Letter"), and back-matter headings share a line with their text."""
+    result = gao.clean_gao_text(_fixture("GAOREPORTS-GAO-05-248.trimmed.txt"),
+                                ["GAO-05-248"])
+    stats = result.stats
+    assert stats["front_matter_status"] == "dropped_through_box"
+    assert stats["contents_status"] == "dropped"
+    assert stats["cover_lines_dropped"] > 0
+    assert stats["abbreviation_lines_dropped"] == 5
+    assert stats["trailer_trimmed"] is True
+    assert stats["sections_dropped"] == ["appendix iii: gao contacts and staff acknowledgments"]
+    assert stats["copyright_notice_dropped"] == 1
+    assert stats["contact_paragraphs_dropped"] == 1
+    assert stats["signature_lines_dropped"] == 2
+    for junk in _NOT_BODY + ("SOCIAL SECURITY", "Better Planning Could Make",
+                             "Copies of this report", "Income Security"):
+        assert junk not in result.text, junk
+    paras = result.text.split("\n\n")
+    assert paras[0] == "March 2, 2005"
+    assert paras[-4].startswith("The Social Security Administration (SSA) manages")
+    assert paras[-3] == "In summary, we found:"
+    assert paras[-2].startswith("• SSA has made progress")
+    assert paras[-2].endswith("assessments of its program's performance.")
+    assert paras[-1] == "Appendix II: Comments from the Social Security Administration"
+
+
+def test_body_paragraph_with_a_question_is_not_a_contact_block():
+    """Only the letter's "questions ... call me" close, or a phone number or
+    email address, marks a contact paragraph; the next short block is dropped
+    as a signature only after that close."""
+    raw = "\n".join([
+        "Officials raised questions about the report's sampling method, and",
+        "we revised the method before issuing the report.", "",
+        "Results in Brief", "",
+        "The agency did not measure outcomes in any region.",
+    ])
+    result = gao.clean_gao_text(raw, [])
+    assert result.stats["contact_paragraphs_dropped"] == 0
+    assert result.stats["signature_lines_dropped"] == 0
+    assert "Results in Brief" in result.text.split("\n\n")
 
 
 def _highlights_doc(highlight_text: str, letter_text: str, end_heading: str = "Letter") -> str:
@@ -422,7 +524,9 @@ def test_end_to_end_manifest_sidecars_and_routes(tmp_path):
     ]
     for e in entries:
         assert e["register"] == "policy_analysis"
-        assert e["source"] == "gao"
+        # ``source`` is the provenance URL, as for every acquirer; the
+        # persona names the pool.
+        assert e["source"].startswith(f"{API}/packages/{e['source_id']}/")
         assert e["persona"] == "gao"
         assert e["era"] == "pre_chatgpt"
         assert e["consent_status"] == "public_record"
@@ -511,6 +615,135 @@ def test_lost_manifest_row_is_repaired_without_refetch(tmp_path):
                    for u in fetcher.fetched_urls)
 
 
+def test_text_orphaned_by_an_interrupted_write_is_replaced(tmp_path):
+    """Review: a sidecar lost after the text write left a second copy on the
+    rerun (5 texts, 4 rows)."""
+    out = private_dir(tmp_path)
+    assert run_into(out, max_items=2) == 0
+    manifest = out / "draft_manifest.jsonl"
+    meta = sorted(out.glob("*.meta.json"))[0]
+    lost = json.loads(meta.read_text(encoding="utf-8"))["govinfo_package_id"]
+    meta.unlink()  # killed after the text write: no sidecar, no manifest row
+    rows = [r for r in manifest.read_text(encoding="utf-8").splitlines()
+            if json.loads(r)["source_id"] != lost]
+    manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    assert run_into(out, max_items=2) == 0
+    texts, metas = sorted(out.glob("*.txt")), sorted(out.glob("*.meta.json"))
+    assert len(texts) == len(metas) == len(read_manifest(manifest)) == 2
+
+
+def test_default_cap_carries_a_thin_years_shortfall_forward(tmp_path):
+    """Review: a fixed ceil(max/years) cap left the pull short when early
+    years are thin. 2002 has no reports here; its share moves on."""
+    mapping = fixture_url_map()
+    p2002 = gao._keyed(gao._published_url("2002-01-01", "2002-12-31"), KEY)
+    mapping[p2002] = _json(p2002, {"packages": [], "nextPage": None})
+    out = private_dir(tmp_path)
+    assert run_into(out, fetcher=make_fetcher(mapping), since="2002-01-01",
+                    max_items=3) == 0
+    years = sorted(e["date_written"][:4] for e in read_manifest(out / "draft_manifest.jsonl"))
+    assert years == ["2003", "2003", "2004"]
+
+
+# ------------------- Rate limits and incomplete runs --------------
+
+
+class SequenceFetcher(ac.FixtureFetcher):
+    """A URL may map to a list of results, served in order (last repeats)."""
+
+    def _do_fetch(self, url):
+        target = self.url_map.get(url)
+        if isinstance(target, list):
+            self.fetched_urls.append(url)
+            return target.pop(0) if len(target) > 1 else target[0]
+        return super()._do_fetch(url)
+
+
+def _status(url: str, status: int) -> ac.FetchResult:
+    return ac.FetchResult(url=url, status=status, text="", final_url=url)
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    calls: list[float] = []
+    monkeypatch.setattr(gao.time, "sleep", calls.append)
+    return calls
+
+
+def test_listing_429_backs_off_then_stops_with_exit_1(tmp_path, sleeps, capsys):
+    """Review: a 2004 listing answered 429 and the run exited 0."""
+    mapping = fixture_url_map()
+    p2004 = gao._keyed(gao._published_url("2004-01-01", "2004-12-31"), KEY)
+    mapping[p2004] = _status(p2004, 429)
+    out = private_dir(tmp_path)
+    fetcher = make_fetcher(mapping)
+    assert run_into(out, fetcher=fetcher, backoff_seconds=1.5) == 1
+    assert sleeps == [1.5, 3.0]
+    assert fetcher.fetched_urls.count(p2004) == 3
+    assert len(read_manifest(out / "draft_manifest.jsonl")) == 2  # 2003 kept
+    err = capsys.readouterr().err
+    assert "Stopped early: GovInfo returned HTTP 429 3 times in a row" in err
+    assert KEY not in err
+
+
+def test_failed_next_page_makes_the_run_incomplete(tmp_path, sleeps):
+    """Review: a failed nextPage exited 0. One upstream error is not a stop,
+    so the next year is still read, but the run exits 1."""
+    mapping = fixture_url_map()
+    nxt = gao._keyed(NEXT_2003, KEY)
+    mapping[nxt] = _status(nxt, 503)
+    out = private_dir(tmp_path)
+    report = out / "summary.json"
+    assert run_into(out, fetcher=make_fetcher(mapping), out=str(report)) == 1
+    assert sleeps == []
+    ids = sorted(e["source_id"] for e in read_manifest(out / "draft_manifest.jsonl"))
+    assert ids == ["GAOREPORTS-GAO-03-101", "GAOREPORTS-GAO-04-201", "GAOREPORTS-GAO-04-202"]
+    skips = json.loads(report.read_text(encoding="utf-8"))["skip_log"]
+    assert any(s["reason"] == "listing-fetch-failed:503" for s in skips)
+
+
+def test_rate_limited_packages_stop_without_fallback_requests(tmp_path, sleeps):
+    """Review: every package request answered 429 (summary, granules, htm,
+    pdf: 24 requests for 6 packages) and the run never stopped."""
+    mapping = fixture_url_map()
+    for url in list(mapping):
+        if "/packages/" in url:
+            mapping[url] = _status(url, 429)
+    for pid in ("GAO-03-101", "GAO-03-104", "GAO-03-105", "GAO-03-106",
+                "GAO-04-201", "GAO-04-202"):
+        url = gao._keyed(gao._summary_url(f"GAOREPORTS-{pid}"), KEY)
+        mapping[url] = _status(url, 429)
+    fetcher = make_fetcher(mapping)
+    out = private_dir(tmp_path)
+    assert run_into(out, fetcher=fetcher, backoff_seconds=0.0) == 1
+    package_requests = [u for u in fetcher.fetched_urls if "/packages/" in u]
+    assert len(package_requests) == 3
+    assert all("/summary" in u for u in package_requests)
+
+
+def test_429_retry_succeeds_and_resets_the_backoff(tmp_path, sleeps):
+    mapping = fixture_url_map()
+    p2003 = gao._keyed(gao._published_url("2003-01-01", "2003-12-31"), KEY)
+    p2004 = gao._keyed(gao._published_url("2004-01-01", "2004-12-31"), KEY)
+    mapping[p2003] = [_status(p2003, 429), mapping[p2003]]
+    mapping[p2004] = [_status(p2004, 429), mapping[p2004]]
+    out = private_dir(tmp_path)
+    fetcher = make_fetcher(mapping, cls=SequenceFetcher)
+    assert run_into(out, fetcher=fetcher, backoff_seconds=2.0, max_429=2) == 0
+    assert sleeps == [2.0, 2.0]  # the success in between reset the count
+    assert len(read_manifest(out / "draft_manifest.jsonl")) == 4
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_refused_key_stops_with_exit_2(tmp_path, sleeps, status):
+    mapping = fixture_url_map()
+    p2003 = gao._keyed(gao._published_url("2003-01-01", "2003-12-31"), KEY)
+    mapping[p2003] = _status(p2003, status)
+    fetcher = make_fetcher(mapping)
+    assert run_into(private_dir(tmp_path), fetcher=fetcher) == 2
+    assert fetcher.fetched_urls == [p2003]
+
+
 def test_dry_run_writes_nothing(tmp_path):
     out = private_dir(tmp_path)
     assert run_into(out, dry_run=True) == 0
@@ -528,6 +761,8 @@ def test_privacy_guard_refuses_public_output(tmp_path):
 
 @pytest.mark.parametrize("overrides", [
     {"until": "2023-01-01"},                 # past the pre_chatgpt cutoff
+    {"until": "2022-11-15"},                 # outside era_from_date's band
+    {"max_429": 0},
     {"since": "2003-01-01T00:00:00Z"},       # not date-only
     {"since": "2005-01-01"},                 # since after until
 ])
@@ -550,6 +785,7 @@ def test_cli_defaults_and_required_flag():
     assert (args.register, args.persona, args.consent_status, args.era) == (
         "policy_analysis", "gao", "public_record", "pre_chatgpt")
     assert (args.since, args.until) == ("1990-01-01", "2008-12-31")
+    assert (args.max_429, args.backoff_seconds) == (3, 30.0)
     assert "--api-key" not in gao.build_arg_parser().format_help()
 
 
@@ -568,11 +804,6 @@ def test_emitted_manifest_validates(tmp_path):
             "era": "pre_chatgpt",
         }) + "\n")
     report = mv.validate_manifest(manifest)
-    errors = [i for i in report["issues"] if i.get("severity") == "error"]
-    assert errors == []
-    # policy_analysis is not yet in ALLOWED_REGISTER (its registration needs
-    # the register_taxonomy pins too): the only tolerated warnings are that
-    # register warning.
-    others = [i for i in report["issues"] if i.get("severity") == "warning"
-              and i.get("field") != "register"]
-    assert others == []
+    # policy_analysis is a registered register: no errors and no warnings.
+    assert [i for i in report["issues"]
+            if i.get("severity") in ("error", "warning")] == []

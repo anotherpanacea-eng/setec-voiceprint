@@ -7,8 +7,9 @@ entries:
   consumers: []
   family: acquisition
   purpose: stage GAO reports from the GovInfo GAOREPORTS archive as a labelled
-    policy-analysis impostor source (source gao), with testimony, correspondence
-    and legal decisions excluded, page furniture dropped and hard wraps reflowed.
+    policy-analysis impostor source (persona gao), with testimony, correspondence,
+    briefing reports, fact sheets and legal decisions excluded, front and back
+    matter, staff contacts and page furniture dropped, and hard wraps reflowed.
   use_when:
   - adding GAO reports (about 1990 to September 2008) as the second labelled source
     in a private policy-analysis impostor pool alongside CRS
@@ -23,7 +24,7 @@ entries:
     artifacts:
     - candidate impostor .txt + .meta.json per report under ai-prose-baselines-private/impostors/<register>/<persona>/
     - draft reference-pool manifest JSONL (corpus_role impostor; register policy_analysis;
-      source gao; source_id = GovInfo package id)
+      persona gao; source = rendition URL; source_id = GovInfo package id)
     - private resume ledger of content-dependent refusals (gao_resume_ledger.jsonl)
   compute:
     tier: acquisition

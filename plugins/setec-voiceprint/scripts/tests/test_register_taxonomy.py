@@ -34,6 +34,7 @@ EXPECTED = {
     "message.imessage": "private_dyadic",
     "personal": "private_composed",
     "policy_advocacy": "public_composed",
+    "policy_analysis": "public_composed",
     "policy_brief": "public_composed",
     "professional_letter": "private_composed",
     "regulatory_comment": "public_composed",

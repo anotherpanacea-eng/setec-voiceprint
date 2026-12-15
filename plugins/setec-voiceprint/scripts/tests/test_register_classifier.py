@@ -400,6 +400,7 @@ class TestTaxonomy:
             "social_media_facebook_comments",
             "grant_proposal_academic",
             "grant_proposal_nonprofit",
+            "policy_analysis",  # VP-ARC2 GAO/CRS register; frozen v2 classifier maps it to unknown
         }
         assert (
             manifest_validator.ALLOWED_REGISTER - set(CANONICAL_REGISTER_TO_FAMILY)
