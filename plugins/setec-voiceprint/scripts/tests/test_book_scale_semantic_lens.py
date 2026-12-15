@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import random
+import signal
 import sys
 import zlib
 from pathlib import Path
@@ -153,14 +154,19 @@ def test_sub_windows_are_equal_and_at_most_1024_chars():
     assert "".join(sem.sub_windows(text)) == text
 
 
-def test_window_vector_is_the_normalized_mean_of_its_sub_window_vectors():
+def test_sub_windows_weigh_equally_whatever_the_embedder_norms():
     class Mapped(FakeEmbedder):
-        def embed(self, texts):
-            return [[1.0, 0.0] if t[0] == "A" else [0.0, 3.0] for t in texts]
+        def __init__(self, b_norm):
+            super().__init__()
+            self.b_norm = b_norm
 
-    vec = sem.window_vectors(["A" * 750 + "B" * 750], Mapped())   # two 750-char sub-windows
-    norm = (0.5 ** 2 + 1.5 ** 2) ** 0.5
-    assert vec.tolist()[0] == pytest.approx([0.5 / norm, 1.5 / norm])
+        def embed(self, texts):
+            return [[1.0, 0.0] if t[0] == "A" else [0.0, self.b_norm] for t in texts]
+
+    window = ["A" * 750 + "B" * 750]   # two 750-char sub-windows
+    for b_norm in (1.0, 3.0, 0.01):
+        vec = sem.window_vectors(window, Mapped(b_norm))
+        assert vec.tolist()[0] == pytest.approx([2 ** -0.5, 2 ** -0.5])
 
 
 def test_paragraph_boundaries_survive_normalization():
@@ -173,6 +179,29 @@ def test_paragraph_boundaries_survive_normalization():
     windows = sem.paragraph_windows(sem.paragraph_form(raw))
     assert len(windows) == 8
     assert all("\n" not in w and "  " not in w for w in windows)
+
+
+def test_the_splitter_sees_raw_text_and_nfkc_comes_after():
+    # One 700-word paragraph with no sentence end until the last word, and an ellipsis
+    # character in the middle. On the raw text the splitter finds one sentence; NFKC would
+    # turn the ellipsis into "..." and so into a sentence boundary.
+    words = [f"x{i}" for i in range(700)]
+    raw = " ".join(words[:350]) + "… " + " ".join(words[350:]) + "."
+    windows = sem.paragraph_windows(sem.paragraph_form(raw))
+    assert len(windows) == 1
+    assert "x349... x350" in windows[0]          # normalized inside the window
+
+
+def test_truncated_paragraphs_normalize_to_the_text_prefix():
+    rng = random.Random(3)
+    for _ in range(200):
+        paras = [" ".join(f"t{rng.randint(0, 99)}" + rng.choice([" ", "  ", "\n", "\t "])
+                          for _ in range(rng.randint(1, 30))) for _ in range(rng.randint(1, 12))]
+        raw = "\n\n".join(paras)
+        text = bsc.normalize(raw)
+        length = rng.randint(1, len(text))
+        kept = sem.truncate_paragraphs(sem.paragraph_form(raw), length)
+        assert bsc.normalize("\n\n".join(kept)) == text[:length].rstrip()
 
 
 # Floors -------------------------------------------------------------------------
@@ -205,6 +234,22 @@ def test_floor_statuses_and_text_too_short(tmp_path):
     assert env["available"] is False and env["reason_category"] == "text_too_short"
 
 
+def test_the_word_floor_binds_the_paragraph_lens_too(tmp_path):
+    # Spec test 10's fixture (eight 40-word paragraphs) has eight paragraph windows, but at
+    # 320 words it is under the 750-word floor, which this build applies to every scale.
+    rng = random.Random(10)
+    paras = [" ".join(f"q{rng.randint(0, 900)}" for _ in range(40)) + "." for _ in range(8)]
+    raw = "\n\n".join(paras)
+    assert len(sem.paragraph_windows(sem.paragraph_form(raw))) == 8
+    env = _env(_write(tmp_path / "eight.txt", raw), scales=["paragraph"])
+    assert env["available"] is False and env["reason_category"] == "text_too_short"
+    # Ten 80-word paragraphs (800 words) pass the floor and the paragraph lens runs alone.
+    paras = [" ".join(f"q{rng.randint(0, 900)}" for _ in range(80)) + "." for _ in range(10)]
+    env = _env(_write(tmp_path / "ten.txt", "\n\n".join(paras)), scales=["paragraph"])
+    assert env["available"] is True
+    assert env["results"]["semantic"]["scales"]["paragraph"]["n_windows"] == 10
+
+
 # Paragraph lens -----------------------------------------------------------------
 
 def test_paragraph_lens_names_the_planted_repeat_first(tmp_path):
@@ -226,6 +271,26 @@ def test_paragraph_lens_names_the_planted_repeat_first(tmp_path):
     assert sims == sorted(sims, reverse=True)
     assert block["novelty"]["series"][14] == pytest.approx(0.0)   # paragraph 15's novelty
     assert any("exploratory" in w for w in env["warnings"])
+    # Each row can be found again in the normalized text.
+    assert block["n_source_paragraphs"] == 20
+    text = bsc.normalize("\n\n".join(paras))
+    assert all(text[r["start_char"]:r["end_char"]] == bsc.normalize(paras[r["index"]]) for r in rows)
+    assert rows[-1]["end_char"] == env["results"]["semantic"]["char_count"]
+
+
+def test_paragraph_rows_locate_windows_the_splitter_joined_or_cut(tmp_path):
+    # Single-newline paragraphs: no blank lines, so the splitter cuts ~600-word chunks.
+    rng = random.Random(12)
+    lines = [" ".join(f"s{rng.randint(0, 3000)}" for _ in range(rng.randint(20, 60))) + "."
+             for _ in range(200)]
+    raw = "\n".join(lines)
+    env = _env(_write(tmp_path / "flat.txt", raw), scales=["paragraph"])
+    block = env["results"]["semantic"]["scales"]["paragraph"]
+    assert block["status"] == "ok" and block["n_source_paragraphs"] == 1
+    assert any("not one per paragraph" in w for w in env["warnings"])
+    text = bsc.normalize(raw)
+    windows = sem.paragraph_windows(sem.paragraph_form(raw))
+    assert [text[r["start_char"]:r["end_char"]] for r in block["rows"]] == windows
 
 
 # Envelope posture -----------------------------------------------------------------
@@ -279,14 +344,33 @@ def test_reference_statuses_zero_iqr_and_too_small(tmp_path):
     small = _ref_dir(tmp_path / "b", 19)
     _write(small / "short1.txt", _prose(98, 300))
     _write(small / "short2.txt", _prose(97, 300))
-    env = _env(target, scales=["2048"], reference_dir=small)
+    fake = FakeEmbedder()
+    env = _env(target, fake, scales=["2048"], reference_dir=small)
     r = env["results"]["reference"]
     assert r["status"] == "reference_too_small" and r["n_used"] == 19 and r["n_skipped_short"] == 2
     assert r["descriptors"] == {}
+    # Positions are impossible with 19, so none of them is embedded: only the target is.
+    assert env["run"]["units_total"] == 1 and fake.calls == 1
+
+
+def test_references_are_measured_at_the_target_length(tmp_path):
+    # Metamorphic: text appended to every reference lies past the truncation point, so the
+    # reference block cannot change (at a character scale and at the paragraph scale).
+    target = _write(tmp_path / "t.txt", _prose(6, 3_200))
+    ref = _ref_dir(tmp_path, 20)
+    kw = dict(scales=["2048", "paragraph"], reference_dir=ref)
+    before = _env(target, **kw)
+    assert before["results"]["reference"]["status"] == "ok"
+    for i, p in enumerate(sorted(ref.glob("*.txt"))):
+        p.write_text(p.read_text(encoding="utf-8") + "\n\n" + _prose(500 + i, 2_000), encoding="utf-8")
+    after = _env(target, **kw)
+    assert after["results"]["reference"] == before["results"]["reference"]
 
 
 @pytest.mark.parametrize("declared", ["other/model", {"model_id": "fake/bag-of-words", "revision": "r9"},
-                                      {"dtype": "bf16"}])
+                                      {"model_id": "fake/bag-of-words", "dtype": "bf16"},
+                                      {}, {"model": "fake/bag-of-words"},
+                                      {"model_id": "fake/bag-of-words", "pooling": "mean"}])
 def test_reference_built_with_another_embedder_is_refused(tmp_path, declared):
     target = _write(tmp_path / "t.txt", _prose(6, 3_200))
     ref = _ref_dir(tmp_path, 2, manifest={"embedder": declared})
@@ -299,7 +383,7 @@ def test_reference_built_with_another_embedder_is_refused(tmp_path, declared):
 
 def _cached_run(tmp_path):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
-    ref = _ref_dir(tmp_path, 3)
+    ref = _ref_dir(tmp_path, 20)
     return target, ref, tmp_path / "cache"
 
 
@@ -308,24 +392,54 @@ def test_resume_reuses_every_unit_and_recomputes_only_missing_ones(tmp_path):
     kw = dict(scales=["2048", "paragraph"], reference_dir=ref, cache_dir=cache)
     lines: list[str] = []
     first = _env(target, progress=lines.append, **kw)
-    assert first["run"] == {"units_total": 8, "units_computed": 8, "units_reused": 0}
-    assert len(lines) == 8 and all("computed" in ln and "semantic" in ln for ln in lines)
-    assert lines[0].startswith("[unit 1/8]")
+    assert first["run"] == {"units_total": 42, "units_computed": 42, "units_reused": 0}
+    assert first["results"]["reference"]["status"] == "ok"
+    assert lines[0].startswith("[start] 42 unit(s)")          # visible before the first unit ends
+    units = lines[1:]
+    assert len(units) == 42 and all("computed" in ln and "semantic" in ln for ln in units)
+    assert units[0].startswith("[unit 1/42]")
     entries = sorted(cache.glob("*.json"))
-    assert len(entries) == 8 and not list(cache.glob(".tmp-*"))
+    assert len(entries) == 42 and not list(cache.glob(".tmp-*"))
 
     fake = FakeEmbedder()
     lines.clear()
     second = _env(target, fake, resume=True, progress=lines.append, **kw)
-    assert second["run"] == {"units_total": 8, "units_computed": 0, "units_reused": 8}
-    assert fake.calls == 0 and all("reused" in ln for ln in lines)
+    assert second["run"] == {"units_total": 42, "units_computed": 0, "units_reused": 42}
+    assert fake.calls == 0 and all("reused" in ln for ln in lines[1:])
     assert json.dumps(second["results"], sort_keys=True) == json.dumps(first["results"], sort_keys=True)
 
     entries[0].unlink()
     entries[5].unlink()
     third = _env(target, resume=True, **kw)
-    assert third["run"] == {"units_total": 8, "units_computed": 2, "units_reused": 6}
+    assert third["run"] == {"units_total": 42, "units_computed": 2, "units_reused": 40}
     assert json.dumps(third["results"], sort_keys=True) == json.dumps(first["results"], sort_keys=True)
+
+
+def test_the_paragraph_unit_is_bound_to_the_paragraphing(tmp_path):
+    # Same words, different paragraph breaks: the normalized text is identical, so the
+    # character-scale unit is reused, but the paragraph unit must be measured afresh.
+    rng = random.Random(21)
+    sents = [" ".join(f"m{rng.randint(0, 2000)}" for _ in range(rng.randint(10, 30))) + "."
+             for _ in range(220)]
+    a = "\n\n".join(" ".join(sents[i:i + 5]) for i in range(0, len(sents), 5))
+    b = "\n\n".join(" ".join(sents[i:i + 7]) for i in range(0, len(sents), 7))
+    assert bsc.normalize(a) == bsc.normalize(b)
+    cache = tmp_path / "cache"
+    kw = dict(scales=["2048", "paragraph"], cache_dir=cache)
+    _env(_write(tmp_path / "a.txt", a), **kw)
+    lines: list[str] = []
+    env = _env(_write(tmp_path / "b.txt", b), resume=True, progress=lines.append, **kw)
+    assert env["run"] == {"units_total": 2, "units_computed": 1, "units_reused": 1}
+    assert any("scale=2048" in ln and "reused" in ln for ln in lines)
+    assert any("scale=paragraph" in ln and "computed" in ln for ln in lines)
+
+
+def test_cache_needs_a_pinned_revision(tmp_path):
+    target = _write(tmp_path / "t.txt", _prose(8, 3_200))
+    env = _env(target, FakeEmbedder(revision=None), scales=["2048"], cache_dir=tmp_path / "c")
+    assert env["reason_category"] == "bad_input" and "--revision" in env["reason"]
+    env = _env(target, FakeEmbedder(revision=None), scales=["2048"])
+    assert env["available"] is True and any("revision not pinned" in w for w in env["warnings"])
 
 
 def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
@@ -348,6 +462,32 @@ def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
     assert env["reason_category"] == "bad_input" and "fails validation" in env["reason"]
 
 
+def _tamper_shift_offsets(d):
+    d["rows"][3]["start_char"] += 1
+
+
+@pytest.mark.parametrize("scale,tamper", [
+    ("2048", lambda d: d.update(global_similarity=57.0)),                   # out of range
+    ("2048", lambda d: d["novelty"].update(mean=-0.5)),                     # novelty below 0
+    ("2048", lambda d: d["novelty"]["series"].pop()),                       # wrong length
+    ("2048", lambda d: d["novelty"]["quartiles"].update(q1=0.99, q3=0.01)),  # unordered
+    ("2048", lambda d: d.update(status="below_window_floor")),              # status lie
+    ("paragraph", lambda d: d["rows"][5].update(most_similar_earlier_index=9)),  # not earlier
+    ("paragraph", _tamper_shift_offsets),
+])
+def test_resume_refuses_a_malformed_entry_even_with_a_matching_digest(tmp_path, scale, tamper):
+    target, _, cache = _cached_run(tmp_path)
+    kw = dict(scales=[scale], cache_dir=cache)
+    assert _env(target, **kw)["available"] is True
+    entry = next(cache.glob("*.json"))
+    data = json.loads(entry.read_text(encoding="utf-8"))
+    tamper(data["descriptors"])
+    data["descriptors_sha256"] = bsc.UnitCache._digest(data["descriptors"])
+    entry.write_text(json.dumps(data), encoding="utf-8")
+    env = _env(target, resume=True, **kw)
+    assert env["reason_category"] == "bad_input" and "fails validation" in env["reason"]
+
+
 def test_resume_without_cache_dir_is_bad_input(tmp_path):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
     env = _env(target, resume=True)
@@ -361,7 +501,82 @@ def test_a_signal_mid_run_leaves_only_finished_units_and_resume_continues(tmp_pa
         sem.run_semantic_lens(target, embedder=FakeEmbedder(interrupt_on_call=3), **kw)
     assert len(list(cache.glob("*.json"))) == 2 and not list(cache.glob(".tmp-*"))
     env = _env(target, resume=True, **kw)
-    assert env["run"] == {"units_total": 4, "units_computed": 2, "units_reused": 2}
+    assert env["run"] == {"units_total": 21, "units_computed": 19, "units_reused": 2}
+
+
+class _SignalEmbedder(FakeEmbedder):
+    """Sends itself a real signal on the given embed call, as a user's Ctrl-C would arrive."""
+
+    def __init__(self, signum, on_call):
+        super().__init__()
+        self.signum, self.on_call = signum, on_call
+
+    def embed(self, texts):
+        if self.calls + 1 == self.on_call:
+            signal.raise_signal(self.signum)
+        return super().embed(texts)
+
+
+@pytest.mark.parametrize("signame", ["SIGINT", "SIGTERM"])
+def test_main_turns_a_real_signal_into_exit_130_and_resume_finishes(tmp_path, monkeypatch, signame):
+    signum = getattr(signal, signame)
+    target, ref, cache = _cached_run(tmp_path)
+    argv = [str(target), "--quiet", "--scale", "2048", "--reference-dir", str(ref),
+            "--cache-dir", str(cache), "--revision", "r1", "--out", str(tmp_path / "out.json")]
+    before = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    monkeypatch.setattr(sem, "BackendEmbedder", lambda *a: _SignalEmbedder(signum, on_call=4))
+    assert sem.main(argv) == 130
+    assert {s: signal.getsignal(s) for s in before} == before     # handlers restored
+    assert len(list(cache.glob("*.json"))) == 3 and not list(cache.glob(".tmp-*"))
+    assert not (tmp_path / "out.json").exists()
+
+    monkeypatch.setattr(sem, "BackendEmbedder", lambda *a: FakeEmbedder())
+    assert sem.main(argv + ["--resume"]) == 0
+    env = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert env["run"] == {"units_total": 21, "units_computed": 18, "units_reused": 3}
+
+
+def test_main_exit_codes_and_markdown(tmp_path, monkeypatch):
+    monkeypatch.setattr(sem, "BackendEmbedder", lambda *a: FakeEmbedder())
+    short = _write(tmp_path / "short.txt", _prose(2, 400))
+    out, md = tmp_path / "o.json", tmp_path / "o.md"
+    assert sem.main([str(short), "--quiet", "--out", str(out), "--markdown-out", str(md)]) == 3
+    assert json.loads(out.read_text(encoding="utf-8"))["reason_category"] == "text_too_short"
+    assert "Not available" in md.read_text(encoding="utf-8")
+
+    rng = random.Random(4)
+    paras = [" ".join(rng.choices([f"k{i}" for i in range(300)], k=60)) + "." for _ in range(40)]
+    paras[30] = paras[2]
+    target = _write(tmp_path / "t.txt", "\n\n".join(paras))
+    assert sem.main([str(target), "--quiet", "--scale", "2048", "--scale", "paragraph",
+                     "--out", str(out), "--markdown-out", str(md)]) == 0
+    env = json.loads(out.read_text(encoding="utf-8"))
+    assert env["available"] is True and env["results"]["semantic"]["lens_version"] == sem.LENS_VERSION
+    text = md.read_text(encoding="utf-8")
+    row = env["results"]["semantic"]["scales"]["paragraph"]["rows"][30]
+    assert f"window 30 (chars {row['start_char']}-{row['end_char']}) ~ window 2" in text
+
+
+# Reference descriptor names ------------------------------------------------------------
+
+def test_flatten_scale_reads_each_descriptor_from_its_own_field(tmp_path):
+    target = _write(tmp_path / "t.txt", _prose(9, 3_600))
+    block = _env(target, scales=["2048"])["results"]["semantic"]["scales"]["2048"]
+    flat = sem.flatten_scale("2048", block)
+    nov, past = block["novelty"], block["similarity_to_past"]
+    assert flat == {
+        "semantic.2048.global_similarity": block["global_similarity"],
+        "semantic.2048.novelty.mean": nov["mean"],
+        "semantic.2048.novelty.final": nov["final"],
+        "semantic.2048.novelty.q1": nov["quartiles"]["q1"],
+        "semantic.2048.novelty.median": nov["quartiles"]["median"],
+        "semantic.2048.novelty.q3": nov["quartiles"]["q3"],
+        "semantic.2048.similarity_to_past.mean": past["mean"],
+        "semantic.2048.similarity_to_past.final": past["final"],
+        "semantic.2048.local_flow": block["local_flow"],
+    }
+    # The values are distinct, so a field read from the wrong place cannot pass by accident.
+    assert len(set(flat.values())) == len(flat)
 
 
 # Missing dependency ------------------------------------------------------------------
@@ -371,3 +586,55 @@ def test_missing_sentence_transformers_gives_missing_dependency(tmp_path, monkey
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
     env = sem._run(sem.build_parser().parse_args([str(target), "--quiet", "--scale", "2048"]))
     assert env["available"] is False and env["reason_category"] == "missing_dependency"
+
+
+class _StubBackend:
+    """Stands in for EmbeddingBackend: loading and encoding can fail separately."""
+
+    def __init__(self, model_id, revision=None, dtype="auto", device=None, *,
+                 load_error=None, encode_error=None):
+        self.model_id, self.revision, self.dtype = model_id, revision, dtype
+        self.load_error, self.encode_error = load_error, encode_error
+
+    def _load(self):
+        if self.load_error:
+            raise sem.EmbeddingBackendError(self.load_error)
+
+    def encode(self, texts, normalize=False):
+        self._load()
+        if self.encode_error:
+            raise sem.EmbeddingBackendError(self.encode_error)
+        return [[1.0, float(len(t))] for t in texts]
+
+
+def test_a_load_failure_and_an_encode_failure_are_told_apart(monkeypatch):
+    def backend(**errors):
+        monkeypatch.setattr(sem, "EmbeddingBackend", lambda **kw: _StubBackend(**kw, **errors))
+        return sem.BackendEmbedder("mxbai")
+
+    with pytest.raises(sem.MissingDependency):
+        backend(load_error="no such model").embed(["a"])
+    # A model that loads and then runs out of memory on its first batch is an encode failure.
+    with pytest.raises(sem.EmbedderFailed):
+        backend(encode_error="CUDA out of memory").embed(["a"])
+    assert len(backend().embed(["a", "bb"])) == 2
+
+
+class _BadEmbedder(FakeEmbedder):
+    def __init__(self, result=None, exc=None):
+        super().__init__()
+        self.result, self.exc = result, exc
+
+    def embed(self, texts):
+        if self.exc is not None:
+            raise self.exc
+        return [list(self.result) for _ in texts]
+
+
+@pytest.mark.parametrize("embedder", [_BadEmbedder(result=[float("nan"), 1.0]),
+                                      _BadEmbedder(result=[0.0, 0.0]),
+                                      _BadEmbedder(exc=KeyError("pooling"))])
+def test_embedder_failures_are_internal_error_envelopes(tmp_path, embedder):
+    target = _write(tmp_path / "t.txt", _prose(8, 3_200))
+    env = _env(target, embedder, scales=["2048"])
+    assert env["available"] is False and env["reason_category"] == "internal_error"
