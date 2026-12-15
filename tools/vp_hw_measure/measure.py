@@ -126,8 +126,8 @@ def child_load(result: str, which: str, device: str, model_id: str | None = None
         transformers.AutoTokenizer.from_pretrained(mid, trust_remote_code=True)
         model = transformers.AutoModel.from_pretrained(mid, trust_remote_code=True)
         dtype = "float32"
-    else:  # the surprisal backend's `auto` dtype rule
-        if device.startswith("cuda"):
+    else:  # the surprisal backend's `auto` rule; LAPD pins fp32 like lapd_audit
+        if device.startswith("cuda") and not which.startswith("lapd_"):
             dt = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         else:
             dt = torch.float32

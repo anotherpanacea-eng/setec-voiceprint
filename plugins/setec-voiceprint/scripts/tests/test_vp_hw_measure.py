@@ -80,7 +80,8 @@ def test_lapd_snapshot_gate_and_resume(monkeypatch, tmp_path, capsys):
 
 @pytest.mark.parametrize(("device", "bf16", "dtype"), [
     ("cpu", True, "float32"), ("mps", True, "float32"),
-    ("cuda:0", True, "bfloat16"), ("cuda:0", False, "float16"),
+    # LAPD loads fp32 everywhere, as lapd_audit does: bf16 moved lapd_score by 0.29.
+    ("cuda:0", True, "float32"), ("cuda:0", False, "float32"),
 ])
 def test_lapd_load_is_local_and_device_aware(monkeypatch, tmp_path, device, bf16, dtype):
     torch, hf = MagicMock(), MagicMock()
