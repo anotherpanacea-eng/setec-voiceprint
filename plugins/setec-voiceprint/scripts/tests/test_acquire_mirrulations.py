@@ -683,6 +683,68 @@ def test_email_wrapper_and_prior_publication_skipped_with_reason_codes(tmp_path)
     assert "Pat Example" not in json.dumps(summary)
 
 
+_NEUTRAL_BODY = _C1.replace("we submit these comments on the proposed rule",
+                            "we examine reliability")
+
+_OUTLOOK_NO_ADDRESS = (
+    "From: Pat Example\n"
+    "Sent: Monday, June 2, 2014 9:14 AM\n"
+    "To: Docket Center\n"
+    "Subject: Carbon rule\n\n"
+) + _C2
+
+_JOURNAL_ARTICLE = (
+    "Grid Reliability Under Accelerated Retirement\n\nABSTRACT\n\n" + _NEUTRAL_BODY
+    + "\n\nREFERENCES\n\nSmith, J. (2012). Capacity margins. Climatic Change 110, "
+    "DOI 10.1007/s10584-012-0001-1.\n"
+)
+
+_COUNSEL_MEMO = (
+    "To: EPA Docket Center\n"
+    "From: Jane Counsel <jane.counsel@lawfirm.example>\n"
+    "Date: June 2, 2014\n"
+    "Subject: Comments of the Example Coalition\n\n" + _C2
+)
+
+_SCIENTIST_LETTER = (
+    "To Whom It May Concern:\n\n" + _NEUTRAL_BODY
+    + "\n\nReferences\n\nSmith (2012). doi:10.1000/xyz123\n"
+    "Jones (2013). https://doi.org/10.1000/abc456\n"
+)
+
+
+def test_content_filters_review_cases(tmp_path):
+    """Review finding 7: an Outlook printout without addresses and an
+    upper-case journal article were kept; a memo with counsel's address on
+    its From line and a 'To Whom It May Concern' letter citing DOIs were
+    dropped."""
+    objects = {
+        _key("outlook"): _OUTLOOK_NO_ADDRESS.encode(),
+        _key("journal"): _JOURNAL_ARTICLE.encode(),
+        _key("memo"): _COUNSEL_MEMO.encode(),
+        _key("scientist"): _SCIENTIST_LETTER.encode(),
+    }
+    rc, summary, output_dir = _filter_run(tmp_path, "review7", objects)
+    assert rc == 0
+    assert sorted(e["source"] for e in read_manifest(output_dir / "d.jsonl")) == [
+        _key("memo"), _key("scientist"),
+    ]
+    skips = {s["url"]: s for s in summary["skip_log"]}
+    assert skips[_key("outlook")]["reason"] == "email-wrapper"
+    assert skips[_key("journal")]["reason"] == "likely-prior-publication"
+    assert skips[_key("journal")]["detail"] == (
+        "signals=abstract_heading,doi,references_heading"
+    )
+    assert "lawfirm.example" not in json.dumps(summary)
+
+
+def test_email_wrapper_needs_sent_or_addresses_on_from_and_to():
+    both = "From: a@x.example\nTo: docket@agency.example\nSubject: Rule\n\nBody."
+    sender_only = "From: a@x.example\nTo: Docket\nSubject: Rule\n\nBody."
+    assert mr.email_wrapper_headers(both) == ["From", "Subject", "To"]
+    assert mr.email_wrapper_headers(sender_only) == []
+
+
 def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
     rc, summary, output_dir = _filter_run(
         tmp_path, "keep", {_key("wrapper"): _WRAPPER.encode()},
@@ -691,6 +753,28 @@ def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
     assert rc == 0 and summary["skipped_filtered"] == 0
     sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
     assert sidecar["content_flags"] == ["email-wrapper"]
+    qc = sidecar["paragraph_qc"]
+    assert set(qc) == {"paragraphs", "headings", "list_items",
+                       "without_terminal_punctuation", "longest_paragraph_words"}
+    # The kept wrapper's header block ("Subject: ...") is one unterminated
+    # paragraph; the comment body itself is terminated.
+    assert qc["paragraphs"] >= 2 and qc["without_terminal_punctuation"] == 1
+
+
+def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path):
+    output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
+    output_dir.mkdir(parents=True)
+    (output_dir / "old.txt").write_text("older cleaning\n", encoding="utf-8")
+    (output_dir / "old.meta.json").write_text(
+        json.dumps({"source_url": _key("letter"), "scraper_version": "1.2"}),
+        encoding="utf-8",
+    )
+    rc, summary, _ = _filter_run(
+        tmp_path, "rerun", {_key("letter"): _LETTER_WITH_REFERENCES.encode()},
+    )
+    assert rc == 0
+    assert [s["reason"] for s in summary["skip_log"]] == ["duplicate-source"]
+    assert summary["skipped_duplicate"] == 1
 
 
 def test_pdfminer_hard_wraps_are_reflowed(tmp_path):

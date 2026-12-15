@@ -1108,7 +1108,7 @@ def test_reflow_joins_pdf_wraps_and_drops_page_furniture():
         "<a>link to page 7</a> for the funding history.</p>"
         "<p>3</p><p>Congressional Research Service</p>"
         "<p>The Congressional Budget Office estimates that the reauthorization</p>"
-        "<p>would cost $3 billion over</p><p></p><p>ten years.</p>"
+        "<p>would cost $3 billion over</p>\n\n<p>ten years.</p>"
         "<p>Congressional Research Service 4</p>"
         "<p>Options for Congress</p>"
         "<p>Congress could take several approaches:</p>"
@@ -1116,6 +1116,9 @@ def test_reflow_joins_pdf_wraps_and_drops_page_furniture():
         "<p>• narrow the eligibility rules.</p>"
         "<p>Each option carries tradeoffs that this report reviews in turn.</p>"
     )
+    # The fixture really has a blank line mid-sentence (review finding 10).
+    raw, _ = ac.html_to_text(html)
+    assert "would cost $3 billion over\n\nten years." in raw
     fetcher = _legacy_fetcher([("R12", "2020-01-01", "Widgets")], {"R12": html})
     item = ev.ItemMeta(locator=f"{BASE}/R12.html", title="Widgets", number="R12")
     body, *_ = ev.extract_one(item, ev.parse_options(make_args()), fetcher)
@@ -1143,13 +1146,155 @@ def test_reflow_keeps_sentence_end_breaks_in_hard_wrapped_text():
         "A second paragraph begins here and continues past the wrap width\n"
         "to its end.\n"
     )
-    assert ev.reflow_hard_wraps(text).split("\n\n") == [
+    assert ac.reflow_hard_wraps(text).split("\n\n") == [
         "The agency proposed the rule in 2019 after a long review period. "
         "Commenters raised three objections to the proposed cost estimates "
         "and the schedule.",
         "A second paragraph begins here and continues past the wrap width "
         "to its end.",
     ]
+
+
+def test_true_html_report_keeps_inline_words_and_footnoted_paragraphs():
+    """Review finding 2 (R41153 shape): html_to_text put every inline element
+    on its own line, so footnote links split paragraphs and inline numbers,
+    subscripts and linked text were dropped as furniture."""
+    sentence = "The committee weighed the statutory baseline against the options. "
+    paragraphs = [
+        "Section 202 regulates CO<sub>2</sub> from new vehicles, and cloture "
+        "needs <b>60</b> votes." + '<a href="#_ftn1" name="_ftnref1"><sup>1</sup></a> '
+        + sentence * 3,
+        'The <a href="https://crsreports.congress.gov">Congressional Research '
+        'Service</a> prepared this analysis.<sup><a href="#fn2">2</a></sup> '
+        + sentence * 3,
+        "See <i>Chevron U.S.A. v. NRDC</i>, which the memorandum concedes."
+        "<sup>3</sup> " + sentence * 3,
+    ]
+    html = _report_html("".join(f"<p>{p}</p>" for p in paragraphs))
+    fetcher = _legacy_fetcher([("R41153", "2020-01-01", "Inline")], {"R41153": html})
+    item = ev.ItemMeta(locator=f"{BASE}/R41153.html", title="Inline", number="R41153")
+    body, *_ = ev.extract_one(item, ev.parse_options(make_args()), fetcher)
+    got = body.split("\n\n")
+    assert len(got) == 3
+    assert got[0].startswith(
+        "Section 202 regulates CO2 from new vehicles, and cloture needs 60 votes. The"
+    )
+    assert got[1].startswith(
+        "The Congressional Research Service prepared this analysis. The committee"
+    )
+    assert got[2].startswith(
+        "See Chevron U.S.A. v. NRDC, which the memorandum concedes. The committee"
+    )
+
+
+_PDF_PAGES = (
+    "Introduction\n"
+    "Artificial intelligence is a rapidly growing field of technology with potentially\n"
+    "significant implications for national security. As such, the Department of Defense is\n"
+    "developing AI applications for a range of military functions.12 Congress has\n"
+    "responded with hearings and a series of statutory reporting requirements, and the\n"
+    "12 See, for example, Department of Defense, Summary of the 2018 Department of\n"
+    "Defense Artificial Intelligence Strategy, February 2019.\n"
+    "13 Ibid., p. 4.\n"
+    "Congressional Research Service\n"
+    "\n"
+    "7\n"
+    "\n"
+    "link to page 2 Artificial Intelligence and National Security\n"
+    "\n"
+    "annual defense authorization acts now direct the Department to report on its AI\n"
+    "programs.13 Some analysts argue that the pace of adoption is too slow for\n"
+    "competitive purposes, given the investment that other nations have made.\n"
+    "Congressional Research Service\n"
+    "\n"
+    "8\n"
+    "\n"
+    "Artificial Intelligence and National Security\n"
+    "\n"
+    "Military AI Applications\n"
+    "The Department is integrating AI into intelligence, surveillance, and\n"
+    "reconnaissance operations across the services and the combatant commands.\n"
+)
+
+
+def test_pdf_page_breaks_drop_footnotes_and_running_header():
+    """Review finding 3 (R45178 shape): the running header and the page's
+    footnote block were joined into body paragraphs."""
+    body = ev._clean_report_text(_PDF_PAGES, "Artificial Intelligence and National Security")
+    assert body.split("\n\n") == [
+        "Introduction",
+        "Artificial intelligence is a rapidly growing field of technology with "
+        "potentially significant implications for national security. As such, the "
+        "Department of Defense is developing AI applications for a range of military "
+        "functions.12 Congress has responded with hearings and a series of statutory "
+        "reporting requirements, and the annual defense authorization acts now direct "
+        "the Department to report on its AI programs.13 Some analysts argue that the "
+        "pace of adoption is too slow for competitive purposes, given the investment "
+        "that other nations have made.",
+        "Military AI Applications",
+        "The Department is integrating AI into intelligence, surveillance, and "
+        "reconnaissance operations across the services and the combatant commands.",
+    ]
+    qc = ac.paragraph_qc(body)
+    assert (qc["headings"], qc["without_terminal_punctuation"]) == (2, 0)
+
+
+def test_numbered_body_line_above_a_footer_is_kept_without_a_marker():
+    """A page-final body line that opens with a number is not a footnote
+    unless the body carries a glued reference marker for it."""
+    text = (
+        "The program covers several groups of agencies and has grown each year.\n"
+        "50 States participate in the program as of the most recent report.\n"
+        "Congressional Research Service\n7\n"
+        "the program continues.\n"
+    )
+    assert "50 States participate" in ev._clean_report_text(text, "")
+
+
+def _prose_words(tag: str, n: int) -> str:
+    return " ".join(f"{tag}{i % 40}" for i in range(n)) + "."
+
+
+@pytest.mark.parametrize("shape", ["integer-table", "trailer-table", "layout-table"])
+def test_prose_floor_counts_table_words_once(tmp_path, shape):
+    """Review finding 5: table words were counted in the raw HTML and
+    subtracted from a count taken after cleaning had already dropped them."""
+    prose = "".join(f"<p>{_prose_words('argued', 100)}</p>" for _ in range(6))
+    if shape == "integer-table":
+        cells = "".join(f"<tr>{'<td>7</td>' * 10}</tr>" for _ in range(40))
+        body = prose + f"<table>{cells}</table>"
+    elif shape == "trailer-table":
+        cells = "".join(f"<tr><td>{i}</td><td>x</td></tr>" for i in range(100))
+        body = prose + f"<p>Author Contact Information</p><table>{cells}</table>"
+    else:
+        body = f"<table><tr><td>{prose}</td></tr></table>"
+    fetcher = _legacy_fetcher([("R20", "2020-02-01", "Floor")], {"R20": _report_html(body)})
+    rc, summary, out_dir = _summary(tmp_path, shape, fetcher, min_words=500)
+    assert rc == 0, summary["skip_log"]
+    assert len(list(out_dir.glob("*.txt"))) == 1
+
+
+def test_rerun_after_a_scraper_version_change_skips_the_same_source(tmp_path):
+    """Review finding 12: a rerun into a directory holding older-version
+    output wrote every report again, because its text hashes differently."""
+    fetcher = _legacy_fetcher(
+        [("R30", "2020-02-01", "Rerun")],
+        {"R30": _report_html(f"<p>{_prose('rerun', 40)}</p>")},
+    )
+    output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
+    output_dir.mkdir(parents=True)
+    (output_dir / "2020-02-01_rerun.txt").write_text("older cleaning\n", encoding="utf-8")
+    (output_dir / "2020-02-01_rerun.meta.json").write_text(
+        json.dumps({"source_url": f"{BASE}/R30.html", "scraper_version": "1.1",
+                    "content_hash": "sha256:older"}),
+        encoding="utf-8",
+    )
+    rc, summary, out_dir = _summary(tmp_path, "rerun", fetcher, min_words=100)
+    assert rc == 0
+    assert [s["reason"] for s in summary["skip_log"]
+            if s["url"] == f"{BASE}/R30.html"] == ["duplicate-source"]
+    assert summary["skipped_duplicate"] == 1
+    assert len(list(out_dir.glob("*.txt"))) == 1
 
 
 def test_spread_years_shares_cap_across_years(tmp_path):

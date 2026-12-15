@@ -9,22 +9,29 @@ one-line web-form comments (no attachment, so no extracted text), but an
 attachment is not always an organizational letter. Two content filters run
 on the extracted text before preprocessing:
 
-  ``email-wrapper``             a forwarded web-form email (From:/Sent:/To:/
-                                Subject: style headers plus an email address
-                                near the top) — typically a private
-                                individual's name and address.
+  ``email-wrapper``             a forwarded web-form email at the top: an
+                                Outlook-style From:/Sent: header block (with
+                                or without addresses), or From: and To:
+                                lines that both carry an address —
+                                typically a private individual's name and
+                                address.
   ``likely-prior-publication``  an attached prior publication (white paper,
                                 journal article) rather than a comment: two
                                 or more publication signals (copyright, DOI,
-                                ISBN/ISSN, Abstract / References headings,
-                                "white paper" label, journal volume) and no
-                                comment-letter marker (docket, proposed rule,
-                                salutation) in the opening.
+                                ISBN/ISSN, Abstract / References headings in
+                                any case, "white paper" label, journal
+                                volume) and no comment-letter marker (docket,
+                                proposed rule, salutation, "To Whom It May
+                                Concern") in the opening.
 
 Both skip by default and are counted under ``skipped_filtered`` with those
 reason codes; ``--flagged-content keep`` keeps them and lists the flags in
 the sidecar's ``content_flags`` instead. The pdfminer text is hard-wrapped,
-so it is reflowed into blank-line paragraphs before preprocessing.
+so it is reflowed into blank-line paragraphs before preprocessing
+(``acquisition_core.reflow_hard_wraps``); the sidecar records
+``paragraph_qc`` counts. An object whose key is already the ``source_url``
+of a sidecar in the output directory (for example from an earlier scraper
+version) is skipped as ``duplicate-source``.
 
 Acquisition is: list the extracted-text keys for operator-chosen dockets ->
 read each ``.txt`` -> pipeline. No PDF parsing, no API key (anonymous public
@@ -572,10 +579,12 @@ _PUBLICATION_SIGNALS = {
         r"(?:©|\(c\)|\bcopyright\b)\s*(?:\d{4}|by\b)|\ball rights reserved\b",
         re.IGNORECASE,
     ),
-    "doi": re.compile(r"\bdoi(?:\.org/|:\s*)10\.\d{4,}/", re.IGNORECASE),
+    "doi": re.compile(r"\bdoi(?:\.org/|:?\s*)10\.\d{4,}/", re.IGNORECASE),
     "isbn_issn": re.compile(r"\bIS[BS]N(?:-1[03])?:?\s*[0-9][0-9X-]{6,}", re.IGNORECASE),
-    "abstract_heading": re.compile(r"(?m)^\s*Abstract\s*$"),
-    "references_heading": re.compile(r"(?m)^\s*(?:References|Bibliography|Works Cited)\s*$"),
+    "abstract_heading": re.compile(r"(?im)^\s*Abstract[:.]?\s*$"),
+    "references_heading": re.compile(
+        r"(?im)^\s*(?:References|Bibliography|Works Cited|Literature Cited)[:.]?\s*$"
+    ),
     "journal_volume": re.compile(r"\bJournal of\b[^\n]{0,120}\bVol(?:ume)?\.?\s*\d+", re.IGNORECASE),
 }
 _PAPER_LABEL_RE = re.compile(
@@ -587,6 +596,7 @@ _COMMENT_MARKER_RE = re.compile(
     r"\bdocket\b|\bproposed (?:rule|rulemaking)\b|\bnotice of proposed\b"
     r"|\bcomments? (?:on|regarding|in response)\b"
     r"|\bDear (?:Administrator|Secretary|Director|Commissioner|Sir|Madam|Ms|Mr|Dr)\b"
+    r"|\bTo whom it may concern\b"
     r"|\b[A-Z]{2,}-[A-Z0-9]{2,}-\d{4}-\d{4}\b",
     re.IGNORECASE,
 )
@@ -595,28 +605,29 @@ _COMMENT_MARKER_RE = re.compile(
 def email_wrapper_headers(text: str) -> list[str]:
     """Header names when the text opens as a forwarded email, else ``[]``.
 
-    Needs, within the first non-blank lines, a ``From:`` line and at least
-    two more of Sent/To/Cc/Subject/Date, plus an email address either on a
-    header line or (with an Outlook-style ``Sent:`` header) anywhere nearby.
-    A memo-format letter (To/From/Date/Subject with no address on those
-    lines and no ``Sent:``) is not a wrapper, even with an address in its
+    Looks at the first non-blank lines. An Outlook-style printout (``From:``
+    and ``Sent:`` plus one more of To/Cc/Subject/Date) is a wrapper whether
+    or not it shows addresses, since Outlook often prints display names
+    only. Otherwise a wrapper needs ``From:`` and ``To:`` lines that both
+    carry an email address. A memo (To/From/Date/Subject with no addresses,
+    or with only the sender's) is not a wrapper, even with an address in its
     letterhead.
     """
     lines = [ln for ln in text.splitlines() if ln.strip()][:_EMAIL_HEADER_WINDOW]
     names: set[str] = set()
-    address_on_header = False
+    addressed: set[str] = set()
     for ln in lines:
         m = _EMAIL_HEADER_RE.match(ln)
         if m:
-            names.add(m.group(1).title())
-            address_on_header = address_on_header or bool(_EMAIL_ADDRESS_RE.search(ln))
+            name = m.group(1).title()
+            names.add(name)
+            if _EMAIL_ADDRESS_RE.search(ln):
+                addressed.add(name)
     if "From" not in names or len(names) < 3:
         return []
-    if not address_on_header and not (
-        "Sent" in names and any(_EMAIL_ADDRESS_RE.search(ln) for ln in lines)
-    ):
-        return []
-    return sorted(names)
+    if "Sent" in names or {"From", "To"} <= addressed:
+        return sorted(names)
+    return []
 
 
 def prior_publication_signals(text: str) -> list[str]:
@@ -631,94 +642,6 @@ def prior_publication_signals(text: str) -> list[str]:
     if _PAPER_LABEL_RE.search(opening[:2000]):
         signals.append("paper_label")
     return sorted(signals) if len(signals) >= 2 else []
-
-
-# ---- Hard-wrap reflow ---------------------------------------------
-# Duplicated from acquire_everycrsreport.py because this change may not edit
-# the shared acquisition_core module. Keep the two copies identical until it
-# moves there.
-_TERMINAL_END_RE = re.compile(r"[.!?:;][\"'”’)\]]*$")
-_CONNECTOR_END_RE = re.compile(
-    r"(?:,|\b(?:a|an|and|are|as|at|be|between|but|by|for|from|in|into|is|"
-    r"its|nor|of|on|or|over|than|that|the|their|these|this|to|under|was|"
-    r"were|which|who|with))$",
-    re.IGNORECASE,
-)
-_LIST_ITEM_RE = re.compile(
-    r"^(?:[•▪◦●·*–—-]\s|\(?\d{1,2}[.)]\s|\([a-z]{1,3}\)\s)"
-)
-_BARE_NUMBER_LINE_RE = re.compile(
-    r"^(?:(?:page\s+)?\d{1,3}(?:\s+of\s+\d{1,3})?|-\s*\d{1,3}\s*-)$", re.IGNORECASE,
-)
-_HEADING_MAX_WORDS = 12
-_UNWRAPPED_LINE_CHARS = 160
-
-
-def _looks_like_heading(line: str, next_line: str | None, max_chars: float) -> bool:
-    if _TERMINAL_END_RE.search(line) or _CONNECTOR_END_RE.search(line):
-        return False
-    if len(line.split()) > _HEADING_MAX_WORDS or len(line) >= max_chars:
-        return False
-    if not (line[0].isupper() or line[0].isdigit()):
-        return False
-    return next_line is None or not next_line[0].islower()
-
-
-def reflow_hard_wraps(text: str) -> str:
-    """Join hard-wrapped lines into paragraphs, one blank line between them.
-
-    See acquire_everycrsreport.reflow_hard_wraps for the rules.
-    """
-    entries: list[tuple[str, bool]] = []
-    gap = False
-    for raw in text.splitlines():
-        line = " ".join(raw.split())
-        if not line:
-            gap = True
-            continue
-        if _BARE_NUMBER_LINE_RE.match(line):
-            continue
-        entries.append((line, gap))
-        gap = False
-    if not entries:
-        return ""
-    widths = sorted(len(line) for line, _ in entries if len(line.split()) >= 4)
-    wrap_width = widths[int(0.8 * (len(widths) - 1))] if widths else 0
-    hard_wrapped = 0 < wrap_width <= _UNWRAPPED_LINE_CHARS
-    max_heading_chars = 0.85 * wrap_width if hard_wrapped else float("inf")
-
-    def continues(current: list[str], line: str, nxt: str | None, gap_before: bool) -> bool:
-        prev = current[-1]
-        if _LIST_ITEM_RE.match(line):
-            return False
-        if _CONNECTOR_END_RE.search(prev):
-            return True
-        if len(current) == 1 and _looks_like_heading(prev, line, max_heading_chars):
-            return False
-        if _looks_like_heading(line, nxt, max_heading_chars):
-            return False
-        if not _TERMINAL_END_RE.search(prev):
-            return True
-        if gap_before or not hard_wrapped:
-            return False
-        return len(prev) >= 0.7 * wrap_width
-
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for i, (line, gap_before) in enumerate(entries):
-        nxt = entries[i + 1][0] if i + 1 < len(entries) else None
-        if current and continues(current, line, nxt, gap_before):
-            prev = current[-1]
-            if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
-                current[-1] = prev + line
-            else:
-                current.append(line)
-            continue
-        if current:
-            paragraphs.append(" ".join(current))
-        current = [line]
-    paragraphs.append(" ".join(current))
-    return "\n\n".join(paragraphs)
 
 
 # ---- Discovery + extraction ---------------------------------------
@@ -881,7 +804,7 @@ def process_one_item(
         item.content_flags = [reason for reason, _ in flags]
 
         cleaned, prep_meta = ac.preprocess_text(
-            reflow_hard_wraps(body_text),
+            ac.reflow_hard_wraps(body_text),
             rules=options.strip_rules,
             allow_non_prose=options.allow_non_prose,
             strip_aggressive=options.strip_aggressive,
@@ -934,6 +857,15 @@ def process_one_item(
                 f"(matches {existing.name})\n"
             )
             return None
+        # The same object written by an earlier scraper version hashes
+        # differently; it is still the same comment.
+        existing = ac.source_url_already_present(item.locator, options.output_dir)
+        if existing is not None:
+            summary.skipped_duplicate += 1
+            summary.log_skip(
+                reason="duplicate-source", url=item.locator, detail=str(existing),
+            )
+            return None
 
         summary.record_strip_meta(prep_meta)
         summary.total_cleaned_words += piece.word_count
@@ -954,7 +886,9 @@ def emit_piece(
 ) -> None:
     """Write piece + sidecar + manifest entry. No-op for dry-run."""
     try:
-        extra_meta: dict[str, Any] = {}
+        extra_meta: dict[str, Any] = {
+            "paragraph_qc": ac.paragraph_qc(piece.cleaned_text),
+        }
         if options.metadata_mode == "standard":
             if item is None:
                 raise MetadataSkip("metadata-custody-mismatch")
@@ -981,7 +915,7 @@ def emit_piece(
             return
         text_path, _meta_path = ac.write_piece(
             piece, output_dir=options.output_dir, scraper_version=SCRAPER_VERSION,
-            extra_meta=extra_meta or None,
+            extra_meta=extra_meta,
         )
         entry = ac.compose_manifest_entry(
             piece, text_path=text_path,
@@ -1252,9 +1186,10 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
         )
 
     if summary.acquired == 0 and not args.allow_empty and not any(
-        s.get("reason") == "duplicate-hash" for s in summary.skip_log
+        s.get("reason") in ("duplicate-hash", "duplicate-source")
+        for s in summary.skip_log
     ):
-        # Zero acquired with no duplicate-hash skip seen: nothing matched the
+        # Zero acquired with no duplicate skip seen: nothing matched the
         # source/filters (a likely misconfiguration), not a dedupe-only rerun.
         sys.stderr.write(
             "No comments acquired. Verify the --prefix is rooted at "

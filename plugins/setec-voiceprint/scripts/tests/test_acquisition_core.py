@@ -363,3 +363,149 @@ def test_acquired_files_are_owner_only_under_a_permissive_umask(tmp_path):
     for path in (text, meta, manifest, existing / "maps" / "names.json"):
         assert mode(path) == 0o600, path
     assert manifest.read_text(encoding="utf-8").count("\n") == 2
+
+
+# ---- Hard-wrap reflow + paragraph QC ------------------------------------
+
+
+def _wrap(paragraph: str, width: int = 72) -> list[str]:
+    import textwrap
+    return textwrap.wrap(paragraph, width)
+
+
+def test_reflow_keeps_blank_line_breaks_after_footnote_markers():
+    """Review finding 1: a paragraph ending in a glued footnote marker
+    ("concedes.12") swallowed the next paragraph across the blank line."""
+    paragraphs = [
+        f"Paragraph {i} argues a point at some length so that it wraps over several "
+        f"lines of the page, and it ends with a reference that the memorandum "
+        f"concedes.{i + 10}"
+        for i in range(6)
+    ]
+    text = "\n\n".join("\n".join(_wrap(p)) for p in paragraphs)
+    assert ac.reflow_hard_wraps(text).split("\n\n") == paragraphs
+
+
+def test_reflow_bridges_a_blank_line_only_when_the_sentence_runs_on():
+    text = (
+        "The agency proposed the rule in 2019 after a long review of the\n"
+        "\n"
+        "record, and commenters objected to the cost estimates it relied\n"
+        "on.\n"
+        "\n"
+        "A second paragraph begins after the break and has no tie to the first\n"
+        "one.\n"
+    )
+    assert ac.reflow_hard_wraps(text).split("\n\n") == [
+        "The agency proposed the rule in 2019 after a long review of the record, "
+        "and commenters objected to the cost estimates it relied on.",
+        "A second paragraph begins after the break and has no tie to the first one.",
+    ]
+
+
+def test_reflow_does_not_glue_headings_lists_or_place_names():
+    """Review finding 1: an uppercase "OR" or "A" read as a connector, a
+    two-line heading and a paragraph after an unpunctuated list were glued."""
+    text = (
+        "Portland, OR\n\nExhibit A\n\n"
+        "The exhibit lists the sites the agency inspected during the review.\n"
+        "\n"
+        "Artificial Intelligence and\nNational Security\n"
+        "The Department has invested in machine learning research for years and\n"
+        "plans to expand it across the services.\n"
+        "\n"
+        "• first site\n• second site\n"
+        "\n"
+        "Each site was visited twice during the review period by two inspectors.\n"
+    )
+    assert ac.reflow_hard_wraps(text).split("\n\n") == [
+        "Portland, OR",
+        "Exhibit A",
+        "The exhibit lists the sites the agency inspected during the review.",
+        "Artificial Intelligence and National Security",
+        "The Department has invested in machine learning research for years and "
+        "plans to expand it across the services.",
+        "• first site",
+        "• second site",
+        "Each site was visited twice during the review period by two inspectors.",
+    ]
+
+
+def test_reflow_does_not_split_a_sentence_at_an_inline_marker():
+    """Review finding 1: "(ii)" or a spaced dash opening a wrapped line split
+    the sentence in two."""
+    text = (
+        "The statute requires the agency to consider (i) the cost of compliance and\n"
+        "(ii) the benefits to public health before it sets any new standard for the\n"
+        "- regulated sources, and to publish both estimates in the Federal Register.\n"
+    )
+    assert ac.reflow_hard_wraps(text) == " ".join(
+        line.strip() for line in text.splitlines()
+    )
+
+
+def test_reflow_treats_unwrapped_lines_as_paragraphs():
+    long_a = "This paragraph came from one HTML block element and is long enough " * 3
+    long_b = "another block follows it without a blank line between the two blocks " * 3
+    text = f"{long_a.strip()} and the\n{long_b.strip()}.\nA third block here."
+    # A run-on into a lowercase line still joins; a capitalised block does not.
+    assert ac.reflow_hard_wraps(text).split("\n\n") == [
+        f"{long_a.strip()} and the {long_b.strip()}.", "A third block here.",
+    ]
+
+
+def test_paragraph_qc_separates_headings_and_list_items():
+    text = (
+        "Background\n\nThe program began in 1998.\n\n• first item\n\n"
+        "A paragraph that stops mid\n\nOptions for Congress\n\nIt ended.12"
+    )
+    assert ac.paragraph_qc(text) == {
+        "paragraphs": 6,
+        "headings": 2,
+        "list_items": 1,
+        "without_terminal_punctuation": 1,
+        "longest_paragraph_words": 5,
+    }
+    assert ac.paragraph_qc("The rule was proposed in 2019 and then\n\nwithdrawn in")[
+        "without_terminal_punctuation"
+    ] == 2
+
+
+# ---- Fetcher logging and source dedupe ------------------------------
+
+
+def test_requests_fetcher_network_error_prints_no_query_string(monkeypatch, capsys):
+    """A keyed URL's query string (and the requests exception message that
+    quotes it) never reaches stderr; scheme, host and path still do."""
+    import types
+
+    key = "SECRET-KEY-123"
+    url = f"https://api.example.test/v3/search/works?q=doi%3A%2210.1%2Fx%22&api_key={key}"
+
+    def failing_get(requested, **_kwargs):
+        path = requested.split("example.test", 1)[1]
+        raise ConnectionError(
+            f"HTTPSConnectionPool(host='api.example.test', port=443): Max retries "
+            f"exceeded with url: {path} (Caused by NewConnectionError('refused'))"
+        )
+
+    monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(get=failing_get))
+    fetcher = ac.make_requests_fetcher(rate_limit_seconds=0)
+    assert fetcher._do_fetch(url).status == 0
+    assert fetcher._do_fetch_bytes(url) is None
+    err = capsys.readouterr().err
+    assert err.count(
+        "network error: https://api.example.test/v3/search/works: ConnectionError"
+    ) == 2
+    assert key not in err and "api_key" not in err and "doi%3A" not in err
+    assert "?[query removed]" in err
+
+
+def test_source_url_already_present_needs_the_paired_text(tmp_path):
+    meta = tmp_path / "a.meta.json"
+    meta.write_text(json.dumps({"source_url": "https://x.test/r1"}), encoding="utf-8")
+    assert ac.source_url_already_present("https://x.test/r1", tmp_path) is None
+    (tmp_path / "a.txt").write_text("text\n", encoding="utf-8")
+    assert ac.source_url_already_present("https://x.test/r1", tmp_path) == meta
+    assert ac.source_url_already_present("https://x.test/r2", tmp_path) is None
+    assert ac.source_url_already_present("", tmp_path) is None

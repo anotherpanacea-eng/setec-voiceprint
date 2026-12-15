@@ -657,6 +657,32 @@ class FixtureFetcher(Fetcher):
         return path.read_bytes()
 
 
+_QUERY_IN_TEXT_RE = re.compile(r"\?[^\s'\"<>)\]]*")
+
+
+def _url_without_query(url: str) -> str:
+    """``url`` with its query string and fragment dropped, for log lines.
+
+    Keyed APIs (CORE, OpenAlex, GovInfo) carry the key as a query parameter,
+    so a printed query string would put the key in the operator's terminal.
+    """
+    try:
+        return urllib.parse.urlsplit(url)._replace(query="", fragment="").geturl()
+    except ValueError:
+        return _QUERY_IN_TEXT_RE.sub("", url)
+
+
+def _network_error_line(url: str, exc: BaseException) -> str:
+    """The stderr line for a failed request, with no query string anywhere.
+
+    ``requests`` exception messages quote the request path with its query
+    ("Max retries exceeded with url: /v3/search?...&api_key=..."), so the
+    message is scrubbed as well as the URL.
+    """
+    message = _QUERY_IN_TEXT_RE.sub("?[query removed]", str(exc))
+    return f"  network error: {_url_without_query(url)}: {type(exc).__name__}: {message}\n"
+
+
 def make_requests_fetcher(
     *,
     version: str = "0.0.0",
@@ -703,7 +729,7 @@ def make_requests_fetcher(
                     allow_redirects=True,
                 )
             except Exception as exc:
-                sys.stderr.write(f"  network error: {url}: {exc}\n")
+                sys.stderr.write(_network_error_line(url, exc))
                 return FetchResult(
                     url=url, status=0, text="", final_url=url,
                 )
@@ -732,7 +758,7 @@ def make_requests_fetcher(
                     allow_redirects=True,
                 )
             except Exception as exc:
-                sys.stderr.write(f"  network error: {url}: {exc}\n")
+                sys.stderr.write(_network_error_line(url, exc))
                 return None
             if not (200 <= resp.status_code < 300):
                 return None
@@ -1057,6 +1083,32 @@ def content_hash_already_present(
         # Stale/edited sidecar: the .txt's real bytes no longer hash to
         # the recorded value, so this on-disk doc does NOT hold the
         # incoming content. Not a duplicate — keep scanning.
+    return None
+
+
+def source_url_already_present(
+    source_url: str, output_dir: Path,
+) -> Path | None:
+    """Return a ``.meta.json`` in ``output_dir`` already recording ``source_url``.
+
+    The content-hash gate cannot see a document acquired by an earlier
+    scraper version whose cleaning differs: the same source hashes
+    differently, so a rerun into the same directory would write it twice.
+    Acquirers whose ``source_url`` names one document call this after the
+    hash gate. A sidecar whose paired ``.txt`` is missing does not count.
+    """
+    if not source_url or not output_dir.exists():
+        return None
+    for meta_file in output_dir.glob("*.meta.json"):
+        try:
+            data = json.loads(meta_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict) or data.get("source_url") != source_url:
+            continue
+        txt_file = meta_file.parent / (meta_file.name[: -len(".meta.json")] + ".txt")
+        if txt_file.is_file():
+            return meta_file
     return None
 
 
@@ -1400,6 +1452,186 @@ def html_text_is_clean(text: str) -> bool:
     if re.search(r"</?[a-zA-Z][a-zA-Z0-9]*[\s/>]", text):
         return False
     return True
+
+
+# ---- Hard-wrap reflow (PDF-derived text) ------------------------------
+#
+# Shared by the acquirers whose source text comes out of a PDF: the legacy
+# EveryCRSReport HTML and the Mirrulations pdfminer text. Stdlib only.
+
+# A line ends a sentence: terminal punctuation, optionally closed by quotes or
+# brackets, optionally followed by a 1-3 digit footnote marker glued to it
+# ("concedes.12", "rule.”7"). The marker form needs a letter or closer before
+# the punctuation, so "a rate of 1.5" is not read as a sentence end.
+_TERMINAL_END_RE = re.compile(
+    r"(?:[.!?:;][\"'”’)\]]*"
+    r"|(?<=[A-Za-z\"'”’)\]])[.!?][\"'”’)\]]*\d{1,3})$"
+)
+# A line that stops mid-sentence: a trailing comma or a lowercase function
+# word. Case-sensitive, so "Portland, OR" and "Exhibit A" do not match.
+_CONNECTOR_WORD_END_RE = re.compile(
+    r"\b(?:a|an|and|are|as|at|be|between|but|by|for|from|in|into|is|"
+    r"its|nor|of|on|or|over|than|that|the|their|these|this|to|under|was|"
+    r"were|which|who|with)$"
+)
+_CONNECTOR_END_RE = re.compile(r",$|" + _CONNECTOR_WORD_END_RE.pattern)
+_LIST_ITEM_RE = re.compile(
+    r"^(?:[•▪◦●·*–—-]\s|\(?\d{1,2}[.)]\s|\([a-z]{1,3}\)\s)"
+)
+# Glyph bullets are unambiguous; "(ii)", "1." or a dash can also open a
+# wrapped line in the middle of a sentence.
+_BULLET_GLYPH_RE = re.compile(r"^[•▪◦●]\s")
+# A line holding only a page number ("7", "Page 7", "7 of 12", "- 7 -") or a
+# footnote-reference marker split out of its sentence.
+_BARE_NUMBER_LINE_RE = re.compile(
+    r"^(?:(?:page\s+)?\d{1,3}(?:\s+of\s+\d{1,3})?|-\s*\d{1,3}\s*-)$", re.IGNORECASE,
+)
+_HEADING_MAX_WORDS = 12
+# Above this 80th-percentile line length the text is not hard-wrapped (each
+# line is already a paragraph), so a newline after a sentence is a break.
+_UNWRAPPED_LINE_CHARS = 160
+
+
+def _looks_like_heading(line: str, next_line: str | None, max_chars: float) -> bool:
+    """Short, capitalised, unpunctuated, and not followed by a lowercase run-on."""
+    if _TERMINAL_END_RE.search(line) or _CONNECTOR_END_RE.search(line):
+        return False
+    if len(line.split()) > _HEADING_MAX_WORDS or len(line) >= max_chars:
+        return False
+    if not (line[0].isupper() or line[0].isdigit()):
+        return False
+    return next_line is None or not next_line[0].islower()
+
+
+def _heading_block(current: list[str], next_line: str, max_chars: float) -> bool:
+    """The lines gathered so far form a heading (possibly wrapped over lines)."""
+    if any(len(line) >= max_chars for line in current):
+        return False
+    return _looks_like_heading(" ".join(current), next_line, float("inf"))
+
+
+def reflow_hard_wraps(text: str) -> str:
+    """Join hard-wrapped lines into paragraphs, one blank line between them.
+
+    A blank line is a paragraph break unless the text plainly runs on across
+    it: the line before does not end a sentence and the line after starts in
+    lowercase, or the line before ends in a lowercase function word ("the",
+    "of") or a hyphen before a lowercase continuation.
+
+    Within a run of lines (no blank between), a line joins the previous one
+    when the previous line stops mid-sentence: no terminal punctuation, a
+    trailing comma or function word, or a hyphen. A break is kept before a
+    list item that follows a sentence end (or a list), before a heading-like
+    line (short, capitalised, no terminal punctuation), and after a heading,
+    including a heading wrapped over two lines. A sentence end breaks only
+    when its line is visibly short of the wrap width (a paragraph's last
+    line). Punctuation followed by a 1-3 digit footnote marker counts as a
+    sentence end.
+
+    Text that is not hard-wrapped (80th-percentile line length above
+    ``_UNWRAPPED_LINE_CHARS``) already has one paragraph per line, so every
+    newline is treated as a blank line. Lines holding only a page number or
+    footnote marker are dropped.
+    """
+    entries: list[tuple[str, bool]] = []
+    gap = False
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            gap = True
+            continue
+        if _BARE_NUMBER_LINE_RE.match(line):
+            continue
+        entries.append((line, gap))
+        gap = False
+    if not entries:
+        return ""
+    widths = sorted(len(line) for line, _ in entries if len(line.split()) >= 4)
+    wrap_width = widths[int(0.8 * (len(widths) - 1))] if widths else 0
+    hard_wrapped = 0 < wrap_width <= _UNWRAPPED_LINE_CHARS
+    max_heading_chars = 0.85 * wrap_width if hard_wrapped else float("inf")
+
+    def runs_on_across_gap(prev: str, line: str) -> bool:
+        if _CONNECTOR_WORD_END_RE.search(prev):
+            return True
+        return line[0].islower() and not _TERMINAL_END_RE.search(prev)
+
+    def continues(current: list[str], line: str, nxt: str | None, gap_before: bool) -> bool:
+        prev = current[-1]
+        if _LIST_ITEM_RE.match(line) and (
+            gap_before or _BULLET_GLYPH_RE.match(line)
+            or _TERMINAL_END_RE.search(prev) or _LIST_ITEM_RE.match(current[0])
+        ):
+            return False
+        if gap_before:
+            return runs_on_across_gap(prev, line)
+        if _CONNECTOR_END_RE.search(prev):
+            return True
+        if _heading_block(current, line, max_heading_chars):
+            return False
+        if _looks_like_heading(line, nxt, max_heading_chars):
+            return False
+        if not _TERMINAL_END_RE.search(prev):
+            return True
+        return len(prev) >= 0.7 * wrap_width
+
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for i, (line, gap_before) in enumerate(entries):
+        nxt = entries[i + 1][0] if i + 1 < len(entries) else None
+        if current and continues(current, line, nxt, gap_before or not hard_wrapped):
+            prev = current[-1]
+            if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
+                current[-1] = prev + line
+            else:
+                current.append(line)
+            continue
+        if current:
+            paragraphs.append(" ".join(current))
+        current = [line]
+    paragraphs.append(" ".join(current))
+    return "\n\n".join(paragraphs)
+
+
+def _qc_heading(paragraph: str) -> bool:
+    """A heading for QC: heading-shaped, and either at most three words or
+    title case (most words of four or more letters capitalised). A short
+    sentence-case fragment such as "The rule was proposed in 2019 and then"
+    is a split paragraph, not a heading."""
+    if not _looks_like_heading(paragraph, None, float("inf")):
+        return False
+    words = paragraph.split()
+    if len(words) <= 3:
+        return True
+    long_words = [w for w in words if len(w) >= 4 and w.isalpha()]
+    return bool(long_words) and 2 * sum(w[0].isupper() for w in long_words) > len(long_words)
+
+
+def paragraph_qc(text: str) -> dict[str, int]:
+    """Paragraph counts for the run plan's reflow QC.
+
+    ``without_terminal_punctuation`` counts body paragraphs that do not end a
+    sentence (a sign of a paragraph split mid-sentence); headings (short or
+    title-case, unpunctuated) and list items are counted separately and
+    excluded from it. A very large ``longest_paragraph_words`` is the sign of
+    the opposite failure, real paragraphs merged into one.
+    """
+    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
+    headings = list_items = unterminated = 0
+    for p in paragraphs:
+        if _qc_heading(p):
+            headings += 1
+        elif _LIST_ITEM_RE.match(p):
+            list_items += 1
+        elif not _TERMINAL_END_RE.search(p):
+            unterminated += 1
+    return {
+        "paragraphs": len(paragraphs),
+        "headings": headings,
+        "list_items": list_items,
+        "without_terminal_punctuation": unterminated,
+        "longest_paragraph_words": max((len(p.split()) for p in paragraphs), default=0),
+    }
 
 
 def add_user_agent_arg(parser: argparse.ArgumentParser) -> None:

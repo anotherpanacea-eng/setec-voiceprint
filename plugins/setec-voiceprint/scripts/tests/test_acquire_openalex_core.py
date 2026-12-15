@@ -563,6 +563,114 @@ def test_openalex_key_from_env_sent_at_fetch_and_never_printed(
                    for e in read_manifest(out_dir / "d.jsonl"))
 
 
+def test_openalex_key_not_printed_when_the_keyed_page_fails(
+    tmp_path, monkeypatch, capsys,
+):
+    """The simulated network error echoes the keyed OpenAlex URL itself, so
+    the OpenAlex-key assertion can fail if redaction does not cover it."""
+    oa_key = "OA-SECRET-789"
+    monkeypatch.setenv("OPENALEX_API_KEY", oa_key)
+    page = oc._add_query(
+        oc._openalex_works_url(_filter_str(), cursor="*"), api_key=oa_key,
+    )
+    fetcher = _SequenceFetcher({}, network_error_urls=[page])
+    rc, summary, _ = _run(tmp_path, "oapage", fetcher)
+    assert fetcher.fetched_urls == [page]
+    err = capsys.readouterr().err
+    assert "network error" in err and "[REDACTED]" in err
+    assert oa_key not in err
+    assert oa_key not in json.dumps(summary)
+    # Discovery ended on a failed page: an incomplete run, not an empty one.
+    assert rc == 1
+    assert "Stopped early: OpenAlex returned HTTP 0 on page 1" in err
+
+
+def test_openalex_429_mid_discovery_is_an_incomplete_run(tmp_path, capsys):
+    """Review: OpenAlex 429 on page 2 exited 0 with the window unexhausted."""
+    first = oc._openalex_works_url(_filter_str(), cursor="*")
+    second = oc._openalex_works_url(_filter_str(), cursor="NEXT")
+    page_one = json.loads((FIXTURE_DIR / "openalex_works.json").read_text(encoding="utf-8"))
+    page_one["meta"]["next_cursor"] = "NEXT"
+    url_map = fixture_url_map()
+    url_map[first] = _status(first, 200, json.dumps(page_one))
+    url_map[second] = _status(second, 429)
+    rc, summary, out_dir = _run(tmp_path, "oa429", make_fetcher(url_map))
+    assert rc == 1
+    assert len(list(out_dir.glob("*.txt"))) == 2   # page 1 was still acquired
+    assert summary["acquired"] == 2
+    assert "OpenAlex returned HTTP 429 on page 2" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_core_refusing_the_key_stops_with_exit_2(tmp_path, code):
+    """Review: a revoked key answered 401/403 for every DOI, each logged as
+    no-fulltext, and the run walked the whole window."""
+    url_map = fixture_url_map()
+    for doi in DOIS:
+        url_map[_core_url(doi)] = _status(_core_url(doi), code)
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, f"auth{code}", fetcher)
+    assert rc == 2
+    assert sum("core.ac.uk" in u for u in fetcher.fetched_urls) == 1
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-auth-failed"]
+    assert summary["skipped_network_error"] == 1
+
+
+def test_core_outage_is_a_network_error_with_a_consecutive_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(oc, "CORE_UNAVAILABLE_STOP", 3)
+    url_map = fixture_url_map()
+    for doi, code in zip(DOIS, (503, 0, 502, 500)):
+        url_map[_core_url(doi)] = _status(_core_url(doi), code)
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, "outage", fetcher)
+    assert rc == 1
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-unavailable"] * 3
+    assert summary["skipped_network_error"] == 3
+    assert summary["skipped_filtered"] == 0   # not counted as no-fulltext
+    assert sum("core.ac.uk" in u for u in fetcher.fetched_urls) == 3
+
+
+def test_a_no_record_answer_does_not_reset_the_placeholder_stop(tmp_path, monkeypatch):
+    """Review: placeholder, no-record, placeholder, ... never stopped."""
+    monkeypatch.setattr(oc, "CORE_PLACEHOLDER_STOP", 2)
+    placeholder = json.dumps({"results": [{"fullText": "Not available for public API users."}]})
+    empty = json.dumps({"results": []})
+    url_map = fixture_url_map()
+    for doi, body in zip(DOIS, (placeholder, empty, placeholder, placeholder)):
+        url_map[_core_url(doi)] = _status(_core_url(doi), 200, body)
+    rc, summary, _ = _run(tmp_path, "alternate", make_fetcher(url_map))
+    assert rc == 1
+    assert [s["reason"] for s in summary["skip_log"]] == [
+        "core-public-placeholder", "no-fulltext", "core-public-placeholder",
+    ]
+
+
+def test_sidecar_records_the_openalex_selection(tmp_path):
+    rc, _summary, out_dir = _run(tmp_path, "selection", make_fetcher())
+    assert rc == 0
+    sidecars = [json.loads(p.read_text(encoding="utf-8")) for p in out_dir.glob("*.meta.json")]
+    assert len(sidecars) == 2
+    for meta in sidecars:
+        assert meta["scraper_version"] == oc.SCRAPER_VERSION
+        assert meta["openalex_selection"] == {
+            "preset": "argumentative",
+            "filter_overridden": False,
+            "filter": _filter_str(),
+            "empirical_shape": "skip",
+        }
+        assert KEY not in json.dumps(meta)
+
+
+def test_sidecar_marks_a_replaced_filter():
+    options = _cli_options("--preset", "social-sciences-domain",
+                           "--openalex-filter", "primary_topic.subfield.id:1211")
+    record = oc.selection_record(options)
+    assert record["preset"] == "social-sciences-domain"
+    assert record["filter_overridden"] is True
+    assert record["filter"].startswith("primary_topic.subfield.id:1211,from_publication_date:")
+    assert record["filter"].endswith(",to_publication_date:2021-12-31")
+
+
 # ------------------- VP-ARC2 pass 2: argumentative preset + screen --------
 
 REQUIRED_ARGV = [
@@ -607,14 +715,14 @@ def test_default_preset_sends_the_argumentative_filter():
         "best_oa_location.license": {"cc-by", "cc-by-sa", "cc-by-nc", "cc-by-nc-sa"},
         "is_retracted": {"false"},
         "from_publication_date": {oc.DEFAULT_SINCE},
-        "to_publication_date": {"2022-11-30"},
+        "to_publication_date": {"2022-10-31"},
     }
 
 
 def test_argumentative_preset_dates_default_to_the_human_text_cutoff():
     options = _cli_options()
     assert options.preset == "argumentative"
-    assert options.until == dt.date(2022, 11, 30)
+    assert options.until == dt.date(2022, 10, 31)
     assert _cli_options("--until", "2019-06-30").until == dt.date(2019, 6, 30)
 
 
@@ -631,7 +739,7 @@ def test_explicit_filter_replaces_the_preset_filter_but_keeps_its_date():
     assert terms == {
         "primary_topic.subfield.id": {"1211"},
         "from_publication_date": {oc.DEFAULT_SINCE},
-        "to_publication_date": {"2022-11-30"},
+        "to_publication_date": {"2022-10-31"},
     }
 
 
@@ -683,6 +791,45 @@ def test_empirical_shape_keeps_a_philosophy_paper_with_one_footnoted_statistic()
     assert shape.headings == []
     assert (shape.p_values, shape.intervals) == (1, 1)
     assert not shape.is_empirical
+
+
+KANT_WITH_CI = " ".join(
+    f"{_words(40)} The CI demands that the maxim be universalizable, and the "
+    f"CI does not yield to the hypothetical imperative in case {i}."
+    for i in range(12)
+)
+
+CONTEXTUAL_INTEGRITY = " ".join(
+    f"{_words(40)} Under CI, a flow is appropriate when it matches the norms "
+    f"of its context (CI, section {i}), so CI explains the harm."
+    for i in range(12)
+)
+
+FORMAL_EPISTEMOLOGY = " ".join(
+    f"{_words(40)} Suppose her credence is p = .5 and, after the evidence, "
+    f"p = .8; conditionalization fixes the step from p = .5 in case {i}."
+    for i in range(10)
+)
+
+
+@pytest.mark.parametrize("text", [KANT_WITH_CI, CONTEXTUAL_INTEGRITY, FORMAL_EPISTEMOLOGY],
+                         ids=["kant-ci", "contextual-integrity", "credences"])
+def test_empirical_shape_keeps_argued_papers_that_use_ci_or_p(text):
+    """Review: these three were skipped as empirical-shape."""
+    shape = oc.empirical_shape(text)
+    assert shape.intervals == 0 or shape.p_values == 0
+    assert shape.test_stats == 0
+    assert not shape.is_empirical, shape.detail()
+
+
+def test_empirical_shape_p_values_with_a_test_statistic_are_empirical():
+    text = " ".join(
+        f"{_words(60)} Scores differed, t(48) = 2.{i}, p < .05, across groups."
+        for i in range(8)
+    )
+    shape = oc.empirical_shape(text)
+    assert (shape.p_values, shape.intervals, shape.test_stats) == (8, 0, 8)
+    assert shape.is_empirical
 
 
 def _core_text_map(text: str) -> dict:

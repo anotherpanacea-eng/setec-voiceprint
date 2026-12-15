@@ -23,8 +23,9 @@ By default this script fetches the latest HTML per report (preferred over PDF �
 clean text, no OCR), extracts the body, drops the CRS masthead / cover
 metadata / "Author Information" / "Contacts" trailer, and admits reports
 at or above ``--min-words`` (default 1500). The word floor counts prose
-only: words inside HTML ``<table>`` elements are subtracted, so a table
-cannot carry a two-pager over the floor.
+only: the body is cleaned a second time with its data tables removed and
+that text is counted, so a table cannot carry a two-pager over the floor.
+(A layout table, whose cells hold running prose, is not removed.)
 
 Short-form products are excluded by report type before any HTML fetch:
 In Focus (``IF``), Insight (``IN``) and Legal Sidebar (``LSB``) report
@@ -32,11 +33,16 @@ numbers are skipped as ``report-type-excluded`` unless the operator passes
 ``--include-report-type in_focus`` (or ``insight`` / ``legal_sidebar``).
 
 The legacy HTML is often PDF-derived: hard line wraps, blank lines in the
-middle of sentences, "link to page N" runs and a repeated "Congressional
-Research Service" page footer. The legacy route drops that page furniture
-and reflows the text so each paragraph is one block separated by a blank
-line; the sidecar records a ``paragraph_qc`` count of paragraphs lacking
-terminal punctuation.
+middle of sentences, "link to page N" runs, and at each page break a
+footnote block, a "Congressional Research Service" footer, a page number
+and the report title as a running header. Before text extraction the
+legacy route drops footnote-reference links and unwraps inline elements
+(so "CO<sub>2</sub>" stays "CO2"); after it, it drops that page furniture
+and reflows hard-wrapped text so each paragraph is one block separated by
+a blank line (``acquisition_core.reflow_hard_wraps``). The sidecar records
+``paragraph_qc`` counts (``acquisition_core.paragraph_qc``). A report
+whose ``source_url`` is already in the output directory (for example from
+an earlier scraper version) is skipped as ``duplicate-source``.
 
 ``reports.csv`` lists reports newest-first, so a capped run clusters in the
 last year of the window. ``--spread-years`` instead takes candidates from
@@ -172,9 +178,10 @@ class ItemMeta:
     title: str = ""
     date: _dt.date | None = None
     number: str = ""
-    # Words inside top-level <table> elements of the fetched HTML; set by
-    # extract_one and subtracted from the word-floor count.
-    table_words: int = 0
+    # The body text extracted with the report's data tables removed; set by
+    # extract_one and used for the prose-only word floor. None = no tables
+    # were considered (the whole body counts).
+    prose_text: str | None = None
 
 
 @dataclass
@@ -314,180 +321,190 @@ _CRS_FURNITURE_LINE_RE = re.compile(
     r"|Prepared for Members and Committees of Congress)$"
 )
 _PAGE_NUMBER_LINE_RE = re.compile(r"^\d{1,4}$")
+# The first line of a footnote at the foot of a PDF page: "12 See ...".
+_FOOTNOTE_START_RE = re.compile(r"^(\d{1,3})\s+[A-Z\"“'(]")
+# Continuation lines allowed between two footnote starts (a wrapped footnote).
+_FOOTNOTE_MAX_CONTINUATION = 8
+# Lines above a footer searched for the body's footnote-reference markers.
+_FOOTNOTE_MARKER_LOOKBACK = 200
 
 
-def strip_crs_page_furniture(text: str) -> str:
+def _norm_line(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _pop_footnote_block(out: list[str]) -> None:
+    """Remove the numbered footnote block at the end of ``out`` (a PDF page).
+
+    Walking up from the footer, footnote starts must count down by one
+    ("14 ...", above it "13 ..."); up to ``_FOOTNOTE_MAX_CONTINUATION``
+    wrapped lines may sit between two starts. The block is removed only when
+    the body above it carries a glued reference marker ("concedes.13") for
+    one of its numbers, so a body line that happens to open with a number is
+    kept.
+    """
+    cut: int | None = None
+    expected: int | None = None
+    numbers: list[int] = []
+    pending = 0
+    i = len(out)
+    while i > 0 and pending <= _FOOTNOTE_MAX_CONTINUATION:
+        i -= 1
+        m = _FOOTNOTE_START_RE.match(out[i])
+        if m and (expected is None or int(m.group(1)) == expected):
+            numbers.append(int(m.group(1)))
+            expected = int(m.group(1)) - 1
+            cut, pending = i, 0
+            if expected < 1:
+                break
+            continue
+        pending += 1
+    if cut is None:
+        return
+    above = "\n".join(out[max(0, cut - _FOOTNOTE_MARKER_LOOKBACK):cut])
+    if any(re.search(rf"[A-Za-z.,;:!?\"'”’)\]]{n}(?!\d)", above) for n in numbers):
+        del out[cut:]
+
+
+def strip_crs_page_furniture(text: str, title: str = "") -> str:
     """Drop the PDF page furniture the legacy HTML carries.
 
     Removes "link to page N" runs (anywhere in a line), whole-line
     "Congressional Research Service" footers (with an optional page
     number), crsreports.congress.gov lines, the cover's "Prepared for
-    Members and Committees of Congress", and a bare page-number line
-    directly beside a removed footer. A line that held only furniture is
-    removed outright rather than left blank, so it cannot fake a
-    paragraph break in the middle of a sentence.
+    Members and Committees of Congress", a bare page-number line directly
+    beside a removed footer, the numbered footnote block just above a
+    footer, and the running header (the report ``title``, on one or two
+    lines) just below one. A line that held only furniture is removed
+    outright rather than left blank. A page break becomes exactly one blank
+    line, which the reflow bridges only when the sentence plainly runs on.
     """
     out: list[str] = []
     after_footer = False
+    title_norm = _norm_line(title)
+    title_rest = ""
     for raw in text.splitlines():
         had_links = bool(_LINK_TO_PAGE_RE.search(raw))
         line = " ".join(_LINK_TO_PAGE_RE.sub(" ", raw).split())
         if had_links and not line:
             continue
         if _CRS_FURNITURE_LINE_RE.match(line):
-            # A page number printed just above the footer goes too.
+            # A page number printed just above the footer goes too, and the
+            # page's footnote block above that.
             while out and not out[-1]:
                 out.pop()
             if out and _PAGE_NUMBER_LINE_RE.match(out[-1]):
                 out.pop()
+            _pop_footnote_block(out)
+            while out and not out[-1]:
+                out.pop()
             after_footer = True
+            title_rest = ""
             continue
-        if after_footer and _PAGE_NUMBER_LINE_RE.match(line):
-            continue
-        if line:
+        if after_footer:
+            if not line or _PAGE_NUMBER_LINE_RE.match(line):
+                continue
+            norm = _norm_line(line)
+            if title_rest and norm == title_rest:
+                title_rest = ""
+                continue
+            if title_norm and norm == title_norm:
+                continue
+            if (title_norm and len(norm) >= 20 and title_norm.startswith(norm + " ")):
+                title_rest = title_norm[len(norm) + 1:]
+                continue
             after_footer = False
+            title_rest = ""
+            # The page break reads as one blank line: the reflow joins
+            # across it only when the sentence plainly runs on.
+            if out and out[-1]:
+                out.append("")
         out.append(line)
     return "\n".join(out).strip()
 
 
-# Reflow: the same helper is duplicated in acquire_mirrulations.py because
-# this change may not edit the shared acquisition_core module. Keep the two
-# copies identical until it moves there.
-_TERMINAL_END_RE = re.compile(r"[.!?:;][\"'”’)\]]*$")
-_CONNECTOR_END_RE = re.compile(
-    r"(?:,|\b(?:a|an|and|are|as|at|be|between|but|by|for|from|in|into|is|"
-    r"its|nor|of|on|or|over|than|that|the|their|these|this|to|under|was|"
-    r"were|which|who|with))$",
-    re.IGNORECASE,
+# Inline elements unwrapped before text extraction. ``html_to_text`` puts
+# every text node on its own line, so without this "CO<sub>2</sub>" or
+# "needs <b>60</b> votes" split into lines the reflow then reads as page
+# numbers or page furniture.
+_INLINE_TAGS = (
+    "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "data",
+    "dfn", "em", "font", "i", "kbd", "mark", "q", "s", "samp", "small", "span",
+    "strike", "strong", "sub", "sup", "time", "tt", "u", "var",
 )
-_LIST_ITEM_RE = re.compile(
-    r"^(?:[•▪◦●·*–—-]\s|\(?\d{1,2}[.)]\s|\([a-z]{1,3}\)\s)"
-)
-# A line holding only a page number ("7", "Page 7", "7 of 12", "- 7 -") or a
-# footnote-reference marker split out of its sentence.
-_BARE_NUMBER_LINE_RE = re.compile(
-    r"^(?:(?:page\s+)?\d{1,3}(?:\s+of\s+\d{1,3})?|-\s*\d{1,3}\s*-)$", re.IGNORECASE,
-)
-_HEADING_MAX_WORDS = 12
-# Above this 80th-percentile line length the text is not hard-wrapped (each
-# line is already a paragraph), so a newline after a sentence is a break.
-_UNWRAPPED_LINE_CHARS = 160
+_FOOTNOTE_REF_TEXT_RE = re.compile(r"^\[?\*?\d{1,3}\]?$")
+_LINK_TO_PAGE_TEXT_RE = re.compile(r"(?:link to page \d+\s*)+", re.IGNORECASE)
+# A table is page layout, not data, when its cells average this many words.
+_LAYOUT_TABLE_WORDS_PER_CELL = 40
 
 
-def _looks_like_heading(line: str, next_line: str | None, max_chars: float) -> bool:
-    if _TERMINAL_END_RE.search(line) or _CONNECTOR_END_RE.search(line):
-        return False
-    if len(line.split()) > _HEADING_MAX_WORDS or len(line) >= max_chars:
-        return False
-    if not (line[0].isupper() or line[0].isdigit()):
-        return False
-    return next_line is None or not next_line[0].islower()
+def _is_layout_table(table: Any) -> bool:
+    cells = table.find_all(["td", "th"])
+    if not cells:
+        return True
+    words = len(re.findall(r"\S+", table.get_text(" ")))
+    return words / len(cells) >= _LAYOUT_TABLE_WORDS_PER_CELL
 
 
-def reflow_hard_wraps(text: str) -> str:
-    """Join hard-wrapped lines into paragraphs, one blank line between them.
+def _prepare_report_html(
+    html: str, protected_selectors: Iterable[str], *, drop_tables: bool = False,
+) -> str:
+    """Return report HTML ready for ``html_to_text``.
 
-    A line joins the previous one when the previous line stops mid-sentence
-    (no terminal punctuation, or it ends in a comma, a hyphen before a
-    lowercase continuation, or a function word such as "the"), even across
-    blank lines. A paragraph break is kept before a list item or a
-    heading-like line (short, capitalised, no terminal punctuation), after a
-    heading, and after a sentence end that is followed by a blank line. In
-    hard-wrapped text with no blank line, a sentence end breaks only when its
-    line is visibly short of the wrap width (a paragraph's last line). Lines
-    holding only a page number or footnote marker are dropped.
+    Drops "link to page N" anchors, footnote-reference anchors (an in-page
+    link whose text is a 1-3 digit number) and bare superscript numbers right
+    after punctuation; with ``drop_tables``, drops data tables (not layout
+    tables, whose cells hold running prose). Then unwraps inline elements so
+    each paragraph comes out as one line. Chrome is removed first so an
+    inline chrome element cannot survive by losing its class. Elements
+    matched by ``protected_selectors`` (the content selectors) are kept.
     """
-    entries: list[tuple[str, bool]] = []
-    gap = False
-    for raw in text.splitlines():
-        line = " ".join(raw.split())
-        if not line:
-            gap = True
-            continue
-        if _BARE_NUMBER_LINE_RE.match(line):
-            continue
-        entries.append((line, gap))
-        gap = False
-    if not entries:
-        return ""
-    widths = sorted(len(line) for line, _ in entries if len(line.split()) >= 4)
-    wrap_width = widths[int(0.8 * (len(widths) - 1))] if widths else 0
-    hard_wrapped = 0 < wrap_width <= _UNWRAPPED_LINE_CHARS
-    max_heading_chars = 0.85 * wrap_width if hard_wrapped else float("inf")
-
-    def continues(current: list[str], line: str, nxt: str | None, gap_before: bool) -> bool:
-        prev = current[-1]
-        if _LIST_ITEM_RE.match(line):
-            return False
-        if _CONNECTOR_END_RE.search(prev):
-            return True
-        if len(current) == 1 and _looks_like_heading(prev, line, max_heading_chars):
-            return False
-        if _looks_like_heading(line, nxt, max_heading_chars):
-            return False
-        if not _TERMINAL_END_RE.search(prev):
-            return True
-        if gap_before or not hard_wrapped:
-            return False
-        return len(prev) >= 0.7 * wrap_width
-
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for i, (line, gap_before) in enumerate(entries):
-        nxt = entries[i + 1][0] if i + 1 < len(entries) else None
-        if current and continues(current, line, nxt, gap_before):
-            prev = current[-1]
-            if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
-                current[-1] = prev + line
-            else:
-                current.append(line)
-            continue
-        if current:
-            paragraphs.append(" ".join(current))
-        current = [line]
-    paragraphs.append(" ".join(current))
-    return "\n\n".join(paragraphs)
-
-
-def paragraph_qc(text: str) -> dict[str, int]:
-    """Count blank-line paragraphs and those lacking terminal punctuation."""
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    return {
-        "paragraphs": len(paragraphs),
-        "without_terminal_punctuation": sum(
-            1 for p in paragraphs if not _TERMINAL_END_RE.search(p)
-        ),
-    }
-
-
-def _table_word_count(html: str, content_selector: str | None) -> int:
-    """Words inside top-level ``<table>`` elements of the extracted container.
-
-    Uses the same container ``html_to_text`` extracted from (the matching
-    selector, else ``<body>``), with chrome selectors removed, so a table
-    outside the report body is not subtracted from the report's prose.
-    """
-    from bs4 import BeautifulSoup  # type: ignore
+    from bs4 import BeautifulSoup, NavigableString  # type: ignore
 
     soup = BeautifulSoup(html, "lxml")
     for sel in DEFAULT_STRIP_SELECTORS:
         for tag in soup.select(sel):
             tag.decompose()
-    container = None
-    if content_selector:
+    protected: set[int] = set()
+    for sel in protected_selectors:
         try:
-            container = soup.select_one(content_selector)
+            protected.update(id(el) for el in soup.select(sel))
         except Exception:
-            container = None
-    if container is None:
-        container = soup.body or soup
-    # Top-level within the container: no table between it and the container.
-    outer = container.find_parent("table")
-    return sum(
-        len(re.findall(r"\S+", table.get_text(" ")))
-        for table in container.find_all("table")
-        if table.find_parent("table") is outer
-    )
+            continue
+    for a in soup.find_all("a"):
+        text = a.get_text(" ", strip=True)
+        href = str(a.get("href") or "")
+        if _LINK_TO_PAGE_TEXT_RE.fullmatch(text) or (
+            "#" in href and _FOOTNOTE_REF_TEXT_RE.match(text)
+        ):
+            parent = a.parent
+            a.decompose()
+            if parent is not None and parent.name == "sup" and not parent.get_text(strip=True):
+                parent.decompose()
+    for sup in soup.find_all("sup"):
+        prev = sup.previous_sibling
+        if (
+            _FOOTNOTE_REF_TEXT_RE.match(sup.get_text(strip=True))
+            and isinstance(prev, NavigableString)
+            and re.search(r"[.,;:!?\"'”’)\]]$", str(prev))
+        ):
+            sup.decompose()
+    if drop_tables:
+        for table in soup.find_all("table"):
+            if not _is_layout_table(table):
+                table.decompose()
+    for tag in soup.find_all(_INLINE_TAGS):
+        if id(tag) not in protected:
+            tag.unwrap()
+    return str(soup)
+
+
+def _clean_report_text(text: str, title: str) -> str:
+    """Furniture first (it would otherwise be joined into prose), then the
+    trailer while headings are still on their own lines, then reflow."""
+    text = strip_crs_page_furniture(text, title)
+    text = _trim_crs_trailer(text)
+    return ac.reflow_hard_wraps(text)
 
 
 def extract_one(
@@ -513,13 +530,15 @@ def extract_one(
         selectors.append(options.content_selector)
     selectors.extend(DEFAULT_CONTENT_SELECTORS)
     selectors.append(None)  # final fallback: whole <body>
+    named = [s for s in selectors if s]
+    prepared = _prepare_report_html(result.text, named)
 
     body_text = ""
     html_title = None
     used_selector: str | None = None
     for sel in selectors:
         text, title_candidate = ac.html_to_text(
-            result.text,
+            prepared,
             content_selector=sel,
             strip_selectors=DEFAULT_STRIP_SELECTORS,
         )
@@ -530,12 +549,18 @@ def extract_one(
             used_selector = sel
             break
 
-    # Furniture first (it would otherwise be joined into prose), then the
-    # trailer while headings are still on their own lines, then reflow.
-    body_text = strip_crs_page_furniture(body_text)
-    body_text = _trim_crs_trailer(body_text)
-    body_text = reflow_hard_wraps(body_text)
-    item.table_words = _table_word_count(result.text, used_selector) if body_text else 0
+    running_title = item.title or html_title or ""
+    body_text = _clean_report_text(body_text, running_title)
+    item.prose_text = None
+    if body_text:
+        # The word floor counts prose only: the same pipeline, run on the
+        # same container with its data tables removed.
+        prose_html = _prepare_report_html(result.text, named, drop_tables=True)
+        prose_text, _ = ac.html_to_text(
+            prose_html, content_selector=used_selector,
+            strip_selectors=DEFAULT_STRIP_SELECTORS,
+        )
+        item.prose_text = _clean_report_text(prose_text, running_title)
     title = item.title or html_title or "untitled"
     return body_text, title, options.author or CRS_AUTHOR, item.date
 
@@ -580,16 +605,25 @@ def process_one_item(
         return None
 
     # CRS-specific length gate: drop snapshots below the argument-depth
-    # floor. Table words do not count toward it.
+    # floor. Table words do not count toward it: the prose count runs the
+    # same cleaning on the body with its data tables removed.
     word_count = len(re.findall(r"\S+", cleaned))
-    prose_words = max(0, word_count - item.table_words)
+    prose_words = word_count
+    if item.prose_text is not None:
+        prose_clean, _ = ac.preprocess_text(
+            item.prose_text,
+            rules=options.strip_rules,
+            allow_non_prose=options.allow_non_prose,
+            strip_aggressive=options.strip_aggressive,
+        )
+        prose_words = min(word_count, len(re.findall(r"\S+", prose_clean or "")))
     if prose_words < options.min_words:
         summary.skipped_filtered += 1
         summary.log_skip(
             reason="below-min-words", url=item.locator,
             detail=(
                 f"prose_words={prose_words} < {options.min_words} "
-                f"(words={word_count}, table_words={item.table_words})"
+                f"(words={word_count}, table_words={word_count - prose_words})"
             ),
         )
         return None
@@ -625,6 +659,15 @@ def process_one_item(
             f"(matches {existing.name})\n"
         )
         return None
+    # The same report written by an earlier scraper version hashes
+    # differently; it is still the same document.
+    existing = ac.source_url_already_present(item.locator, options.output_dir)
+    if existing is not None:
+        summary.skipped_duplicate += 1
+        summary.log_skip(
+            reason="duplicate-source", url=item.locator, detail=str(existing),
+        )
+        return None
 
     summary.record_strip_meta(prep_meta)
     summary.total_cleaned_words += piece.word_count
@@ -648,7 +691,7 @@ def emit_piece(
     text_path, _meta_path = ac.write_piece(
         piece, output_dir=options.output_dir,
         scraper_version=SCRAPER_VERSION,
-        extra_meta={"paragraph_qc": paragraph_qc(piece.cleaned_text)},
+        extra_meta={"paragraph_qc": ac.paragraph_qc(piece.cleaned_text)},
     )
     entry = ac.compose_manifest_entry(
         piece, text_path=text_path,
@@ -1584,9 +1627,10 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         )
 
     if summary.acquired == 0 and not args.allow_empty and not any(
-        s.get("reason") == "duplicate-hash" for s in summary.skip_log
+        s.get("reason") in ("duplicate-hash", "duplicate-source")
+        for s in summary.skip_log
     ):
-        # Zero acquired with no duplicate-hash skip seen: nothing matched the
+        # Zero acquired with no duplicate skip seen: nothing matched the
         # source/filters (a likely misconfiguration), not a dedupe-only rerun.
         sys.stderr.write(
             "No reports acquired and nothing matched the source/filters. "

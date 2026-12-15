@@ -62,9 +62,32 @@ timezone-naive, non-string, and invalid-calendar values are invalid; absent
 or null is missing. Invalid raw values are not copied into the receipt.
 Mirror HTTP Last-Modified is storage metadata, not a posting date. Neither
 received nor posted proves when the author wrote the text or that the
-currently fetched text bytes existed at that time. The manifest keeps
-date_written absent and era remains the operator's selection. These fields
-may inform a later separately reviewed temporal decision.
+currently fetched text bytes existed at that time. era remains the
+operator's selection.
+
+## Manifest date_written (VP-ARC2)
+
+In standard mode the manifest date_written now comes from these fields
+(the VP-ARC2 acquirer fixes made this temporal decision; it replaces the
+earlier rule that kept date_written absent):
+
+| --date-written-from | date_written | sidecar date_written_basis |
+| --- | --- | --- |
+| received (default) | the received date; if received is missing or invalid, the posted date | received or posted |
+| posted | the posted date only | posted |
+| none | absent | null |
+
+The date is the calendar day in the timestamp's own UTC offset, so
+2014-06-02T23:30:00-04:00 is 2014-06-02. Received is chosen first because it
+is the earliest timestamp tied to the submission; posting can lag by weeks.
+The value is the latest date by which the comment existed, not a proven
+composition date: the receipt still says authored_date_proven false. Off
+mode has no metadata, so date_written stays absent there.
+
+The custody checks bind the date as well as the text. Processing and
+emission each recompute the date from the verified receipt under the run's
+--date-written-from and skip the item as metadata-custody-mismatch if the
+piece carries any other date.
 
 ## Failure and custody behavior
 
