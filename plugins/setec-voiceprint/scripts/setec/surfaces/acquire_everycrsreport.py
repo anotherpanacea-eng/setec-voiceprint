@@ -39,8 +39,11 @@ and the report title as a running header. Before text extraction the
 legacy route drops footnote-reference links and unwraps inline elements
 (so "CO<sub>2</sub>" stays "CO2"); after it, it drops that page furniture
 and reflows hard-wrapped text so each paragraph is one block separated by
-a blank line (``acquisition_core.reflow_hard_wraps``). The sidecar records
-``paragraph_qc`` counts (``acquisition_core.paragraph_qc``). A report
+a blank line (``acquisition_core.reflow_hard_wraps``). A footnote block is
+dropped only when the body above it carries a glued reference marker (a
+letter or closing quote, punctuation, then the number: "concedes.13"). The
+sidecar records ``paragraph_qc`` counts (``acquisition_core.paragraph_qc``)
+and ``footnote_lines_dropped``, the lines removed as footnotes. A report
 whose ``source_url`` is already in the output directory (for example from
 an earlier scraper version) is skipped as ``duplicate-source``.
 
@@ -182,6 +185,9 @@ class ItemMeta:
     # extract_one and used for the prose-only word floor. None = no tables
     # were considered (the whole body counts).
     prose_text: str | None = None
+    # Lines the page-furniture pass removed as footnote blocks; set by
+    # extract_one and recorded in the sidecar.
+    footnote_lines_dropped: int = 0
 
 
 @dataclass
@@ -327,21 +333,27 @@ _FOOTNOTE_START_RE = re.compile(r"^(\d{1,3})\s+[A-Z\"“'(]")
 _FOOTNOTE_MAX_CONTINUATION = 8
 # Lines above a footer searched for the body's footnote-reference markers.
 _FOOTNOTE_MARKER_LOOKBACK = 200
+# A glued footnote-reference marker: a letter or closing quote, then at least
+# one punctuation mark, then the number ("concedes.13", 'deadline."14',
+# "Act),15"). A digit before the punctuation ("2.5", "$1.50") or a number glued
+# straight to letters ("FY10") is not a marker.
+_FOOTNOTE_MARKER_TEMPLATE = r"[A-Za-z\"'”’][.,;:!?\"'”’)\]]+{n}(?!\d)"
 
 
 def _norm_line(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _pop_footnote_block(out: list[str]) -> None:
+def _pop_footnote_block(out: list[str]) -> int:
     """Remove the numbered footnote block at the end of ``out`` (a PDF page).
 
     Walking up from the footer, footnote starts must count down by one
     ("14 ...", above it "13 ..."); up to ``_FOOTNOTE_MAX_CONTINUATION``
     wrapped lines may sit between two starts. The block is removed only when
     the body above it carries a glued reference marker ("concedes.13") for
-    one of its numbers, so a body line that happens to open with a number is
-    kept.
+    one of its numbers (``_FOOTNOTE_MARKER_TEMPLATE``), so a body line that
+    happens to open with a number is kept. Returns the number of lines
+    removed.
     """
     cut: int | None = None
     expected: int | None = None
@@ -360,13 +372,20 @@ def _pop_footnote_block(out: list[str]) -> None:
             continue
         pending += 1
     if cut is None:
-        return
+        return 0
     above = "\n".join(out[max(0, cut - _FOOTNOTE_MARKER_LOOKBACK):cut])
-    if any(re.search(rf"[A-Za-z.,;:!?\"'”’)\]]{n}(?!\d)", above) for n in numbers):
+    if any(
+        re.search(_FOOTNOTE_MARKER_TEMPLATE.format(n=n), above) for n in numbers
+    ):
+        dropped = len(out) - cut
         del out[cut:]
+        return dropped
+    return 0
 
 
-def strip_crs_page_furniture(text: str, title: str = "") -> str:
+def strip_crs_page_furniture(
+    text: str, title: str = "", stats: dict[str, int] | None = None,
+) -> str:
     """Drop the PDF page furniture the legacy HTML carries.
 
     Removes "link to page N" runs (anywhere in a line), whole-line
@@ -378,7 +397,12 @@ def strip_crs_page_furniture(text: str, title: str = "") -> str:
     lines) just below one. A line that held only furniture is removed
     outright rather than left blank. A page break becomes exactly one blank
     line, which the reflow bridges only when the sentence plainly runs on.
+
+    When ``stats`` is given, ``stats["footnote_lines_dropped"]`` is set to the
+    number of lines removed as footnote blocks, so an operator can audit the
+    one removal here that could take body text.
     """
+    footnote_lines = 0
     out: list[str] = []
     after_footer = False
     title_norm = _norm_line(title)
@@ -395,7 +419,7 @@ def strip_crs_page_furniture(text: str, title: str = "") -> str:
                 out.pop()
             if out and _PAGE_NUMBER_LINE_RE.match(out[-1]):
                 out.pop()
-            _pop_footnote_block(out)
+            footnote_lines += _pop_footnote_block(out)
             while out and not out[-1]:
                 out.pop()
             after_footer = True
@@ -420,6 +444,8 @@ def strip_crs_page_furniture(text: str, title: str = "") -> str:
             if out and out[-1]:
                 out.append("")
         out.append(line)
+    if stats is not None:
+        stats["footnote_lines_dropped"] = footnote_lines
     return "\n".join(out).strip()
 
 
@@ -499,10 +525,12 @@ def _prepare_report_html(
     return str(soup)
 
 
-def _clean_report_text(text: str, title: str) -> str:
+def _clean_report_text(
+    text: str, title: str, stats: dict[str, int] | None = None,
+) -> str:
     """Furniture first (it would otherwise be joined into prose), then the
     trailer while headings are still on their own lines, then reflow."""
-    text = strip_crs_page_furniture(text, title)
+    text = strip_crs_page_furniture(text, title, stats)
     text = _trim_crs_trailer(text)
     return ac.reflow_hard_wraps(text)
 
@@ -550,7 +578,9 @@ def extract_one(
             break
 
     running_title = item.title or html_title or ""
-    body_text = _clean_report_text(body_text, running_title)
+    furniture_stats: dict[str, int] = {}
+    body_text = _clean_report_text(body_text, running_title, furniture_stats)
+    item.footnote_lines_dropped = furniture_stats.get("footnote_lines_dropped", 0)
     item.prose_text = None
     if body_text:
         # The word floor counts prose only: the same pipeline, run on the
@@ -679,6 +709,7 @@ def emit_piece(
     *,
     options: ProcessOptions,
     summary: ac.RunSummary,
+    footnote_lines_dropped: int = 0,
 ) -> None:
     """Write piece + sidecar + manifest entry. No-op for dry-run."""
     if options.dry_run:
@@ -691,7 +722,10 @@ def emit_piece(
     text_path, _meta_path = ac.write_piece(
         piece, output_dir=options.output_dir,
         scraper_version=SCRAPER_VERSION,
-        extra_meta={"paragraph_qc": ac.paragraph_qc(piece.cleaned_text)},
+        extra_meta={
+            "paragraph_qc": ac.paragraph_qc(piece.cleaned_text),
+            "footnote_lines_dropped": footnote_lines_dropped,
+        },
     )
     entry = ac.compose_manifest_entry(
         piece, text_path=text_path,
@@ -1604,7 +1638,10 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         )
         if piece is None:
             return False
-        emit_piece(piece, options=options, summary=summary)
+        emit_piece(
+            piece, options=options, summary=summary,
+            footnote_lines_dropped=item.footnote_lines_dropped,
+        )
         return True
 
     discovered = discover_items(args.reports_csv_url, options, fetcher)

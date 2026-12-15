@@ -26,8 +26,12 @@ unwrapped before text extraction, so "CO<sub>2</sub>", bold numbers and
 linked text are kept and footnoted paragraphs stay whole. PDF-derived page
 furniture is dropped: "link to page N" runs, "Congressional Research
 Service" footers and page numbers, the footnote block above each footer and
-the running title below it. The text is then reflowed, and the sidecar
-records `paragraph_qc`. `--spread-years` spreads a capped run across
+the running title below it. A footnote block is dropped only when the body
+above it carries a glued reference marker (a letter or closing quote,
+punctuation, then the number), so a decimal ("2.5"), a dollar amount or
+"FY10" no longer takes a numbered body line and the rest of its page with
+it. The text is then reflowed, and the sidecar records `paragraph_qc` and
+`footnote_lines_dropped`. `--spread-years` spreads a capped run across
 publication years instead of walking reports.csv newest-first. A report
 whose URL is already in the output directory is skipped as
 `duplicate-source`. Scraper version 1.2: reflowed text hashes differently
@@ -73,8 +77,11 @@ preset, the end of the manifest's `pre_chatgpt` era. `--openalex-filter`
 now replaces the preset's filter. After the full text is fetched, a paper
 shaped like an empirical report is skipped as `empirical-shape` with its
 counts: two or more Methods/Results-type headings, or a dense run of
-p-values and confidence intervals backed by a test statistic or by both
-kinds. A bare "CI" or "p = .5" no longer counts. `--empirical-shape keep`
+p-values and confidence intervals backed by three test statistics or by
+both kinds. Regression reporting (coefficients, standard errors and
+significance-star legends) counts as test statistics; a z or r counts only
+when a p-value follows it in the same clause. A bare "CI", "p = .5" or
+"r = .2" no longer counts. `--empirical-shape keep`
 turns the screen off. The screen applies under either preset, so
 `--preset social-sciences-domain --empirical-shape keep` reproduces the
 earlier whole-Social-Sciences pool and its 2021-12-31 default. The sidecar's

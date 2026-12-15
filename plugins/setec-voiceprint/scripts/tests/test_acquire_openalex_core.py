@@ -832,6 +832,51 @@ def test_empirical_shape_p_values_with_a_test_statistic_are_empirical():
     assert shape.is_empirical
 
 
+FORMAL_CHANCES = " ".join(
+    f"{_words(40)} Let the chances be p = .5, q = .3, r = .2 in case {i}."
+    for i in range(10)
+)
+
+CREDENCES_AND_ONE_RATE = FORMAL_EPISTEMOLOGY + " Inflation ran at r = 2 percent."
+
+
+@pytest.mark.parametrize("text", [FORMAL_CHANCES, CREDENCES_AND_ONE_RATE],
+                         ids=["p-q-r-chances", "one-r-rate"])
+def test_empirical_shape_keeps_formal_papers_with_a_bare_r(text):
+    """Second review, finding 4: one "r =" anywhere corroborated a run of
+    probability assignments, so these formal papers were skipped."""
+    shape = oc.empirical_shape(text)
+    assert shape.test_stats == 0
+    assert not shape.is_empirical, shape.detail()
+
+
+REGRESSION_STAR_NOTES = " ".join(
+    f"{_words(400)} Table {i}. Note: *p < 0.1; **p < 0.05; ***p < 0.01."
+    for i in range(6)
+)
+
+REGRESSION_COEFFICIENTS = " ".join(
+    f"{_words(60)} Turnout rose with trust (b = 0.13, SE = 0.02, p < .01) in model {i}."
+    for i in range(12)
+)
+
+APA_CORRELATIONS = " ".join(
+    f"{_words(60)} Trust tracked turnout, r(48) = .3{i}, p < .001, in wave {i}."
+    for i in range(8)
+)
+
+
+@pytest.mark.parametrize("text", [REGRESSION_STAR_NOTES, REGRESSION_COEFFICIENTS,
+                                  APA_CORRELATIONS],
+                         ids=["star-notes", "b-se", "r-with-p"])
+def test_empirical_shape_skips_regression_and_correlation_reports(text):
+    """Second review, finding 4: star-note p-values and b/SE reporting had
+    no recognized test statistic, so regression papers passed the screen."""
+    shape = oc.empirical_shape(text)
+    assert shape.test_stats >= oc.EMPIRICAL_TEST_STATS_MIN
+    assert shape.is_empirical, shape.detail()
+
+
 def _core_text_map(text: str) -> dict:
     url_map = fixture_url_map()
     body = json.dumps({"results": [{"fullText": text}]})

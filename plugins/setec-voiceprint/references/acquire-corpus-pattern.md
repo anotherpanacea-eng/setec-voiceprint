@@ -377,7 +377,7 @@ the run summary's `skip_log`. Dry-run first and read these before a bulk pull.
 | | `core-rate-limited` | network | `--core-max-429` consecutive 429s after backoff; the run stops (exit 1). |
 | | `core-unavailable` | network | Network error or HTTP 5xx; `CORE_UNAVAILABLE_STOP` in a row stop the run (exit 1). |
 | | `core-auth-failed` | network | HTTP 401/403: bad key or robots refusal; the run stops (exit 2). |
-| | `empirical-shape` | filter | Methods/Results headings, or dense p-values and CIs backed by a test statistic; `--empirical-shape keep` turns it off. |
+| | `empirical-shape` | filter | Methods/Results headings, or dense p-values and CIs backed by three test statistics (a z or r only beside a p-value; coefficients, standard errors and star legends count) or by both kinds; `--empirical-shape keep` turns it off. |
 
 `acquire_openalex_core` also exits 1 when an OpenAlex page fails (for
 example HTTP 429 once the keyless daily budget is spent), because the window

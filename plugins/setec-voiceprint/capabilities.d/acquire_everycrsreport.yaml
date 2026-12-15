@@ -23,7 +23,7 @@ entries:
     schema_version: '1.0'
     artifacts:
     - impostor .txt + .meta.json under ai-prose-baselines-private/impostors/<register>/<persona>/
-    - legacy sidecar paragraph_qc (paragraphs, headings, list_items, without_terminal_punctuation, longest_paragraph_words) for the reflowed text
+    - legacy sidecar paragraph_qc (paragraphs, headings, list_items, without_terminal_punctuation, longest_paragraph_words) for the reflowed text, and footnote_lines_dropped (lines removed as page-foot footnote blocks)
     - draft_manifest.jsonl (legacy mode only; corpus_role impostor)
     - private historical candidate receipt (historical mode only; no manifest)
   compute:

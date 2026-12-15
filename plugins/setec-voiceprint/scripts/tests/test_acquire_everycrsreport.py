@@ -1251,6 +1251,54 @@ def test_numbered_body_line_above_a_footer_is_kept_without_a_marker():
     assert "50 States participate" in ev._clean_report_text(text, "")
 
 
+@pytest.mark.parametrize("above,numbered", [
+    # Second review, finding 3: "2.5" read as a glued marker for 5.
+    ("The fee rose by 2.5 percent in the second year of the program.",
+     "5 U.S.C. §552, which sets a twenty-day deadline, applies to the"),
+    ("The program cost $1.50 billion in its first year of operation.",
+     "50 States participate in the program as of the most recent report."),
+    ("Appropriations for FY10 rose above the prior baseline level.",
+     "10 Agencies reported the change in their budget justifications."),
+])
+def test_numbers_in_body_text_are_not_footnote_markers(above, numbered):
+    """A decimal, a dollar amount or a number glued to letters is not a
+    footnote-reference marker, so the numbered body line below it and the
+    rest of its page stay, and nothing is counted as a dropped footnote."""
+    text = (
+        f"{above}\nRequests are governed by the statute, and\n{numbered}\n"
+        "procedures in question.\nCongressional Research Service\n7\n"
+        "The agency missed the deadline in most cases.\n"
+    )
+    stats: dict[str, int] = {}
+    body = ev._clean_report_text(text, "", stats)
+    assert numbered in body
+    assert "procedures in question." in body
+    assert stats == {"footnote_lines_dropped": 0}
+
+
+def test_sidecar_records_dropped_footnote_lines(tmp_path):
+    """The footnote cut is the one furniture removal that could take body
+    text, so the sidecar records how many lines it removed."""
+    page = (
+        "The Department of Defense is developing AI applications for a range "
+        "of military functions.12 Congress has\nresponded with hearings and "
+        "a series of statutory reporting requirements, and the\n"
+        "12 See, for example, Department of Defense, Summary of the 2018 "
+        "Strategy.\n13 Ibid., p. 4.\nCongressional Research Service\n\n7\n\n"
+        "annual defense authorization acts now direct the Department to "
+        "report on its AI\nprograms.13 " + _prose("footnoted", 12) + "\n"
+    )
+    html = _report_html("<p>" + page.replace("\n", "<br>") + "</p>")
+    fetcher = _legacy_fetcher([("R40", "2020-02-01", "Footnotes")], {"R40": html})
+    rc, summary, out_dir = _summary(tmp_path, "fn", fetcher, min_words=50)
+    assert rc == 0, summary["skip_log"]
+    (meta_path,) = out_dir.glob("*.meta.json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["footnote_lines_dropped"] == 2
+    text = next(out_dir.glob("*.txt")).read_text(encoding="utf-8")
+    assert "Ibid." not in text and "programs.13" in text
+
+
 def _prose_words(tag: str, n: int) -> str:
     return " ".join(f"{tag}{i % 40}" for i in range(n)) + "."
 

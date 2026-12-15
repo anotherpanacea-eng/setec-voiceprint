@@ -16,7 +16,7 @@ not argument-shaped. So:
     fullText is plain text, so there is no PDF/OCR and no HTML parsing.
   Screen: a fetched text whose shape is an empirical report (two or more
     Methods/Results-type headings, or a dense run of p-values and
-    confidence intervals backed by a test statistic or by both kinds) is
+    confidence intervals backed by three test statistics or by both kinds) is
     skipped as ``empirical-shape`` with its counts; ``--empirical-shape
     keep`` turns the screen off. The screen applies under either preset.
 
@@ -196,13 +196,19 @@ DEFAULT_OPENALEX_FILTER = PRESETS[DEFAULT_PRESET].openalex_filter
 # EMPIRICAL_HEADING_MIN distinct Methods/Results-type section headings, or at
 # least EMPIRICAL_STATS_MIN p-values and confidence intervals at a density of
 # at least EMPIRICAL_STATS_PER_1K per 1,000 words, provided the statistics
-# include both kinds or a test statistic (t(df) =, F(a, b) =, chi-square,
-# z =, r =, beta =, odds ratio, SD =). A single reported statistic in an
-# argued paper passes, and so does a formal paper whose only "statistics"
-# are probability assignments such as "p = .5".
+# include both kinds or at least EMPIRICAL_TEST_STATS_MIN test statistics.
+# A test statistic is t(df) =, F(a, b) =, chi-square, beta =, odds ratio,
+# SD =, a regression coefficient or standard error (b = 0.13, SE = 0.02,
+# "standard error"), or a significance-star legend ("***p < 0.01"). A z = or
+# r = counts only when a p-value follows it in the same clause
+# ("r = .32, p < .001"), because in a formal paper "r = .2" is as often a
+# probability or a rate. A single reported statistic in an argued paper
+# passes, and so does a formal paper whose only "statistics" are
+# probability assignments such as "p = .5, q = .3, r = .2".
 EMPIRICAL_HEADING_MIN = 2
 EMPIRICAL_STATS_MIN = 5
 EMPIRICAL_STATS_PER_1K = 1.0
+EMPIRICAL_TEST_STATS_MIN = 3
 _EMPIRICAL_HEADINGS = frozenset({
     "method", "methods", "materials and methods", "methods and materials",
     "data and methods", "subjects and methods", "participants",
@@ -225,8 +231,15 @@ _CI_RE = re.compile(
 _TEST_STATISTIC_RE = re.compile(
     r"(?<![\w.])(?:t|F)\s*\(\s*\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)?\s*\)\s*=\s*[-−]?\d"
     r"|χ2|χ²|\bchi[- ]square\b"
-    r"|(?<![\w.])(?:z|r|β|SD|OR)\s*=\s*[-−]?\.?\d"
-    r"|\bodds ratio\b",
+    r"|(?<![\w.])(?:β|SD|OR)\s*=\s*[-−]?\.?\d"
+    # Regression coefficient / standard error with a decimal value.
+    r"|(?<![\w.])(?:b|SE)\s*=\s*[-−]?\d*\.\d"
+    r"|\b[Ss]tandard errors?\b"
+    # A significance-star legend: "*p < .05", "***p<0.01".
+    r"|\*\s*p\s*(?:<=|[<≤])\s*0?\.\d"
+    # z / r (optionally with df) only when a p-value follows in the clause.
+    r"|(?<![\w.])(?:z|r)(?:\s*\(\s*\d+\s*\))?\s*=\s*[-−]?\d*\.?\d+\s*[,;(]\s*"
+    r"p\s*(?:<=|>=|[<>=≤≥])\s*0?\.\d",
 )
 
 
@@ -534,7 +547,10 @@ class ShapeCounts:
     def is_empirical(self) -> bool:
         if len(self.headings) >= EMPIRICAL_HEADING_MIN:
             return True
-        corroborated = self.test_stats > 0 or (self.p_values > 0 and self.intervals > 0)
+        corroborated = (
+            self.test_stats >= EMPIRICAL_TEST_STATS_MIN
+            or (self.p_values > 0 and self.intervals > 0)
+        )
         return (
             corroborated
             and self.stats >= EMPIRICAL_STATS_MIN

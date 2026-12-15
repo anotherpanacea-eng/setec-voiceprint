@@ -18,7 +18,7 @@
     "target": "OpenAlex works API (keyless) + CORE v3 search API (keyed)",
     "keys": "CORE key required (--api-key or $CORE_API_KEY; without one the run stops before any request); optional OpenAlex key from $OPENALEX_API_KEY only, sent as the api_key parameter; both kept out of stored URLs and redacted from stderr",
     "preset": "argumentative by default (primary subfield in philosophy, law, political science, public administration, history, history and philosophy of science, literature, classics, religious studies or cultural studies; English CC-licensed articles with a repository copy; --until defaults to 2022-10-31); social-sciences-domain restores the earlier whole-domain filter (until 2021-12-31)",
-    "empirical_shape": "skip by default (two or more Methods/Results-type headings, or dense p-values and confidence intervals backed by a test statistic); keep turns the screen off under either preset"
+    "empirical_shape": "skip by default (two or more Methods/Results-type headings, or dense p-values and confidence intervals backed by three test statistics or by both kinds); keep turns the screen off under either preset"
   },
   "outputs": {
     "schema_version": "1.0",
