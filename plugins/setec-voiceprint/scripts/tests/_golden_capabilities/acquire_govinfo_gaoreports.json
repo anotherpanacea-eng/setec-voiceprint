@@ -1,0 +1,52 @@
+{
+  "id": "acquire_govinfo_gaoreports",
+  "script_path": "plugins/setec-voiceprint/scripts/acquire_govinfo_gaoreports.py",
+  "surface": "voice_coherence_acquisition",
+  "status": "structural_only",
+  "handoff": "none",
+  "consumers": [],
+  "family": "acquisition",
+  "purpose": "stage GAO reports from the GovInfo GAOREPORTS archive as a labelled policy-analysis impostor source (source gao), with testimony, correspondence and legal decisions excluded, page furniture dropped and hard wraps reflowed.",
+  "use_when": [
+    "adding GAO reports (about 1990 to September 2008) as the second labelled source in a private policy-analysis impostor pool alongside CRS"
+  ],
+  "do_not_use_when": [
+    "the source is not the GovInfo GAOREPORTS collection",
+    "cleaned text would be treated as reviewed for completeness or third-party rights"
+  ],
+  "inputs": {
+    "target": "GovInfo published service (collection GAOREPORTS) via the api.data.gov API; key from GOVINFO_API_KEY"
+  },
+  "outputs": {
+    "schema_version": "1.0",
+    "artifacts": [
+      "candidate impostor .txt + .meta.json per report under ai-prose-baselines-private/impostors/<register>/<persona>/",
+      "draft reference-pool manifest JSONL (corpus_role impostor; register policy_analysis; source gao; source_id = GovInfo package id)",
+      "private resume ledger of content-dependent refusals (gao_resume_ledger.jsonl)"
+    ]
+  },
+  "compute": {
+    "tier": "acquisition",
+    "cost_note": "network-bound; one published listing per year in the window, then a summary plus one text (or PDF) fetch per admitted package",
+    "length_floor_words": 1500
+  },
+  "registers": [
+    "policy_analysis"
+  ],
+  "dependencies": {
+    "python": [
+      "bs4",
+      "lxml",
+      "requests"
+    ],
+    "python_optional": [
+      "pypdf"
+    ]
+  },
+  "examples": [],
+  "references": [
+    "plugins/setec-voiceprint/references/acquire-corpus-pattern.md",
+    "plugins/setec-voiceprint/references/acquire-govinfo-gaoreports-boundaries.md"
+  ],
+  "_seeded_at": "2026-12-14"
+}
