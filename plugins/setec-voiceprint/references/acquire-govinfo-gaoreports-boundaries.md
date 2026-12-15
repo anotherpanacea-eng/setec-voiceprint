@@ -49,9 +49,8 @@ directory. A year with too few eligible reports leaves the total below
 
 The tool takes the summary's `txtLink` or `htmLink`. Without either, it
 uses the first granule's HTM, then `/packages/{id}/htm`. A `<pre>`
-rendition is read verbatim, and its column spacing is kept for table
-detection. Other HTML goes through the shared extractor and is treated as
-one paragraph per line. If no text rendition gives at least 200
+rendition is read as hard-wrapped text. Other HTML goes through the shared
+extractor and is treated as one paragraph per line. If no text rendition gives at least 200
 characters, the PDF text layer is used via pypdf. The sidecar records
 `rendition` (`htm`, `txt` or `pdf`) and `rendition_fallback_reason`.
 Image-only PDFs have no text layer and are refused (`no-usable-rendition`).
@@ -85,20 +84,27 @@ These physical-line recognizers run before reflow:
   last 25% of lines, and everything after it.
 - The "This is a work of the U.S. government…" notice paragraph.
 
-Reflow joins hard-wrapped lines within blank-line-delimited blocks. A
-paragraph also ends at an indented line, at a list item, or after a short
-line ending in terminal punctuation. A short capitalised first line without
-terminal punctuation is kept as a heading. Blocks with column-aligned rows
-are kept line by line. A line ending in `letter-` followed by a lowercase
-line keeps the hyphen (`cost-effective`). A paragraph cut by a page break is
-rejoined when the earlier part lacks terminal punctuation and the later part
-starts lowercase.
+After the recognizers, the text goes through the shared
+`acquisition_core.reflow_hard_wraps` (the same reflow CRS and Mirrulations
+use; its rules are in `references/acquire-corpus-pattern.md`). GAO adds two
+things in front of it:
+
+- A dropped folio, running head or form feed reaches the reflow as a blank
+  line. The reflow joins across it only when the sentence plainly runs on.
+- GAO's `o` bullets are rewritten to `•`, so each one opens a list item.
+
+A non-`<pre>` HTML rendition is one paragraph per line, so every line is
+given a blank line before the reflow. The sidecar records the shared
+`paragraph_qc` counts.
 
 Known limits:
 
 - Cover lines such as "Report to Congressional Requesters" are kept.
 - In PDF text, a paragraph whose last line is nearly full width merges with
-  the next one, because pypdf does not preserve blank lines.
+  the next one, because pypdf does not preserve blank lines. A large
+  `paragraph_qc.longest_paragraph_words` shows it.
+- Column-aligned table rows lose their spacing, and each row becomes its own
+  short paragraph.
 - These recognizers are narrower than all GAO layouts across eighteen years.
 
 ## Resume and keys

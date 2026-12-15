@@ -293,6 +293,7 @@ _P4_BOOTSTRAP_ANCHORS = {
     ('plugins/setec-voiceprint/scripts/acquire_everycrsreport.py', "_SCRIPT_DIR"),
     ('plugins/setec-voiceprint/scripts/acquire_gmail_sent.py', "_SCRIPT_DIR"),
     ('plugins/setec-voiceprint/scripts/acquire_govinfo_chrg.py', "_SCRIPT_DIR"),
+    ('plugins/setec-voiceprint/scripts/acquire_govinfo_gaoreports.py', "_SCRIPT_DIR"),
     ('plugins/setec-voiceprint/scripts/acquire_imessage_sent.py', "_SCRIPT_DIR"),
     ('plugins/setec-voiceprint/scripts/acquire_imessage_sent_atomic.py', "_SCRIPT_DIR"),
     ('plugins/setec-voiceprint/scripts/acquire_mirrulations.py', "_SCRIPT_DIR"),

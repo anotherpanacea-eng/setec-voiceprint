@@ -273,7 +273,6 @@ def test_clean_drops_furniture_and_reflows_across_page_break():
         "headquarters only when asked.",
         "Chapter 2",
     ]
-    assert result.stats["page_break_joins"] == 1
 
 
 def _highlights_doc(highlight_text: str, letter_text: str, end_heading: str = "Letter") -> str:
@@ -333,7 +332,9 @@ def test_contents_copyright_and_back_matter_removed():
     assert result.text.startswith("Letter\n\nThe sprocket program")
 
 
-def test_reflow_keeps_list_items_and_table_rows():
+def test_gao_o_bullets_stay_separate_list_items():
+    """GAO's "o" bullets break like glyph bullets, even after a line ending
+    in "and", and table rows are not glued onto the last item."""
     raw = "\n".join([
         "We found that the agency:",
         "o  did not track grant outcomes",
@@ -346,22 +347,22 @@ def test_reflow_keeps_list_items_and_table_rows():
     paras = gao.clean_gao_text(raw, []).text.split("\n\n")
     assert paras[:3] == [
         "We found that the agency:",
-        "o did not track grant outcomes in any region; and",
-        "o did not verify recipient data.",
+        "• did not track grant outcomes in any region; and",
+        "• did not verify recipient data.",
     ]
-    assert paras[3].splitlines()[1] == "North            12      $4.1M"
+    assert "North 12 $4.1M" in paras
 
 
-def test_structured_html_is_not_rewrapped():
-    html = ("<html><body><p>First paragraph without terminal punctuation</p>"
-            "<p>second paragraph starts lowercase.</p></body></html>")
+def test_structured_html_keeps_one_paragraph_per_block():
+    """Short HTML paragraphs would read as hard-wrapped lines of one
+    paragraph; the rendition's ``wrapped=False`` keeps them apart."""
+    blocks = ["The agency did not measure outcomes in any region.",
+              "Officials said the regional data were incomplete.",
+              "We recommend a common outcome measure."]
+    html = "<html><body>" + "".join(f"<p>{b}</p>" for b in blocks) + "</body></html>"
     text, wrapped = gao.rendition_text(html)
     assert wrapped is False
-    cleaned = gao.clean_gao_text(text, [], wrapped=wrapped).text
-    assert cleaned.split("\n\n") == [
-        "First paragraph without terminal punctuation",
-        "second paragraph starts lowercase.",
-    ]
+    assert gao.clean_gao_text(text, [], wrapped=wrapped).text.split("\n\n") == blocks
 
 
 # ------------------- URLs and key handling ------------------------
@@ -442,6 +443,13 @@ def test_end_to_end_manifest_sidecars_and_routes(tmp_path):
     for meta in metas.values():
         assert meta["gao_product_type"] == "report"
         assert "?" not in meta["source_url"]
+        qc = meta["paragraph_qc"]
+        assert qc["without_terminal_punctuation"] == 0
+        if meta["rendition"] != "pdf":
+            # Six body paragraphs survive the page breaks. (The PDF text
+            # layer has no blank lines, so near-full-width paragraph ends
+            # merge there; ``longest_paragraph_words`` shows it.)
+            assert qc["paragraphs"] >= 6
     for txt in out.glob("*.txt"):
         text = txt.read_text(encoding="utf-8")
         assert ac.html_text_is_clean(text)
@@ -562,8 +570,9 @@ def test_emitted_manifest_validates(tmp_path):
     report = mv.validate_manifest(manifest)
     errors = [i for i in report["issues"] if i.get("severity") == "error"]
     assert errors == []
-    # policy_analysis is not yet in ALLOWED_REGISTER: the only tolerated
-    # warnings are that register warning.
+    # policy_analysis is not yet in ALLOWED_REGISTER (its registration needs
+    # the register_taxonomy pins too): the only tolerated warnings are that
+    # register warning.
     others = [i for i in report["issues"] if i.get("severity") == "warning"
               and i.get("field") != "register"]
     assert others == []

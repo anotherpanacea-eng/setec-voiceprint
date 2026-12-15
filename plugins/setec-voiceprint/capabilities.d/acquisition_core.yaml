@@ -5,7 +5,7 @@ entries:
   status: todo
   todo_reason: "Internal library, hidden under the 2026-10-10 owner ruling (user-facing tools only): acquisition_core.py has no __main__ entry point and is imported by the acquire_* scripts for the shared fetch, preprocess, dedupe, write and manifest steps; users reach it through those acquirers, not as a runnable capability."
   handoff: none
-  # consumers: shared acquisition library — all 23 in-repo importers; also surfaced by
+  # consumers: shared acquisition library — all 24 in-repo importers; also surfaced by
   # skill: corpus-acquisition.
   consumers:
   - acquire_blog
@@ -16,6 +16,7 @@ entries:
   - acquire_everycrsreport
   - acquire_gmail_sent
   - acquire_govinfo_chrg
+  - acquire_govinfo_gaoreports
   - acquire_imessage_sent
   - acquire_imessage_sent_atomic
   - acquire_magazine

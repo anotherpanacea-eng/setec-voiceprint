@@ -22,11 +22,13 @@ Selection:
   exhausting the first year the API returns.
 
 Extraction prefers the report's text/HTML rendition and falls back to the
-PDF text layer. Hard wraps are reflowed into paragraphs and GAO page
-furniture is dropped (``Page N`` folios, report-number headers and running
-heads, ``[End of section]``-style markers, the cover letterhead, the
-trailing "GAO's Mission" back matter, the table of contents, and the
-"Highlights" page when it duplicates the report body). The recognizers are
+PDF text layer. GAO page furniture is dropped (``Page N`` folios,
+report-number headers and running heads, ``[End of section]``-style
+markers, the cover letterhead, the trailing "GAO's Mission" back matter,
+the table of contents, and the "Highlights" page when it duplicates the
+report body). Hard wraps are then reflowed into paragraphs by the shared
+``acquisition_core.reflow_hard_wraps``, and the sidecar records the shared
+``paragraph_qc`` counts. The furniture recognizers are
 documented in ``references/acquire-govinfo-gaoreports-boundaries.md`` and
 must be checked against the live source with ``--dry-run`` before a bulk
 pull.
@@ -450,7 +452,7 @@ def pdf_text(data: bytes) -> str:
     return "\f".join(pages)
 
 
-# ---- Cleaning: furniture, Highlights, reflow ----------------------
+# ---- Cleaning: furniture and Highlights (reflow is shared) --------
 
 
 _PAGE_MARK = "\x00GAO-PAGE\x00"
@@ -487,9 +489,9 @@ _COPYRIGHT_RE = re.compile(
     r"(?i)^This\s+is\s+a\s+work\s+of\s+the\s+U\.\s?S\.\s+government\s+and\s+is\s+"
     r"not\s+subject\s+to\s+copyright"
 )
-_LIST_ITEM_RE = re.compile(r"^(?:[-*•·o]\s+|\(?\d{1,2}[.)]\s+|\([a-z]\)\s+)")
-_TABLE_LINE_RE = re.compile(r"\S {3,}\S")
-_TERMINAL = ".?!:\"”’"
+# GAO text renditions print bullets as a lowercase "o". The shared reflow
+# breaks before glyph bullets only, so the "o" is rewritten to one.
+_GAO_BULLET_RE = re.compile(r"^\s*o\s+(?=\S)")
 
 
 def _number_variants(numbers: list[str]) -> set[str]:
@@ -605,89 +607,18 @@ def _trim_trailer(lines: list[str]) -> tuple[list[str], bool]:
     return lines[:idx], True
 
 
-def _join(parts: list[str]) -> str:
-    out = parts[0]
-    for part in parts[1:]:
-        if len(out) >= 2 and out.endswith("-") and out[-2].isalpha() and part[:1].islower():
-            out += part   # keep the hyphen: "cost-" + "effective"
-        else:
-            out += " " + part
-    return out
-
-
-def _reflow_block(lines: list[str]) -> list[str]:
-    """Join one blank-line-delimited block of hard-wrapped lines."""
-    stripped = [ln.strip() for ln in lines]
-    if sum(bool(_TABLE_LINE_RE.search(s)) for s in stripped) >= max(2, len(lines) / 2):
-        return ["\n".join(ln.rstrip() for ln in lines)]
-    lens = sorted(len(s) for s in stripped)
-    typical = lens[len(lens) // 2] if len(lines) >= 3 else lens[-1]
-    indents = [len(ln) - len(ln.lstrip(" ")) for ln in lines]
-    base_indent = min(indents)
-    paras: list[str] = []
-    cur: list[str] = []
-
-    def flush() -> None:
-        if cur:
-            paras.append(re.sub(r" {2,}", " ", _join(cur)))
-            cur.clear()
-
-    for i, s in enumerate(stripped):
-        # An indented line opens a paragraph, except as the hanging-indent
-        # continuation of a list item.
-        indented = indents[i] > base_indent + 2 and not (
-            cur and _LIST_ITEM_RE.match(cur[0]))
-        if cur and (_LIST_ITEM_RE.match(s) or indented):
-            flush()
-        cur.append(s)
-        if i == len(stripped) - 1:
-            break
-        if (i == 0 and s[0].isupper() and s[-1] not in _TERMINAL + ",;"
-                and len(s) < 0.6 * max(len(x) for x in stripped[1:])):
-            flush()   # a short heading line directly above its paragraph
-        elif len(lines) >= 3 and s[-1] in _TERMINAL and len(s) < 0.6 * typical:
-            flush()   # a short last line ends the paragraph
-    flush()
-    return paras
-
-
-def _reflow(lines: list[str], wrapped: bool) -> tuple[list[str], int]:
-    """Lines -> paragraphs, merging a paragraph split by a page break."""
-    blocks: list[tuple[list[str], bool]] = []
-    cur: list[str] = []
-    pending_break = False
-    for line in lines + [""]:
-        if line == _PAGE_MARK or not line.strip():
-            if cur:
-                blocks.append((cur, pending_break))
-                cur = []
-                pending_break = False
-            if line == _PAGE_MARK:
-                pending_break = True
-            continue
-        cur.append(line)
-    paras: list[tuple[str, bool]] = []
-    for block, after_break in blocks:
-        produced = _reflow_block(block) if wrapped else [ln.strip() for ln in block]
-        for j, p in enumerate(produced):
-            paras.append((p, after_break and j == 0))
-    merged: list[str] = []
-    joins = 0
-    for text, after_break in paras:
-        if (after_break and merged and merged[-1][-1] not in _TERMINAL
-                and text[:1].islower() and "\n" not in merged[-1]):
-            merged[-1] = _join([merged[-1], text])
-            joins += 1
-        else:
-            merged.append(text)
-    return merged, joins
-
-
 def clean_gao_text(
     raw: str, numbers: list[str], *, wrapped: bool = True,
     highlights_threshold: float = DEFAULT_HIGHLIGHTS_OVERLAP,
 ) -> CleanResult:
-    """Drop GAO page furniture and reflow hard wraps into paragraphs."""
+    """Drop GAO page furniture, then reflow with the shared
+    ``acquisition_core.reflow_hard_wraps``.
+
+    A page break reaches the reflow as a blank line, which it bridges only
+    when the sentence plainly runs on. ``wrapped=False`` (structured HTML,
+    one paragraph per line) puts a blank line after every line, so the
+    reflow joins lines only across such a run-on.
+    """
     text = raw.replace("\r\n", "\n").replace("\r", "\n").expandtabs(8)
     text = text.replace("\f", "\n" + _PAGE_MARK + "\n")
     lines = text.split("\n")
@@ -696,7 +627,12 @@ def clean_gao_text(
     stats.update(hl)
     lines, stats["contents_status"] = _drop_contents(lines)
     lines, stats["trailer_trimmed"] = _trim_trailer(lines)
-    paragraphs, stats["page_break_joins"] = _reflow(lines, wrapped)
+    body = "\n".join(
+        "" if line == _PAGE_MARK else _GAO_BULLET_RE.sub("• ", line) for line in lines
+    )
+    if not wrapped:
+        body = re.sub(r"\n+", "\n\n", body)
+    paragraphs = [p for p in ac.reflow_hard_wraps(body).split("\n\n") if p.strip()]
     kept = [p for p in paragraphs if not _COPYRIGHT_RE.match(p)]
     stats["copyright_notice_dropped"] = len(paragraphs) - len(kept)
     return CleanResult(text="\n\n".join(kept).strip(), stats=stats)
@@ -1048,6 +984,7 @@ def emit_report(
             "rendition_fallback_reason": rendition.fallback_reason or None,
             "rendition_decoded_sha256": rendition.decoded_sha256,
             "cleaning": clean.stats,
+            "paragraph_qc": ac.paragraph_qc(piece.cleaned_text),
             "rights_review_status": "pending",
             "extraction_completeness_status": "pending_source_review",
         },
