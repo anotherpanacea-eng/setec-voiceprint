@@ -37,6 +37,8 @@
 #     `provisional: true` and uncalibrated;
 #   * `calibrated` REQUIRES measured discrimination + a model+date stamp
 #     (model-bound; re-validate on model drift).
+#   The loader enforces the first rule and a root `discrimination` da_AUC for
+#   `calibrated`; the rest is enforced by review until the loader checks it.
 #
 # Schema (per calibration spec §2):
 #   argument_register_baselines:
@@ -47,8 +49,8 @@
 #         status: <calibration_status>   # per-signal ladder value
 #         provenance: "<corpus_slug> · <date-range> · <human-authorship basis>"
 #         provisional: <bool>
-#     discrimination:                # genre-level, present ONLY at `calibrated`
-#       <genre>: { da_AUC: <f>, FPR_at: <f>, TPR_at: <f>, validator_run: "<slug>", model: "<llm+date>" }
+#   discrimination:                  # document ROOT (sibling of argument_register_baselines);
+#     <genre>: { da_AUC: <f>, FPR_at: <f>, TPR_at: <f>, validator_run: "<slug>", model: "<llm+date>" }
 
 argument_register_baselines:
   op-ed:

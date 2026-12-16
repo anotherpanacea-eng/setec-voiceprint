@@ -56,14 +56,19 @@ argument_register_baselines:
                                    # | calibrated | structural_only
       provenance: "<corpus slug> · <date range> · <human-authorship basis>"
       provisional: <bool>
-  discrimination:                  # genre-level, present only at `calibrated`
-    <genre>: { da_AUC: <f>, FPR_at: <f>, TPR_at: <f>, validator_run: "<slug>", model: "<llm+date>" }
+discrimination:                    # document root, a sibling of argument_register_baselines;
+  <genre>: { da_AUC: <f>, FPR_at: <f>, TPR_at: <f>, validator_run: "<slug>", model: "<llm+date>" }
 ```
 
-Two additions are proposed for the C1 builder (not shipped; they need their own reviewed change
-to the loader): `human.label_qc: "<label-QC run slug>"` naming the §3 report that cleared the
-labels behind the row, and `human.labelers: "<family A route> + <family B route>"`. Until the
-loader accepts them, the same facts go in `provenance`.
+**What the loader enforces today:** a known `status`; `provenance` above `heuristic`; and, for
+`calibrated`, a root-level `discrimination` entry for the genre with a `da_AUC` value. It does not
+check the `ai:` block, the model-plus-date stamp, `provisional`, or the size of `da_AUC` (it
+accepts `0.5`). Those are calibration requirements this spec adds (§4, §6 C3); until a reviewed
+loader change enforces them, a row that claims `calibrated` without them is a review failure, not
+a loader failure.
+
+A row's `provenance` names the §3 label-QC run that cleared its labels; the labeler pair is read
+from that report, not repeated in the row.
 
 ## §3 Label calibration (new)
 
@@ -91,8 +96,9 @@ adjudication the descriptive-report builder already binds:
 3. **Confusion matrices:** 8×8 (plus abstention) for role and 4×4 for mode, each labeler against
    adjudication. The pairs that move a measure matter most: support versus proposal (moves both
    support rates) and argumentation versus exposition (moves `argumentation_share`).
-4. **Measure sensitivity:** each of the four measures computed per work three times (labeler A's
-   labels, labeler B's, adjudicated) and the per-work spread. A measure whose labeler-to-labeler
+4. **Measure sensitivity:** each of the four measures per work from labeler A's labels, labeler B's
+   and the adjudication, taken from the builder's existing `candidate_diagnostics[].measures` and
+   `final_measures` (the label-QC report computes only the comparisons), and the per-work spread. A measure whose labeler-to-labeler
    spread is as wide as the between-work spread in the population cannot support a register
    mean, whatever the kappa says.
 5. **Per-work kappa distribution** (median and range), so one hard work cannot hide in a pooled
@@ -101,8 +107,7 @@ adjudication the descriptive-report builder already binds:
    kappa and for each measure's mean, reported only when the population has at least 10 works.
    Below 10, the report gives point values and says that no interval is meaningful.
 
-The builder's existing private diagnostics ("candidate disagreement, conditional assigned-value
-agreement, final-minus-candidate values") cover part of items 1, 2 and 4. A label-QC report is a
+A label-QC report is a
 separate, importable function over the same bound records (proposed:
 `setec.core.argument_label_qc`, stdlib, its own reviewed spec and tests); it writes no record the
 builder consumes and changes no builder rule.
@@ -116,13 +121,22 @@ on agreed units is the labelers' own answer, so "agreement with adjudication" on
 100% by construction and says nothing about cases where both labelers are wrong the same way.
 Two model families make shared errors less likely; they do not rule them out.
 
-So every label-QC run includes an **audit sample**: before the adjudicator sees any labels, a
-seeded random draw of agreed units (proposed: 10% of agreed units per population, at least 30,
-capped at 60) is set aside and labeled blind by a human reader who has not seen either labeler's
-answer. The report gives the audit reader's agreement with the agreed label, with a work-cluster
-interval when the sample spans at least 10 works. This is the only number in the report that
-estimates how often the instrument is wrong when it is confident. Who reads the audit sample is
-an owner decision (§8).
+So every label-QC run includes an **audit sample**, drawn and scored separately for role and for
+mode, because the labelers can agree on one field and not the other:
+
+- **Eligible units** for a field: units where both labelers assigned a value to that field and the
+  values match. Abstained, pending or failed units are never eligible.
+- **Draw:** before the adjudicator sees any labels, a seeded random draw per population and field
+  (proposed: 10% of eligible units, at least 30, at most 60). With fewer than 30 eligible units,
+  every eligible unit is audited and the report gives the count; below 10 it reports the count
+  only, with no rate.
+- **Reader:** a human who has not seen either labeler's answer labels that field blind. A third
+  model cannot fill this role: its concurrence measures a third model, not human agreement.
+- **Report:** the reader's agreement with the agreed label per field, with a work-cluster interval
+  when the sample spans at least 10 works.
+
+This is the only number in the report that estimates how often the instrument is wrong when it is
+confident. Which human reads it is an owner decision (§8).
 
 ### §3.4 Pre-registration
 
@@ -134,15 +148,25 @@ descriptive.
 
 ### §3.5 Pass thresholds for a labeler pair, per register
 
-Proposed values, for the owner to confirm or amend (§8). A pair passes for a register when all
-hold in a cohort of at least 10 works:
+Proposed values, for the owner to confirm or amend (§8). Kappa alone can pass an unusable pair: a
+pair can reach kappa 0.99 while disagreeing on the few transitions a rate depends on, or reach
+kappa 1.0 while leaving almost every unit pending. So a pair passes for a register only when all
+of these hold in a cohort of at least 10 works:
 
-- role kappa between labelers ≥ 0.60 and mode kappa ≥ 0.60 (lower bootstrap bound reported, not
-  gated);
-- each labeler's failure share (missing or provider failure) ≤ 5% of units;
-- audit-sample agreement on agreed units ≥ 90% for role and for mode;
-- for each measure that will enter a row: median per-work labeler-to-labeler spread smaller than
-  half the population's between-work IQR of the adjudicated measure.
+- **Joint coverage:** for role and for mode, both labelers assigned a value on at least 90% of
+  units. Pending, abstained and failed units count against coverage.
+- **Failures:** each labeler's failure share (missing or provider failure) ≤ 5% of units.
+- **Kappa:** role kappa between labelers ≥ 0.60 and mode kappa ≥ 0.60 (lower bootstrap bound
+  reported, not gated).
+- **Audit:** audit-sample agreement on agreed units ≥ 90% for role and for mode, on a sample of at
+  least 30 units per field.
+- **Per measure that will enter a row,** counting only works where the measure is defined (works
+  where it is unavailable do not count toward the 10-work floor here or the 30-work floor in §6):
+  - the register mean from labeler A's labels and from labeler B's differ by less than a quarter of
+    the population's between-work IQR of the adjudicated measure;
+  - at most 10% of works have a labeler-to-labeler spread of half that IQR or more;
+  - if the IQR is zero, the measure passes only if every per-work spread and the mean difference
+    are also zero; otherwise it fails, and the report names it as degenerate.
 
 A pair that passes may label further works of that register with disagreement-only adjudication
 plus a fresh audit sample per batch. A pair that fails may still produce descriptive reports, but
@@ -196,11 +220,18 @@ Added by this spec:
 | **P** | Pilot (CAM-06): a small authorized cohort labeled by two families, adjudicated, reported privately with a §3 label-QC report | none (no row) | the producers and builder; the owner's pilot gates | a private description of the cohort, and a go or no-go on the instrument for each register |
 | **C1** | Register-matched human row | `empirically_oriented` per signal | ≥ 30 works per genre, a labeler pair that passed §3.5 for that genre, a reviewed baseline builder | a typicality read against that genre's human works; no AI-collapse claim; band stays `uncalibrated` |
 | **C2** | Discrimination measured | (row still `empirically_oriented`) | a labeled human-versus-AI corpus in the same genre, labeled by the same passed pair; `validation_harness` discrimination with FPR at a fixed target | a reported discrimination figure with its corpus and model stamp |
-| **C3** | Calibrated band | `calibrated` | C1 + C2 rows, the `discrimination:` entry, model-plus-date stamp | an earned band for that genre, re-validated on model drift |
+| **C3** | Calibrated band | `calibrated` | C1 + C2 rows, the root `discrimination:` entry, model-plus-date stamp, and discrimination that clears a pre-registered bar (proposed: lower bootstrap bound of da_AUC ≥ 0.70, at FPR ≤ 5%) | an earned band for that genre, re-validated on model drift |
 
 The 30-work floor for C1 is a proposal (§8): with fewer works the between-work spread that §3.5
-compares against is itself too noisy to anchor anything. A genre may hold mixed statuses across
-signals.
+compares against is itself too noisy to anchor anything. Works count per measure, as in §3.5. A
+genre may hold mixed statuses across signals.
+
+**Integration the surface still needs.** The shipped audit cannot yet deliver C1 to C3. It reads
+register rows only for anchored signals (an `empirically_oriented` row for
+`thesis_opening_tendency` comes back as `literature_anchored` with no register mean), it hardcodes
+an `uncalibrated` band, and `validation_harness` scores compression, not argument-register
+discrimination. Until reviewed changes fix those three, rungs C1 to C3 are offline research
+outputs: they may produce rows and reports, and the audit keeps reporting `uncalibrated`.
 
 ## §7 How CAM-06 uses this spec
 
@@ -219,12 +250,12 @@ calibration authority. Concretely:
 
 1. **Adopt this spec as the replacement calibration authority** (recommend yes, after a
    cross-vendor review).
-2. **Audit-sample reader** for §3.3: you; a named human delegate; or a third model family
-   (recommend a human; a third model only measures a third model's agreement).
+2. **Audit-sample reader** for §3.3: you, or a named human delegate (a third model cannot stand
+   in for the human audit; §3.3).
 3. **Audit-sample size** (recommend 10% of agreed units, at least 30, at most 60, per
    population).
 4. **§3.5 thresholds** (recommend the values given; they are conventional for kappa and loose
-   enough for an 8-way role field).
+   enough for an 8-way role field), and the C3 discrimination bar in §6.
 5. **C1 floor** of 30 works per genre (recommend yes).
 
 ## Out of scope
@@ -233,19 +264,8 @@ The label-QC module itself (its own spec), the CAM-06 producers (their own spec)
 builder, any discrimination run, any change to `argument_judge`, the builder, the contract
 validator or the shipped YAML seed.
 
-## Verification log (2026-12-16, against `cc8371a6`)
+## Basis
 
-- `baselines/argument_register_baselines.yaml` lines 1-40 cite
-  `.argscope-spec/argscope-calibration-SPEC.md` §2, §4, §6 C0 and define the schema restated in §2.
-- `plugins/setec-voiceprint/scripts/setec/core/argument_register_baselines.py` docstring cites
-  "calibration spec §2/§6 C0"; `CALIBRATION_STATUS_VALUES` holds the five statuses.
-- No `.argscope-spec/` directory exists in the tree; `git log --all -- .argscope-spec` finds no
-  commit.
-- `argument_feature_schema.py`: `ROLE_OPTIONS` (8, line 89), `MODE_OPTIONS` (4, line 112),
-  `DERIVED_SIGNALS` keys `support_to_proposal_rate`, `support_to_support_rate`,
-  `thesis_opening_tendency`, `argumentation_share` (from line 183).
-- `references/argument-descriptive-report.md` § Calculation: final annotations supply primary
-  values; candidate disagreement and agreement are private diagnostics.
-- `validation_harness.py` exists; no baseline builder (`build_register_baseline.py`) exists.
-- Issue #438 (closed 2026-09-19) lists reconciling the missing calibration specification, or
-  recording replacement authority, as a prerequisite to a real run.
+Written against `cc8371a6`. Contract references: `argument_register_baselines.py` (loader and
+`CALIBRATION_STATUS_VALUES`), `argument_feature_schema.py` (`ROLE_OPTIONS`, `MODE_OPTIONS`,
+`DERIVED_SIGNALS`), `references/argument-descriptive-report.md` § Calculation, and issue #438.
