@@ -22,7 +22,6 @@ entries:
   use_when:
   - You have a chapter, manuscript or book-length text and want its vocabulary growth, token recurrence regularity and local predictability
   - You want a long text's position on those descriptors against same-length human references you supply
-  - A downstream tool optimizes toward natural-range token statistics and needs the measurement (with Goodhart cautions)
   do_not_use_when:
   - The text is passage-length (under 750 words; the paper's floor is about 75,000 words)
   - You have a set of short passages, or a pseudo-book stitched from unrelated passages (use the set_level_diversity tools)

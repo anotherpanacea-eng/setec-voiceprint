@@ -168,6 +168,53 @@ def test_one_long_gap_among_short_ones_is_bursty():
     assert rec["burstiness"]["value"] > 0
 
 
+def test_pinned_gap_statistics():
+    # Gaps: a at 0,1,3,7 -> 1,2,4; x at 2,4,5,6 -> 2,1,1. log2: 0,1,2,1,0,0.
+    rec = bsc.recurrence(list("aaxaxxxa"))
+    assert rec["gap_count"] == 6
+    assert rec["median_log2_gap"]["value"] == 0.5
+    assert rec["mean_log2_gap"]["value"] == pytest.approx(4 / 6)
+    assert rec["mean_gap"]["value"] == pytest.approx(11 / 6)
+
+
+def test_pinned_inventory_shares():
+    tokens = ["a"] * 5 + ["b"] * 3 + ["c"] * 2 + ["d", "e"]
+    dist = bsc.distribution(tokens)
+    assert dist["vocabulary_size"]["value"] == 5
+    assert dist["type_token_ratio"]["value"] == pytest.approx(5 / 12)
+    assert dist["hapax_type_share"]["value"] == pytest.approx(2 / 5)
+    assert dist["hapax_token_share"]["value"] == pytest.approx(2 / 12)
+    assert dist["top1_token_share"]["value"] == pytest.approx(5 / 12)
+    assert dist["top10_token_share"]["value"] == 1.0
+    assert dist["zipf_exponent"]["fit_points"] == 3
+
+
+def test_zipf_needs_three_recurring_types():
+    zipf = bsc.distribution(["a", "a", "b", "b", "c"])["zipf_exponent"]
+    assert zipf["status"] == "undefined" and zipf["value"] is None
+
+
+def test_order_zero_entropy_is_in_bits():
+    pred = bsc.predictability(list("aab") * 400)
+    h0 = -(2 / 3) * math.log2(2 / 3) - (1 / 3) * math.log2(1 / 3)
+    assert pred["orders"][0]["conditional_entropy_bits"]["value"] == pytest.approx(h0)
+
+
+def test_normalization_keeps_case_and_folds_compatibility_forms():
+    assert bsc.normalize("Ｔｈｅ\u00a0 fi\ufb01") == "The fifi"
+    assert bsc.tokenize("The the", "wordpunct-v1") == ["The", "the"]
+
+
+def test_underscore_italics_do_not_make_new_word_types():
+    toks = bsc.tokenize("_very_ very", "wordpunct-v1")
+    assert toks == ["_", "very", "_", "very"]
+
+
+def test_unspaced_scripts_are_warned():
+    assert bsc.script_warnings("这是一个没有空格的句子" * 10)
+    assert bsc.script_warnings("plain english words") == []
+
+
 # 6. Predictability pins ------------------------------------------------------
 
 def test_deterministic_cycle_has_zero_first_order_entropy():
@@ -216,15 +263,68 @@ def test_twenty_distinct_references_give_positions(tmp_path):
     assert env["claim_license"]["comparison_set"]["n_used"] == 20
 
 
-def test_identical_references_give_zero_iqr(tmp_path):
-    target = _write(tmp_path, "t.txt", _prose(100, 900))
-    ref = _refs(tmp_path, [_prose(300, 1_300)] * 20)
+def test_references_that_share_the_target_prefix_give_zero_iqr(tmp_path):
+    # Each reference is the target plus a distinct tail, so truncation to the
+    # target's token count makes every reference equal to the target.
+    base = _prose(100, 900)
+    target = _write(tmp_path, "t.txt", base)
+    ref = _refs(tmp_path, [base + "\n\n" + _prose(300 + i, 400) for i in range(20)])
     block = _envelope([str(target), "--reference-dir", str(ref)])["results"]["reference"]
-    assert block["status"] == "ok"
+    assert block["status"] == "ok" and block["n_used"] == 20
     defined = [d for d in block["descriptors"].values() if d["status"] != "reference_too_small"]
     assert defined and all(d["status"] in ("zero_iqr", "undefined") for d in defined)
     assert any(d["status"] == "zero_iqr" for d in defined)
     assert all(d["position"] is None for d in defined)
+
+
+def test_hand_computed_reference_position():
+    # Reference values 1..20: median 10.5, Q25 5.75, Q75 15.25, IQR 9.5.
+    refs = [{"d": float(v)} for v in range(1, 21)]
+    d = bsc.reference_positions({"d": 15.0}, refs, 0)["descriptors"]["d"]
+    assert d["median"] == 10.5 and d["iqr"] == 9.5
+    assert d["position"] == pytest.approx(4.5 / 9.5)
+    assert d["percentile"] == 75.0
+
+
+def test_target_copies_and_duplicate_references_are_left_out(tmp_path):
+    text = _prose(100, 900)
+    target = _write(tmp_path, "t.txt", text)
+    texts = [_prose(200 + i, 1_300) for i in range(19)] + [text, _prose(200, 1_300)]
+    env = _envelope([str(target), "--reference-dir", str(_refs(tmp_path, texts))])
+    block = env["results"]["reference"]
+    assert block["n_used"] == 19 and block["status"] == "reference_too_small"
+    assert block["n_skipped_target_copy"] == 1 and block["n_skipped_duplicate"] == 1
+    assert any("target's own text" in w for w in env["warnings"])
+
+
+def test_an_undecodable_reference_is_named(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(200 + i, 1_300) for i in range(20)])
+    (ref / "latin1.txt").write_bytes(_prose(250, 1_300).encode("utf-8") + "caf\xe9".encode("latin-1"))
+    env = _envelope([str(target), "--reference-dir", str(ref)])
+    assert env["reason_category"] == "bad_input" and "latin1.txt" in env["reason"]
+
+
+def test_reference_digest_ignores_file_names(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    texts = [_prose(200 + i, 1_300) for i in range(20)]
+    a = _envelope([str(target), "--reference-dir", str(_refs(tmp_path, texts))])
+    other = tmp_path / "other"
+    other.mkdir()
+    for i, t in enumerate(texts):
+        _write(other, f"renamed-{19 - i}.txt", t)
+    b = _envelope([str(target), "--reference-dir", str(other)])
+    assert (a["claim_license"]["comparison_set"]["reference_dir_sha256"]
+            == b["claim_license"]["comparison_set"]["reference_dir_sha256"])
+
+
+def test_reference_provenance_must_be_a_short_string(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(500 + i, 1_300) for i in range(20)])
+    for bad in ('{"provenance": {"a": 1}}', '{"provenance": NaN}', '{"provenance": "%s"}' % ("x" * 501)):
+        (ref / "reference.json").write_text(bad, encoding="utf-8")
+        env = _envelope([str(target), "--reference-dir", str(ref)])
+        assert env["reason_category"] == "bad_input", bad
 
 
 def test_nineteen_references_are_too_few(tmp_path):
@@ -355,3 +455,42 @@ def test_a_bom_prefixed_reference_manifest_is_read(tmp_path):
     env = _envelope([str(target), "--reference-dir", str(ref)])
     assert env["available"] is False and env["reason_category"] == "bad_input"
     assert "built with tokenizer" in json.dumps(env)
+
+
+def test_cache_entries_are_named_per_tokenizer():
+    cache = bsc.UnitCache(None, resume=False)
+    cache.root = Path(".")
+    a = cache._path(bsc._binding("0" * 64, "wordpunct-v1", 10))
+    b = cache._path(bsc._binding("0" * 64, "cl100k", 10))
+    assert a != b
+
+
+def test_main_writes_markdown_and_fails_early_on_a_missing_out_folder(tmp_path, capsys):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    md = tmp_path / "out.md"
+    assert bsc.main([str(target), "--quiet", "--out", str(tmp_path / "o.json"),
+                     "--markdown-out", str(md)]) == 0
+    assert "Descriptive only" in md.read_text(encoding="utf-8")
+    rc = bsc.main([str(target), "--quiet", "--out", str(tmp_path / "missing" / "o.json")])
+    assert rc == 2 and "does not exist" in capsys.readouterr().err
+
+
+def test_main_returns_130_when_interrupted(tmp_path, monkeypatch):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+
+    def interrupted(_args):
+        raise bsc.Interrupted(2)
+
+    monkeypatch.setattr(bsc, "_run", interrupted)
+    assert bsc.main([str(target), "--quiet"]) == 130
+
+
+def test_main_runs_off_the_main_thread(tmp_path):
+    import threading
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    out: list[int] = []
+    t = threading.Thread(target=lambda: out.append(
+        bsc.main([str(target), "--quiet", "--out", str(tmp_path / "o.json")])))
+    t.start()
+    t.join()
+    assert out == [0]

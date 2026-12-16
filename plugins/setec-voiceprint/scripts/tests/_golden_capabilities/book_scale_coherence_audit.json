@@ -9,8 +9,7 @@
   "purpose": "Token statistics of one long text at book scale, after Nhek, Biancolillo and Defenu (arXiv 2612.06971), who found that token statistics (Heaps exponent most strongly, then vocabulary size, Zipf exponent and the median repeat gap) separate generated from human books while scaling and entropy-rate descriptors do not. Reports the token inventory (vocabulary size, type-token ratio, hapax shares, Zipf and Heaps exponents with fit R-squared), token recurrence (repeat gaps, burstiness, gap-bin entropy) and plug-in conditional entropies of order 0 to 4 with undersampling status. With a reference folder it truncates each reference to the target's token count and gives the target's position (x - median) / IQR and percentile. Scale bands by word count (short, long_form, book); under 750 words it abstains. Unit cache with --cache-dir and --resume for long reference runs. Stdlib only by default. Descriptive: no authorship, AI/human or quality call.\n",
   "use_when": [
     "You have a chapter, manuscript or book-length text and want its vocabulary growth, token recurrence regularity and local predictability",
-    "You want a long text's position on those descriptors against same-length human references you supply",
-    "A downstream tool optimizes toward natural-range token statistics and needs the measurement (with Goodhart cautions)"
+    "You want a long text's position on those descriptors against same-length human references you supply"
   ],
   "do_not_use_when": [
     "The text is passage-length (under 750 words; the paper's floor is about 75,000 words)",

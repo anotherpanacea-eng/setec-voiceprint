@@ -46,6 +46,7 @@ import re
 import signal
 import sys
 import tempfile
+import threading
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -56,7 +57,7 @@ from setec.contract.output_schema import build_error_output, build_output
 
 TASK_SURFACE = "smoothing_diagnosis"
 TOOL_NAME = "book_scale_coherence_audit"
-SCRIPT_VERSION = "1.0"
+SCRIPT_VERSION = "1.1"
 
 NORMALIZATION = "nfkc+ws-collapse"
 TOKENIZERS = ("wordpunct-v1", "cl100k")
@@ -70,10 +71,14 @@ HEAPS_DECADE = 10_000
 MAX_ORDER = 4
 UNDERSAMPLED_BELOW = 2.0
 MIN_REFERENCES = 20
+ZIPF_MIN_POINTS = 3
 REFERENCE_MANIFEST = "reference.json"
+PROVENANCE_MAX_CHARS = 500
 
-_WORD_TOKEN = re.compile(r"\w+(?:['’-]\w+)*")
-_WORDPUNCT = re.compile(r"\w+(?:['’-]\w+)*|[^\w\s]")
+# Letters and digits only: "_" is punctuation, so Gutenberg's _italic_ markup
+# does not mint new word types.
+_WORD_TOKEN = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
+_WORDPUNCT = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*|[^\w\s]|_")
 _SPACE = re.compile(r"\s+")
 _CL100K_MARKS = re.compile(r"([.,!?;:])")
 
@@ -105,6 +110,29 @@ def normalize(text: str) -> str:
 def word_count(text: str) -> int:
     """Words as the default tokenizer counts them (its word tokens)."""
     return len(_WORD_TOKEN.findall(text))
+
+
+def script_warnings(text: str) -> list[str]:
+    """Warn where wordpunct-v1 word boundaries are unreliable for the script."""
+    marks = cjk = letters = 0
+    for ch in text:
+        cat = unicodedata.category(ch)
+        if cat in ("Mn", "Mc") and not ("\u0300" <= ch <= "\u036f"):
+            marks += 1
+        elif cat.startswith("L"):
+            letters += 1
+            if ("\u3040" <= ch <= "\u30ff" or "\u3400" <= ch <= "\u9fff"
+                    or "\uac00" <= ch <= "\ud7af" or "\u0e00" <= ch <= "\u0eff"):
+                cjk += 1
+    out = []
+    if letters and marks / letters > 0.01:
+        out.append("text uses combining marks (for example Devanagari or pointed Hebrew) that "
+                   "wordpunct-v1 splits words on; token counts are unreliable for this script")
+    if letters and cjk / letters > 0.05:
+        out.append("text includes scripts written without spaces between words (Chinese, Japanese, "
+                   "Thai or similar); wordpunct-v1 counts a whole run as one word, so token measures "
+                   "are unreliable")
+    return out
 
 
 def scale_band(words: int) -> str:
@@ -216,9 +244,9 @@ def distribution(tokens: list) -> dict[str, Any]:
         "top10_token_share": _ok(_clean(sum(ordered[:10]) / n)),
     }
     recurring = [c for c in ordered if c >= 2]
-    if len(recurring) < 2:
+    if len(recurring) < ZIPF_MIN_POINTS:
         out["zipf_exponent"] = _undefined(
-            "Zipf fit needs at least 2 types with frequency 2 or more",
+            f"Zipf fit needs at least {ZIPF_MIN_POINTS} types with frequency 2 or more",
             fit_points=len(recurring), r_squared=None)
     else:
         xs = [math.log10(r) for r in range(1, len(recurring) + 1)]
@@ -437,7 +465,13 @@ class UnitCache:
 
     def _path(self, binding: dict[str, Any]) -> Path:
         assert self.root is not None
-        name = f"{binding['text_sha256'][:24]}-{binding['lens']}-{binding['scale']}-{binding['truncation']}.json"
+        # Every binding field is in the name (normalization and script version
+        # through a short digest), so a run under another tokenizer or version
+        # writes its own entries and never overwrites finished ones.
+        tail = hashlib.sha256(f"{binding['normalization']}|{binding['script_version']}".encode(
+            "utf-8")).hexdigest()[:8]
+        name = (f"{binding['text_sha256'][:24]}-{binding['lens']}-{binding['tokenizer']}-"
+                f"{binding['scale']}-{binding['truncation']}-{tail}.json")
         return self.root / name
 
     def load(self, binding: dict[str, Any]) -> dict[str, Any] | None:
@@ -503,7 +537,9 @@ def _claim_license() -> dict[str, str]:
             "and does not license reading pseudo-books concatenated from unrelated passages (each new "
             "passage adds vocabulary and topic-switch gaps by construction). Values from different "
             "tokenizers are not comparable. No single descriptor is a quality verdict, and no cut-off is "
-            "calibrated."
+            "calibrated. A reference position compares the whole target with prefixes of longer "
+            "references, which is this kit's own method: the source study measured natural books whole "
+            "within length bins, so positions here are not comparable with its published IQR offsets."
         ),
         "gray_zone": (
             "The source study (arXiv 2612.06971) used one generator (a 7B instruct model from 2024) at "
@@ -528,6 +564,10 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _reject_constant(name: str) -> None:
+    raise ValueError(f"non-finite constant {name} is not allowed")
+
+
 def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[str, Any]]:
     if not ref_dir.is_dir():
         raise AuditError(f"--reference-dir {ref_dir} is not a directory")
@@ -535,8 +575,8 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
     mpath = ref_dir / REFERENCE_MANIFEST
     if mpath.exists():
         try:
-            manifest = json.loads(_read_text(mpath))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            manifest = json.loads(_read_text(mpath), parse_constant=_reject_constant)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
             raise AuditError(f"{REFERENCE_MANIFEST} is unreadable: {exc}") from exc
         if not isinstance(manifest, dict):
             raise AuditError(f"{REFERENCE_MANIFEST} must be a JSON object")
@@ -544,6 +584,11 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
         if declared is not None and declared != tokenizer:
             raise AuditError(f"reference set was built with tokenizer {declared!r}; this run uses "
                              f"{tokenizer!r}, and values from different tokenizers are not comparable")
+        prov = manifest.get("provenance")
+        if prov is not None and (not isinstance(prov, str) or not prov.strip()
+                                 or len(prov) > PROVENANCE_MAX_CHARS):
+            raise AuditError(f"{REFERENCE_MANIFEST} provenance must be a non-empty string of at most "
+                             f"{PROVENANCE_MAX_CHARS} characters")
     files = sorted(p for p in ref_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt")
     return files, manifest
 
@@ -565,48 +610,74 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
     cache = UnitCache(cache_dir, resume)
     tokens = tokenize(text, tokenizer)
     n = len(tokens)
+    target_sha = _sha(text)
+    warnings: list[str] = script_warnings(text)
 
-    refs: list[tuple[str, list]] = []
-    n_skipped = 0
+    files: list[Path] = []
     manifest: dict[str, Any] = {}
     if reference_dir is not None:
         files, manifest = _reference_files(reference_dir, tokenizer)
-        for p in files:
-            rtext = normalize(_read_text(p))
-            rtok = tokenize(rtext, tokenizer)
-            if len(rtok) < n:
-                n_skipped += 1
-                continue
-            refs.append((_sha(rtext), rtok[:n]))
+    total = 1 + len(files)
+    counts = {"computed": 0, "reused": 0}
 
-    units = [(_binding(_sha(text), tokenizer, "full"), tokens)]
-    units += [(_binding(sha, tokenizer, n), rtok) for sha, rtok in refs]
-    total = len(units)
-    blocks = []
-    computed = reused = 0
-    for i, (binding, toks) in enumerate(units, 1):
+    def measure(binding: dict[str, Any], toks: list) -> dict[str, Any]:
         block = cache.load(binding)
         if block is None:
             block = token_descriptors(toks)
             cache.store(binding, block)
-            computed += 1
-            how = "computed"
-        else:
-            reused += 1
-            how = "reused"
-        blocks.append(block)
+            counts["computed"] += 1
+            return block
+        counts["reused"] += 1
+        return block
+
+    def say(i: int, line: str) -> None:
         if progress is not None:
-            progress(f"[unit {i}/{total}] {binding['text_sha256'][:12]} tokens "
-                     f"truncation={binding['truncation']} {how}")
+            progress(f"[unit {i}/{total}] {line}")
+
+    target_block = measure(_binding(target_sha, tokenizer, "full"), tokens)
+    say(1, f"{target_sha[:12]} target truncation=full")
+
+    # References stream one file at a time: read, tokenize, measure, keep only
+    # the flat descriptors, so memory does not grow with the reference set.
+    ref_flats: list[dict[str, float | None]] = []
+    ref_shas: list[str] = []
+    seen = {target_sha}
+    n_skipped = n_target_copies = n_duplicates = 0
+    for i, p in enumerate(files, 2):
+        try:
+            rtext = normalize(_read_text(p))
+            rsha = _sha(rtext)
+            if rsha == target_sha:
+                n_target_copies += 1
+                say(i, f"{rsha[:12]} skipped: same text as the target")
+                continue
+            if rsha in seen:
+                n_duplicates += 1
+                say(i, f"{rsha[:12]} skipped: duplicate of an earlier reference")
+                continue
+            seen.add(rsha)
+            rtok = tokenize(rtext, tokenizer)
+        except (OSError, UnicodeDecodeError) as exc:
+            raise AuditError(f"reference {p.name}: {exc}") from exc
+        if len(rtok) < n:
+            n_skipped += 1
+            say(i, f"{rsha[:12]} skipped: shorter than the target")
+            continue
+        block = measure(_binding(rsha, tokenizer, n), rtok[:n])
+        del rtok
+        ref_flats.append(flatten_descriptors(block))
+        ref_shas.append(rsha)
+        say(i, f"{rsha[:12]} reference truncation={n}")
+    computed, reused = counts["computed"], counts["reused"]
+    total = computed + reused
 
     band = scale_band(words)
     results: dict[str, Any] = {
         "scale_band": band,
         "word_count": words,
         "normalization": NORMALIZATION,
-        "tokens": {"tokenizer": tokenizer, "token_count": n, **blocks[0]},
+        "tokens": {"tokenizer": tokenizer, "token_count": n, **target_block},
     }
-    warnings: list[str] = []
     if band == "short":
         warnings.append("short band (750 to 7,500 words): outside the paper's validated range; "
                         "Heaps spans under a decade and higher-order entropies are undersampled")
@@ -615,14 +686,22 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
                         "length-dependent descriptors compare only against a same-length reference")
     comparison_set: dict[str, Any] = {}
     if reference_dir is not None:
-        target_flat = flatten_descriptors(blocks[0])
-        ref_flats = [flatten_descriptors(b) for b in blocks[1:]]
-        results["reference"] = reference_positions(target_flat, ref_flats, n_skipped)
+        results["reference"] = reference_positions(flatten_descriptors(target_block), ref_flats,
+                                                   n_skipped)
+        results["reference"]["n_skipped_target_copy"] = n_target_copies
+        results["reference"]["n_skipped_duplicate"] = n_duplicates
+        if n_target_copies:
+            warnings.append(f"{n_target_copies} reference file(s) hold the target's own text and "
+                            "were left out")
+        if n_duplicates:
+            warnings.append(f"{n_duplicates} reference file(s) duplicate an earlier reference and "
+                            "were left out; n_used counts distinct texts")
+        # Content digests, sorted: independent of file names and platform.
         comparison_set = {
             "kind": "operator_reference_truncated_to_target_tokens",
             "reference_dir_sha256": hashlib.sha256(
-                "\n".join(sha for sha, _ in refs).encode("utf-8")).hexdigest(),
-            "n_used": len(refs), "n_skipped_short": n_skipped,
+                "\n".join(sorted(ref_shas)).encode("utf-8")).hexdigest(),
+            "n_used": len(ref_flats), "n_skipped_short": n_skipped,
             "truncation_tokens": n, "tokenizer": tokenizer,
             "provenance": manifest.get("provenance", "operator-supplied; not shipped with the kit"),
         }
@@ -719,10 +798,32 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _check_writable(path: str | None) -> str | None:
+    """Fail before any work if an output path cannot be written."""
+    if not path:
+        return None
+    parent = Path(path).resolve().parent
+    if not parent.is_dir():
+        return f"output folder {parent} does not exist"
+    if not os.access(parent, os.W_OK):
+        return f"output folder {parent} is not writable"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    for path in (args.out, args.markdown_out):
+        problem = _check_writable(path)
+        if problem:
+            print(f"error: {problem}", file=sys.stderr)
+            return 2
+    if args.reference_dir and not args.cache_dir and not args.quiet:
+        print("warning: --reference-dir without --cache-dir; an interrupted run starts over "
+              "(add --cache-dir and --resume to keep finished units)", file=sys.stderr)
 
-    old = {s: signal.signal(s, _raise_interrupted) for s in (signal.SIGINT, signal.SIGTERM)}
+    old: dict[int, Any] = {}
+    if threading.current_thread() is threading.main_thread():
+        old = {s: signal.signal(s, _raise_interrupted) for s in (signal.SIGINT, signal.SIGTERM)}
     try:
         envelope = _run(args)
     except Interrupted as exc:
@@ -731,7 +832,7 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     finally:
         for s, h in old.items():
-            signal.signal(s, h)
+            signal.signal(s, h if h is not None else signal.SIG_DFL)
     text = json.dumps(envelope, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

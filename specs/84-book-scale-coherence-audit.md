@@ -4,10 +4,11 @@
 > recur, and how far its meaning keeps moving into new territory or circles
 > back, at stated length scales, against an operator-supplied matched-length
 > reference. Voiceprint only measures and reports (no verdict, no combined
-> score); downstream tools may optimize toward the measures, with the Goodhart
-> cautions in § Downstream use.
+> score). The measures are descriptive; any downstream use is outside the
+> claim license (owner ruling 2026-12-12; see § Downstream use).
 
-- **Status:** Draft (spec only; build not started).
+- **Status:** M1 (token lens) built, draft PR #886; M2 (embedding lens) and M3
+  (replication) not started.
 - **Tier:** near-term for M1 (stdlib token lens); research-grade for M2
   (embedding lens); M3 replication gated.
 - **GPU required:** no for M1; inference-optional for M2 (CPU works; the
@@ -130,7 +131,7 @@ comparison refuses a tokenizer mismatch.
 - *Distribution:* vocabulary size V; type-token ratio V/n; hapax share of
   types V1/V and of tokens V1/n; top-1 and top-10 token shares; Zipf
   exponent (OLS of log10 frequency on log10 rank over types with frequency
-  at least 2; report the negated slope); Heaps exponent (OLS of log10 V(m) on
+  at least 2, which needs at least 3 such types; report the negated slope); Heaps exponent (OLS of log10 V(m) on
   log10 m over up to 32 rounded, deduplicated log-spaced prefix lengths from
   min(1,000, n) to n, n included; needs at least 3 points). Fit R-squared
   values are reported as diagnostics beside each exponent.
@@ -154,8 +155,8 @@ prefixes span less than one decade (n under 10,000).
 **Undefined values are null, never invented.** Any descriptor whose formula
 is undefined on the input gets `value: null` and `status: undefined` with a
 `reason`: redundancy when S0 is 0 (a text of one repeated token), a Zipf or
-Heaps fit with fewer than its required points (Zipf needs at least 2 types
-with frequency 2 or more; Heaps needs 3 prefix points), and recurrence
+Heaps fit with fewer than its required points (Zipf needs at least 3 types
+with frequency 2 or more, as in paper S2.2.4; Heaps needs 3 prefix points), and recurrence
 statistics when no token recurs. No convention such as 0/0 = 0 is applied.
 
 ### M2: semantic lens (embedding tier)
@@ -203,18 +204,30 @@ that the paper found no novelty separation at this scale.
 `--reference-dir DIR` names a folder of operator-supplied `.txt` texts.
 Each reference text at least as long as the target is truncated to the
 target's length (token count for M1, character count for M2) and measured with
-the same settings, following the paper's prefix method. For each descriptor
+the same settings. This is the kit's own method, not the paper's: the paper
+measured natural books whole and standardized them by the median and IQR of
+their length bin, and truncated only the generated runs. Positions here
+therefore compare a whole target with prefixes of longer texts, and are not
+comparable with the paper's published offsets in IQR units; the claim license
+says so. For each descriptor
 the results give the reference median, IQR, the target's position
 (x - median) / IQR, the target's empirical percentile among the references,
 and the number of references used. Fewer than 20 usable references gives
 `status: reference_too_small` and no positions; a descriptor whose reference
 IQR is 0 gets `status: zero_iqr` and no position. Reference texts shorter than
-the target are skipped and counted. An optional `reference.json` in the
+the target are skipped and counted. A reference whose normalized text equals
+the target's, or an earlier reference's, is left out, counted and warned
+about, so the floor of 20 counts distinct texts. References are read,
+measured and released one file at a time, with a progress line per file, so
+memory does not grow with the reference set; a file that cannot be read or
+decoded is reported by name. An optional `reference.json` in the
 folder declares the reference set's `tokenizer` (and, for M2, embedder) and
-`provenance`; a declared tokenizer that differs from the run's is refused
-with `bad_input`. The reference's provenance is the
-operator's responsibility and is echoed (path digest, count) in the claim
-license `comparison_set`. No reference distribution ships with the kit.
+`provenance` (a non-empty string of at most 500 characters; any other value,
+including a non-finite JSON constant, is `bad_input`); a declared tokenizer
+that differs from the run's is refused with `bad_input`. The reference's
+provenance is the operator's responsibility and is echoed with a digest of the
+sorted reference content hashes (independent of file names) and the count in
+the claim license `comparison_set`. No reference distribution ships with the kit.
 
 ### Long-running work: recoverable, visible, continuable
 
@@ -232,13 +245,19 @@ requirements from its first PR, on the `--cache-dir` pattern of
   atomically (temporary file, then rename) under a key that binds the text's
   SHA-256, the lens, the tokenizer id or the embedder's model id, revision and
   dtype, the scale, the truncation length, the normalization id and the
-  script version. Content hash alone is never the key.
+  script version. Content hash alone is never the key. Every binding field
+  is in the file name (normalization and script version through a short
+  digest), so a run under another tokenizer or script version writes its own
+  entries and never overwrites finished ones.
 - **Resume.** `--resume` (requires `--cache-dir`) reuses every unit whose
   stored binding equals the live binding field for field and whose stored
   descriptor block passes the same validation as a fresh result; a mismatched
   or malformed entry is refused with `bad_input`, never silently recomputed
-  or trusted. Without `--resume`, existing entries are ignored and
-  overwritten.
+  or trusted. Because the name carries the binding, a mismatch on resume means
+  an edited or foreign entry, not a routine version change. Without
+  `--resume`, existing entries for the same binding are ignored and
+  overwritten. A reference run without `--cache-dir` warns on stderr that an
+  interrupted run starts over.
 - **Progress.** One line per unit to stderr: unit index, total units, text
   digest prefix, lens and scale, and whether it was computed or reused. The
   envelope reports `units_total`, `units_computed` and `units_reused`.
@@ -286,8 +305,10 @@ requirements from its first PR, on the `--cache-dir` pattern of
   below the floors; pseudo-books concatenated from unrelated passages; quality,
   factual accuracy or comprehension (the paper's own caveat); comparison
   across tokenizers or embedders; reading any one descriptor as a quality
-  verdict. Downstream optimization is allowed (see § Downstream use) and the
-  block says so, with its cautions. Additional caveats carried
+  verdict; positions are not comparable with the paper's IQR offsets (see
+  § Matched-length reference positions). The measures are descriptive and any
+  downstream use is outside the license (owner ruling 2026-12-12). Additional
+  caveats carried
   verbatim in the block: one generator (a 7B instruct model from 2024), high
   sampling temperature, one self-conditioning framework, Project Gutenberg as
   the only natural reference (public-domain, one language, underrepresents
@@ -369,8 +390,9 @@ plugins/setec-voiceprint/scripts/tests/.
     public-domain texts) and a second run with `--resume` give identical
     `results`, the second reporting every unit reused; deleting some cache
     entries and resuming recomputes only those and still gives identical
-    `results`; resuming against a cache written under a different tokenizer
-    or embedder binding, or against a hand-edited entry, returns `bad_input`.
+    `results`; resuming against an entry whose stored binding was changed to
+    another tokenizer or embedder, or whose descriptors were hand-edited,
+    returns `bad_input`. A run under another tokenizer writes separate entries.
     The same contract applies to the M2 lens in its build PR.
 12. **Missing dependency.** `--lens semantic` without sentence-transformers,
     and `--tokenizer cl100k` without tiktoken, each return a
@@ -402,17 +424,17 @@ claim license.
    paragraph lens, on the same unit cache, tests 2, 7, 9 to 12 (M2 parts).
 3. **M3:** replication protocol and receipt, after the operator's go.
 
-## Downstream use: optimizing toward the measures
+## Downstream use
 
-The owner's position (2026-12-11): these measures are a different kind of
-test from AI-text detectors, closer to good writing in general (keep adding
-vocabulary, keep reaching new ideas, don't circle), so it is reasonable for a
-downstream tool to optimize toward them somewhat. Voiceprint stays a
-measurement tool under the fleet split (detection and measurement here,
-revision and optimization in setec-voicewright); nothing in this spec forbids
-a consumer from using a descriptor as a selection score, a reranking signal or
-a training reward. The claim license states that use is permitted and carries
-these cautions:
+**Owner ruling 2026-12-12:** the claim license says only that the measures
+are descriptive and that any downstream use is outside the license; it carries
+no optimization guidance, because this is a detection and measurement surface.
+(The 2026-12-11 position, that a downstream tool may optimize toward these
+measures somewhat, is superseded as far as the license goes.) Voiceprint stays
+a measurement tool under the fleet split (detection and measurement here,
+revision and optimization in setec-voicewright). The notes below are design
+background for a consumer that chooses to use the measures; they are not
+license text and no output carries them:
 
 - **The paper's own warning sign.** The generator that sat closest to the
   natural books was the least conditioned one (local text only), whose text
