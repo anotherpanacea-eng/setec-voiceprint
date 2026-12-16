@@ -194,6 +194,11 @@ def test_zipf_needs_three_recurring_types():
     assert zipf["status"] == "undefined" and zipf["value"] is None
 
 
+def test_equal_frequencies_give_null_zipf_r_squared():
+    zipf = bsc.distribution([f"t{i}" for i in range(9)] * 89)["zipf_exponent"]
+    assert zipf["value"] == 0.0 and zipf["r_squared"] is None
+
+
 def test_order_zero_entropy_is_in_bits():
     pred = bsc.predictability(list("aab") * 400)
     h0 = -(2 / 3) * math.log2(2 / 3) - (1 / 3) * math.log2(1 / 3)
@@ -318,6 +323,13 @@ def test_reference_digest_ignores_file_names(tmp_path):
             == b["claim_license"]["comparison_set"]["reference_dir_sha256"])
 
 
+def test_reference_provenance_null_is_refused(tmp_path):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    ref = _refs(tmp_path, [_prose(700 + i, 1_300) for i in range(20)], {"provenance": None})
+    env = _envelope([str(target), "--reference-dir", str(ref)])
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
 def test_reference_provenance_must_be_a_short_string(tmp_path):
     target = _write(tmp_path, "t.txt", _prose(100, 900))
     ref = _refs(tmp_path, [_prose(500 + i, 1_300) for i in range(20)])
@@ -355,7 +367,9 @@ def test_resume_reuses_every_unit_and_recomputes_only_missing_ones(tmp_path, cap
     argv, cache = _reference_run(tmp_path)
     first = _run(argv)
     assert first["run"] == {"units_total": 21, "units_computed": 21, "units_reused": 0}
-    assert "[unit 21/21]" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "[unit 21/21]" in err
+    assert err.count(" computed") == 21 and " reused" not in err
     entries = sorted(cache.glob("*.json"))
     assert len(entries) == 21 and not list(cache.glob(".tmp-*"))
 
@@ -387,6 +401,51 @@ def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
     entries[1].write_text(json.dumps(entry))
     env = _envelope(argv + ["--resume"])
     assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
+def _rewrite_entry(path: Path, entry: dict) -> None:
+    """Write an entry whose digest matches its (edited) contents, as a careless edit would."""
+    entry["entry_sha256"] = bsc.UnitCache._digest(
+        {"binding": entry["binding"], "descriptors": entry["descriptors"]})
+    path.write_text(json.dumps(entry))
+
+
+def test_resume_refuses_a_hollow_entry_even_with_a_matching_digest(tmp_path):
+    argv, cache = _reference_run(tmp_path)
+    _envelope(argv)
+    path = sorted(cache.glob("*.json"))[0]
+    entry = json.loads(path.read_text())
+    entry["descriptors"]["distribution"] = {}
+    entry["descriptors"]["recurrence"] = {}
+    entry["descriptors"]["predictability"]["orders"] = []
+    assert not bsc._valid_descriptor_block(entry["descriptors"])
+    _rewrite_entry(path, entry)
+    env = _envelope(argv + ["--resume"])
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
+def test_resume_refuses_descriptors_transplanted_from_another_entry(tmp_path):
+    argv, cache = _reference_run(tmp_path)
+    _envelope(argv)
+    a, b = sorted(cache.glob("*.json"))[:2]
+    donor = json.loads(b.read_text())
+    entry = json.loads(a.read_text())
+    entry["descriptors"], entry["entry_sha256"] = donor["descriptors"], donor["entry_sha256"]
+    a.write_text(json.dumps(entry))
+    env = _envelope(argv + ["--resume"])
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+
+
+def test_a_binding_mismatch_names_fields_without_their_contents(tmp_path):
+    argv, cache = _reference_run(tmp_path)
+    _envelope(argv)
+    path = sorted(cache.glob("*.json"))[0]
+    entry = json.loads(path.read_text())
+    entry["binding"]["note"] = "PRIVATE-VALUE-123"
+    path.write_text(json.dumps(entry))
+    env = _envelope(argv + ["--resume"])
+    assert env["reason_category"] == "bad_input"
+    assert "note" in env["reason"] and "PRIVATE-VALUE-123" not in json.dumps(env)
 
 
 def test_resume_without_cache_dir_is_bad_input(tmp_path):
@@ -473,6 +532,33 @@ def test_main_writes_markdown_and_fails_early_on_a_missing_out_folder(tmp_path, 
     assert "Descriptive only" in md.read_text(encoding="utf-8")
     rc = bsc.main([str(target), "--quiet", "--out", str(tmp_path / "missing" / "o.json")])
     assert rc == 2 and "does not exist" in capsys.readouterr().err
+
+
+def test_short_band_warnings_follow_the_measured_statuses(tmp_path):
+    # 5,200 words of "a!" give 10,400 tokens: Heaps spans a decade and no order is undersampled.
+    regular = _envelope([str(_write(tmp_path, "a.txt", "a! " * 5_200))])
+    assert regular["results"]["scale_band"] == "short"
+    assert not [w for w in regular["warnings"] if "Heaps" in w or "undersampled" in w]
+    varied = _envelope([str(_write(tmp_path, "v.txt", _prose(9, 2_000)))])
+    assert [w for w in varied["warnings"] if "Heaps" in w]
+    assert [w for w in varied["warnings"] if "undersampled" in w]
+
+
+def test_main_refuses_outputs_that_alias_an_input_or_each_other(tmp_path, capsys):
+    target = _write(tmp_path, "t.txt", _prose(100, 900))
+    before = target.read_bytes()
+    assert bsc.main([str(target), "--quiet", "--out", str(target)]) == 2
+    assert target.read_bytes() == before
+    short = _write(tmp_path, "s.txt", "too short")
+    assert bsc.main([str(short), "--quiet", "--markdown-out", str(short)]) == 2
+    assert short.read_text() == "too short"
+    same = tmp_path / "o.json"
+    assert bsc.main([str(target), "--quiet", "--out", str(same), "--markdown-out", str(same)]) == 2
+    assert not same.exists()
+    ref = _refs(tmp_path, [_prose(800 + i, 1_300) for i in range(20)])
+    assert bsc.main([str(target), "--quiet", "--reference-dir", str(ref),
+                     "--out", str(ref / "r00.txt")]) == 2
+    assert "would" in capsys.readouterr().err
 
 
 def test_main_returns_130_when_interrupted(tmp_path, monkeypatch):

@@ -183,9 +183,9 @@ def _ols(xs: list[float], ys: list[float]) -> tuple[float, float | None]:
     sxx = sum((x - mx) ** 2 for x in xs)
     sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
     slope = sxy / sxx
-    syy = sum((y - my) ** 2 for y in ys)
-    if syy == 0:
+    if max(ys) == min(ys):  # constant y: R-squared is undefined (float averaging hides syy == 0)
         return slope, None
+    syy = sum((y - my) ** 2 for y in ys)
     intercept = my - slope * mx
     ss_res = sum((y - (intercept + slope * x)) ** 2 for x, y in zip(xs, ys))
     return slope, 1.0 - ss_res / syy
@@ -378,32 +378,61 @@ def token_descriptors(tokens: list) -> dict[str, Any]:
     }
 
 
-def flatten_descriptors(block: dict[str, Any]) -> dict[str, float | None]:
-    """Dotted descriptor name -> value, for every {value, status} descriptor."""
-    flat: dict[str, float | None] = {}
+def iter_descriptors(block: dict[str, Any]):
+    """Yield (dotted name, descriptor) for every {value, status} descriptor."""
     for group in ("distribution", "recurrence"):
         for key, d in block[group].items():
             if isinstance(d, dict) and "value" in d:
-                flat[f"{group}.{key}"] = d["value"]
+                yield f"{group}.{key}", d
     for row in block["predictability"]["orders"]:
         for key in ("conditional_entropy_bits", "redundancy", "entropy_gain_diff_bits"):
             if key in row:
-                flat[f"predictability.order{row['order']}.{key}"] = row[key]["value"]
-    flat["predictability.entropy_slope_per_order_delta"] = (
-        block["predictability"]["entropy_slope_per_order_delta"]["value"])
-    return flat
+                yield f"predictability.order{row['order']}.{key}", row[key]
+    yield ("predictability.entropy_slope_per_order_delta",
+           block["predictability"]["entropy_slope_per_order_delta"])
+
+
+def flatten_descriptors(block: dict[str, Any]) -> dict[str, float | None]:
+    """Dotted descriptor name -> value."""
+    return {name: d["value"] for name, d in iter_descriptors(block)}
+
+
+_DISTRIBUTION_KEYS = frozenset({
+    "vocabulary_size", "type_token_ratio", "hapax_type_share", "hapax_token_share",
+    "top1_token_share", "top10_token_share", "zipf_exponent", "heaps_exponent"})
+_STATUSES = frozenset({"ok", "undefined", "short_range", "plug_in_undersampled"})
+
+
+def _valid_descriptor(d: Any) -> bool:
+    if not isinstance(d, dict) or d.get("status") not in _STATUSES or "value" not in d:
+        return False
+    v = d["value"]
+    if v is None:
+        return d["status"] == "undefined"
+    return (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            and d["status"] != "undefined")
 
 
 def _valid_descriptor_block(block: Any) -> bool:
-    """Same structural check a fresh block passes: the three groups, finite numbers."""
-    if not isinstance(block, dict) or set(block) != {"distribution", "recurrence", "predictability"}:
-        return False
+    """The shape a fresh block has: every descriptor present, a known status, and
+    a finite value or null-with-undefined; orders 0 to MAX_ORDER in sequence."""
     try:
-        flat = flatten_descriptors(block)
+        if not isinstance(block, dict) or set(block) != {"distribution", "recurrence", "predictability"}:
+            return False
+        dist, rec, pred = block["distribution"], block["recurrence"], block["predictability"]
+        if set(dist) != _DISTRIBUTION_KEYS:
+            return False
+        if set(rec) != {"gap_count", "single_occurrence_type_share", *_RECURRENCE_KEYS}:
+            return False
+        orders = pred["orders"]
+        if [row["order"] for row in orders] != list(range(MAX_ORDER + 1)):
+            return False
+        for row in orders[1:]:
+            if "redundancy" not in row or "entropy_gain_diff_bits" not in row:
+                return False
+        return all(_valid_descriptor(d) for _, d in iter_descriptors(block))
     except (KeyError, TypeError, AttributeError):
         return False
-    return all(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)
-                             and math.isfinite(v)) for v in flat.values())
 
 
 # --------------------------------------------------------------------------
@@ -484,12 +513,16 @@ class UnitCache:
             entry = json.loads(_read_text(path))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AuditError(f"cache entry {path.name} is unreadable: {exc}") from exc
-        if not isinstance(entry, dict) or entry.get("binding") != binding:
+        stored = entry.get("binding") if isinstance(entry, dict) else None
+        if not isinstance(stored, dict) or stored != binding:
+            fields = (sorted(k for k in set(stored) | set(binding) if stored.get(k) != binding.get(k))
+                      if isinstance(stored, dict) else ["binding"])
             raise AuditError(f"cache entry {path.name} was written under a different binding "
-                             f"(stored {entry.get('binding') if isinstance(entry, dict) else None!r}, "
-                             f"live {binding!r}); use a fresh --cache-dir or drop --resume")
+                             f"(fields that differ: {', '.join(map(str, fields))}); use a fresh "
+                             "--cache-dir or drop --resume")
         block = entry.get("descriptors")
-        if entry.get("descriptors_sha256") != self._digest(block) or not _valid_descriptor_block(block):
+        if (entry.get("entry_sha256") != self._digest({"binding": binding, "descriptors": block})
+                or not _valid_descriptor_block(block)):
             raise AuditError(f"cache entry {path.name} fails validation (edited or corrupt)")
         return block
 
@@ -497,7 +530,7 @@ class UnitCache:
         if self.root is None:
             return
         entry = {"binding": binding, "descriptors": block,
-                 "descriptors_sha256": self._digest(block)}
+                 "entry_sha256": self._digest({"binding": binding, "descriptors": block})}
         path = self._path(binding)
         fd, tmp = tempfile.mkstemp(prefix=".tmp-", suffix=".json", dir=str(self.root))
         try:
@@ -585,8 +618,8 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
             raise AuditError(f"reference set was built with tokenizer {declared!r}; this run uses "
                              f"{tokenizer!r}, and values from different tokenizers are not comparable")
         prov = manifest.get("provenance")
-        if prov is not None and (not isinstance(prov, str) or not prov.strip()
-                                 or len(prov) > PROVENANCE_MAX_CHARS):
+        if "provenance" in manifest and (not isinstance(prov, str) or not prov.strip()
+                                         or len(prov) > PROVENANCE_MAX_CHARS):
             raise AuditError(f"{REFERENCE_MANIFEST} provenance must be a non-empty string of at most "
                              f"{PROVENANCE_MAX_CHARS} characters")
     files = sorted(p for p in ref_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt")
@@ -620,22 +653,22 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
     total = 1 + len(files)
     counts = {"computed": 0, "reused": 0}
 
-    def measure(binding: dict[str, Any], toks: list) -> dict[str, Any]:
+    def measure(binding: dict[str, Any], toks: list) -> tuple[dict[str, Any], str]:
         block = cache.load(binding)
         if block is None:
             block = token_descriptors(toks)
             cache.store(binding, block)
             counts["computed"] += 1
-            return block
+            return block, "computed"
         counts["reused"] += 1
-        return block
+        return block, "reused"
 
     def say(i: int, line: str) -> None:
         if progress is not None:
             progress(f"[unit {i}/{total}] {line}")
 
-    target_block = measure(_binding(target_sha, tokenizer, "full"), tokens)
-    say(1, f"{target_sha[:12]} target truncation=full")
+    target_block, how = measure(_binding(target_sha, tokenizer, "full"), tokens)
+    say(1, f"{target_sha[:12]} target truncation=full {how}")
 
     # References stream one file at a time: read, tokenize, measure, keep only
     # the flat descriptors, so memory does not grow with the reference set.
@@ -663,11 +696,11 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
             n_skipped += 1
             say(i, f"{rsha[:12]} skipped: shorter than the target")
             continue
-        block = measure(_binding(rsha, tokenizer, n), rtok[:n])
+        block, how = measure(_binding(rsha, tokenizer, n), rtok[:n])
         del rtok
         ref_flats.append(flatten_descriptors(block))
         ref_shas.append(rsha)
-        say(i, f"{rsha[:12]} reference truncation={n}")
+        say(i, f"{rsha[:12]} reference truncation={n} {how}")
     computed, reused = counts["computed"], counts["reused"]
     total = computed + reused
 
@@ -678,12 +711,17 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
         "normalization": NORMALIZATION,
         "tokens": {"tokenizer": tokenizer, "token_count": n, **target_block},
     }
-    if band == "short":
-        warnings.append("short band (750 to 7,500 words): outside the paper's validated range; "
-                        "Heaps spans under a decade and higher-order entropies are undersampled")
-    elif band == "long_form":
-        warnings.append("long_form band: outside the paper's validated range (75,000 words); "
+    if band != "book":
+        warnings.append(f"{band} band: outside the paper's validated range (75,000 words or more); "
                         "length-dependent descriptors compare only against a same-length reference")
+    if target_block["distribution"]["heaps_exponent"]["status"] == "short_range":
+        warnings.append(f"Heaps fit spans under a decade of prefixes (under {HEAPS_DECADE:,} tokens)")
+    undersampled = [row["order"] for row in target_block["predictability"]["orders"]
+                    if row["conditional_entropy_bits"]["status"] == "plug_in_undersampled"]
+    if undersampled:
+        warnings.append("plug-in conditional entropy undersampled at order(s) "
+                        f"{', '.join(map(str, undersampled))} (under {UNDERSAMPLED_BELOW:g} "
+                        "occurrences per context)")
     comparison_set: dict[str, Any] = {}
     if reference_dir is not None:
         results["reference"] = reference_positions(flatten_descriptors(target_block), ref_flats,
@@ -722,15 +760,9 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     lines += [f"Scale band: {res['scale_band']} ({res['word_count']} words, "
               f"{tok['token_count']} {tok['tokenizer']} tokens)", "",
               "| Descriptor | Value | Status |", "|---|---|---|"]
-    for name, value in flatten_descriptors(tok).items():
-        group, _, rest = name.partition(".")
-        node: Any = tok[group]
-        if group == "predictability" and rest.startswith("order"):
-            k, _, key = rest.partition(".")
-            node = node["orders"][int(k[5:])][key]
-        else:
-            node = node[rest]
-        lines.append(f"| {name} | {'n/a' if value is None else value} | {node.get('status')} |")
+    for name, d in iter_descriptors(tok):
+        value = d["value"]
+        lines.append(f"| {name} | {'n/a' if value is None else value} | {d['status']} |")
     ref = res.get("reference")
     if ref:
         lines += ["", f"Reference: {ref['status']}, {ref['n_used']} used, "
@@ -810,13 +842,30 @@ def _check_writable(path: str | None) -> str | None:
     return None
 
 
+def _aliasing_problem(args: argparse.Namespace) -> str | None:
+    """An output must not be the target, sit in the reference folder, or be the other output."""
+    outs = [(flag, Path(p).resolve()) for flag, p in (("--out", args.out),
+                                                      ("--markdown-out", args.markdown_out)) if p]
+    target = Path(args.target).resolve()
+    ref = Path(args.reference_dir).resolve() if args.reference_dir else None
+    for flag, p in outs:
+        if p == target:
+            return f"{flag} names the target file and would overwrite it"
+        if ref is not None and p.parent == ref:
+            return f"{flag} points into --reference-dir and would add to or overwrite a reference"
+    if len(outs) == 2 and outs[0][1] == outs[1][1]:
+        return "--out and --markdown-out name the same file"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    problem = _aliasing_problem(args)
     for path in (args.out, args.markdown_out):
-        problem = _check_writable(path)
-        if problem:
-            print(f"error: {problem}", file=sys.stderr)
-            return 2
+        problem = problem or _check_writable(path)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
     if args.reference_dir and not args.cache_dir and not args.quiet:
         print("warning: --reference-dir without --cache-dir; an interrupted run starts over "
               "(add --cache-dir and --resume to keep finished units)", file=sys.stderr)

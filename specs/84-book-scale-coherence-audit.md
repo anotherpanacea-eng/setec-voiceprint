@@ -253,7 +253,10 @@ requirements from its first PR, on the `--cache-dir` pattern of
   stored binding equals the live binding field for field and whose stored
   descriptor block passes the same validation as a fresh result; a mismatched
   or malformed entry is refused with `bad_input`, never silently recomputed
-  or trusted. Because the name carries the binding, a mismatch on resume means
+  or trusted. Validation requires every descriptor, a known status and every
+  entropy order, and the entry's checksum covers the binding and the
+  descriptors together, so descriptors moved from another entry fail. A
+  binding mismatch names the differing fields, not their values. Because the name carries the binding, a mismatch on resume means
   an edited or foreign entry, not a routine version change. Without
   `--resume`, existing entries for the same binding are ignored and
   overwritten. A reference run without `--cache-dir` warns on stderr that an
@@ -380,9 +383,12 @@ plugins/setec-voiceprint/scripts/tests/.
    doubling n moves the sampled prefixes and the exponent can rise.
 9. **Reference positions.** A reference folder of 20 distinct public-domain
    texts, each longer than the target, gives a finite position and a
-   percentile in [0, 100] for every descriptor with nonzero IQR; 20 copies of
-   one text give `zero_iqr`; 19 usable references give `reference_too_small`;
-   a reference built with a different tokenizer gives `bad_input`.
+   percentile in [0, 100] for every descriptor with nonzero IQR; 20
+   references built as the target followed by distinct tails (so each
+   truncates to the target) give `zero_iqr`; copies of the target and
+   duplicate references are left out, warned and not counted toward the 20;
+   19 usable references give `reference_too_small`; a reference built with a
+   different tokenizer gives `bad_input`.
 10. **Paragraph boundaries survive normalization.** A text of eight
     40-word paragraphs separated by blank lines gives eight paragraph windows
     (and so passes the window floor), with whitespace collapsed inside each.
@@ -427,32 +433,12 @@ claim license.
 ## Downstream use
 
 **Owner ruling 2026-12-12:** the claim license says only that the measures
-are descriptive and that any downstream use is outside the license; it carries
-no optimization guidance, because this is a detection and measurement surface.
-(The 2026-12-11 position, that a downstream tool may optimize toward these
-measures somewhat, is superseded as far as the license goes.) Voiceprint stays
-a measurement tool under the fleet split (detection and measurement here,
-revision and optimization in setec-voicewright). The notes below are design
-background for a consumer that chooses to use the measures; they are not
-license text and no output carries them:
-
-- **The paper's own warning sign.** The generator that sat closest to the
-  natural books was the least conditioned one (local text only), whose text
-  "reads fluently without returning to what it established": high novelty can
-  mean wandering. Pushing novelty up without a coherence check rewards drift.
-- **Cheap ways to move a number.** Vocabulary growth and hapax share rise
-  with rare-word stuffing, name churn and synonym cycling; burstiness rises
-  with clumped repetition; low global similarity rises with topic hopping.
-  Each moves the descriptor without improving the writing.
-- **Keep a held-out check.** A consumer that optimizes on any of these should
-  judge the result on something it did not optimize (readers, a fidelity
-  check, or a descriptor left out of the target), in the spirit of the
-  select/validate split voicewright already uses. Optimize several
-  descriptors jointly and against the matched-length reference band rather
-  than pushing one without limit: the target is the natural range, and
-  overshooting it is its own departure.
-- **Scale still binds.** The measures separate only at the scales in the
-  table above; optimizing a passage-length draft on them optimizes noise.
+are descriptive and that any downstream use is outside the license, because
+this is a detection and measurement surface (revision and optimization live in
+setec-voicewright). One caution for a consumer, not license text: each
+descriptor can be moved cheaply (rare-word stuffing raises vocabulary growth,
+topic hopping raises novelty, and the paper's closest-to-natural generator was
+the one that wandered), so judge any use on something it did not optimize.
 
 ## Out of scope / non-goals
 
