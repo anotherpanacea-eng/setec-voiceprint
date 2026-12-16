@@ -1,6 +1,7 @@
 # argument_register_baselines.yaml — register-matched baselines for ArgScope
 # (the argument_decision_audit surface), per the calibration spec
-# (.argscope-spec/argscope-calibration-SPEC.md §2, §6 C0).
+# (specs/argscope-calibration.md §2, §6 C0; it replaces the never-committed
+# .argscope-spec/argscope-calibration-SPEC.md, keeping its section numbers).
 #
 # Purpose. The audit's paper anchors (Kim et al. 2026, "Argument Collapse",
 # arXiv:2606.01736v3) are PUBLIC-DEBATE-FORUM means — register-bound, a
