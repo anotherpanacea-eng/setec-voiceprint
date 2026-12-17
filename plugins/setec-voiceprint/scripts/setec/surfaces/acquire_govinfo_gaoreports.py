@@ -25,7 +25,7 @@ Selection:
   a per-year cap, so a capped pull spreads across the archive instead of
   exhausting the first year the API returns. The default cap carries a
   thin year's shortfall forward to the later years; a year whose listing
-  failed keeps its share.
+  failed keeps its share, under ``--per-year`` too.
 
 Extraction prefers the report's text/HTML rendition and falls back to the
 PDF text layer. Cleaning follows the rendition's real layout (trimmed live
@@ -33,17 +33,20 @@ samples are the test fixtures): it cuts the abstract, "Indexing Terms" block
 and notice box; the cover, abbreviations and contents pages; the agency
 comment letters and the contacts-and-staff, bibliography and
 related-products sections; the "GAO's Mission" trailer; staff contact
-paragraphs and the signature; footnotes the page cites, above a page
-footer; and rule lines with their outline tags, folios, running heads and
-markers. Hard wraps are then
-reflowed into paragraphs by the shared ``acquisition_core.reflow_hard_wraps``,
-and the sidecar records the shared ``paragraph_qc`` counts. The footnote,
-appendix and agency-letter recognizers remove text only on strong evidence
-and keep anything ambiguous. The recognizers are documented in
-``references/acquire-govinfo-gaoreports-boundaries.md``. A report whose
-cleaning removes more than 40% of its extracted words, or all of them (the
-shared ``acquisition_core.over_cleaning`` guard), is refused as
-``over-cleaned``.
+paragraphs and the signature; footnotes cited by a superscript reference,
+above a page footer; and rule lines with their outline tags, folios,
+running heads and markers. Hard wraps are then reflowed into paragraphs by
+the shared ``acquisition_core.reflow_hard_wraps``, and the sidecar records
+the shared ``paragraph_qc`` counts. The cleaners act only on unambiguous
+forms: some furniture left in the text is acceptable, lost body prose is
+not. The recognizers are documented in
+``references/acquire-govinfo-gaoreports-boundaries.md``. The shared
+``acquisition_core.over_cleaning`` guard refuses a report as
+``over-cleaned`` when cleaning removes more than 40% of its extracted words,
+all of them, or every substantive paragraph of the report body (the text
+before the first appendix). The sidecar's ``cleaning`` record gives the
+words removed by category. A refusal is logged in the output directory and
+checked again by later runs, so a met cap cannot clear it.
 
 Rate limits and failures: an HTTP 429 is retried for the same URL after a
 backoff that doubles each time; after ``--max-429`` consecutive 429s the run
@@ -76,7 +79,10 @@ Resume: output is per report and atomic. A rerun skips packages that
 already have a sidecar in the output directory (repairing a missing
 manifest row from the sidecar, after dropping a row cut off by a kill) and
 treats ``--max-items`` / ``--per-year`` as totals for the output directory.
-A refused package is evaluated again.
+A refused package is evaluated again. An over-cleaning refusal is also
+kept in ``over_cleaned_refusals.jsonl`` in the output directory, and a run
+that does not reach the package (its caps are met) fetches and checks it
+again before it exits.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/
 <register>/<persona>/`` and the shared privacy guard refuses paths outside
@@ -112,12 +118,15 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_govinfo_gaoreports"
-SCRAPER_VERSION = "1.2"
+SCRAPER_VERSION = "1.3"
 
 GOVINFO_API_BASE = "https://api.govinfo.gov"
 GOVINFO_API_HOST = "api.govinfo.gov"
 COLLECTION = "GAOREPORTS"   # fixed: the cleaner, author and register are GAO's
 PACKAGE_PREFIX = "GAOREPORTS-"
+_PACKAGE_ID_RE = re.compile(re.escape(PACKAGE_PREFIX) + r"[A-Za-z0-9._\-]+")
+# Over-cleaning refusals, one row per verdict, in the output directory.
+REFUSAL_LOG_NAME = "over_cleaned_refusals.jsonl"
 DEFAULT_SINCE = "1990-01-01"
 DEFAULT_UNTIL = "2008-12-31"
 DEMO_KEY = "DEMO_KEY"  # rate-limited api.data.gov shared key
@@ -186,6 +195,13 @@ class Rendition:
 class CleanResult:
     text: str
     stats: dict[str, Any] = field(default_factory=dict)
+    # Words removed by category (acquisition_core.CLEANING_CATEGORIES).
+    removed: dict[str, int] = field(default_factory=dict)
+    # The report body for the guard: the text after the front matter and
+    # before the first appendix heading.
+    body: str = ""
+    # The over-cleaning guard's refusal, else None (check_cleaning).
+    over_cleaned: str | None = None
 
 
 @dataclass
@@ -483,16 +499,60 @@ _INLINE_TAGS = (
 )
 
 
+# The mark a superscript footnote reference leaves in the text: its number
+# between two private-use characters. It is the footnote step's only
+# evidence, so a number in plain text ("table II.12", "29 C.F.R. 1910.12",
+# "concedes.12", an unwrapped section link) never is. The cleaner removes
+# the marks after that step. The CRS legacy route uses the same rule.
+_REF_MARK = "\ue000{n}\ue001"
+_REF_MARK_RE = re.compile(r"\ue000\d{1,3}\ue001")
+_REF_TEXT_RE = re.compile(r"^\[?\*?\d{1,3}\]?$")
+
+
+def _mark_footnote_references(soup: Any) -> None:
+    """Replace each superscript footnote reference with its ``_REF_MARK``:
+    a superscript number right after punctuation ("estimates.<sup>1</sup>"),
+    or a link to a fragment of the page whose text is a number and which is
+    set as a superscript. A same-page link that is not a superscript (a
+    section cross-reference), or a superscript after a letter or digit (an
+    exponent), is left to be unwrapped as text."""
+    from bs4 import NavigableString  # type: ignore
+
+    for a in soup.find_all("a"):
+        text = a.get_text(" ", strip=True)
+        if (str(a.get("href") or "").startswith("#") and _REF_TEXT_RE.match(text)
+                and (a.find_parent("sup") is not None or a.find("sup") is not None)):
+            a.replace_with(_REF_MARK.format(n=re.sub(r"\D", "", text)))
+    for sup in soup.find_all("sup"):
+        text = sup.get_text(strip=True)
+        prev = sup.previous_sibling
+        if (_REF_TEXT_RE.match(text) and isinstance(prev, NavigableString)
+                and re.search(r"[.,;:!?\"'”’)\]]$", str(prev))):
+            sup.replace_with(_REF_MARK.format(n=re.sub(r"\D", "", text)))
+
+
+def _beside_br(tag: Any, side: str) -> bool:
+    """Whether the nearest sibling of ``tag`` on ``side`` (``previous_sibling``
+    or ``next_sibling``) that is not whitespace is a ``<br>``."""
+    from bs4 import NavigableString  # type: ignore
+
+    sib = getattr(tag, side)
+    while isinstance(sib, NavigableString) and not sib.strip():
+        sib = getattr(sib, side)
+    return getattr(sib, "name", None) == "br"
+
+
 def rendition_text(payload: str) -> tuple[str, bool]:
     """Decode a text/HTML rendition to ``(text, hard_wrapped)``.
 
     GovInfo text renditions wrap the report in ``<pre>``; that whitespace is
     preserved verbatim (column layout is evidence for table detection). Other
     HTML goes through the shared extractor and is treated as already
-    paragraph-per-line. Inline elements are unwrapped first, and a ``<br>``
-    or a source newline becomes a space, so each block reaches the cleaner
-    as one line: a wrapped heading stays whole and "<b>60</b>" stays in its
-    sentence. Plain text is returned as-is.
+    paragraph-per-line. Each superscript footnote reference is replaced by
+    its ``_REF_MARK``, then inline elements are unwrapped, so "<b>60</b>"
+    stays in its sentence. Two or more ``<br>`` in a row are a paragraph
+    break; a single ``<br>`` or a source newline is a space, so a heading
+    wrapped with one stays whole. Plain text is returned as-is.
     """
     if not _HTML_SNIFF_RE.search(payload[:8192]):
         return payload, True
@@ -508,10 +568,14 @@ def rendition_text(payload: str) -> tuple[str, bool]:
     for selector in DEFAULT_STRIP_SELECTORS:
         for tag in soup.select(selector):
             tag.decompose()
+    _mark_footnote_references(soup)
     for tag in soup.find_all(_INLINE_TAGS):
         tag.unwrap()
+    # A <br> kept as an element splits the text around it onto lines of
+    # their own; one replaced by a space joins it.
     for tag in soup.find_all("br"):
-        tag.replace_with(" ")
+        if not (_beside_br(tag, "previous_sibling") or _beside_br(tag, "next_sibling")):
+            tag.replace_with(" ")
     # Outside <pre>, HTML whitespace collapses: a newline is only a space.
     text, _title = ac.html_to_text(re.sub(r"[ \t\r\n\f]+", " ", str(soup)))
     return text, False
@@ -597,14 +661,23 @@ _BACK_SECTION = (
 # The audited agency's letter on the draft, reprinted as an appendix: another
 # author's prose. 1990s: "COMMENTS FROM THE DEPARTMENT OF ..." above a tagged
 # rule; 2000s: "Appendix II: Comments from the Social Security Administration".
-_COMMENTS_SECTION = r"Comments\s+from\s+\S.*"
+# The agency name is the whole rest of the heading: capitalised words joined
+# by a lowercase "of", "the", "and", "for", "on", "in", "to", "at" or "&".
+# It is matched case-sensitively inside the case-blind heading patterns, so a
+# line on which prose runs on after the name ("... Widgets Thank you for the
+# opportunity"), or that stops on a joining word, is not a heading.
+_AGENCY_WORD = r"[A-Z(][\w.,'’&()/-]*"
+_AGENCY = (r"(?-i:" + _AGENCY_WORD + r"(?:\s+(?:(?:of|the|and|for|on|in|to|at|&)\s+)*"
+           + _AGENCY_WORD + r")*)")
+_COMMENTS_SECTION = r"Comments\s+from\s+(?:the\s+)?" + _AGENCY
 # Sections dropped in the 1990s format: the heading block above a tagged rule.
 _RULED_DROP_RE = re.compile(
     r"(?i)^(?:Cover|Abbreviations|" + _BACK_SECTION + r"|" + _COMMENTS_SECTION + r")$"
 )
-# Back-matter section headings in the 2000s format (whole line). A comment
-# letter counts only with its "Appendix N:" prefix, so a body line that opens
-# with "Comments from" is not taken for a heading.
+# Back-matter section headings in the 2000s format: the whole line, a block of
+# its own in structured HTML. A comment letter counts only with its
+# "Appendix N:" prefix, so a body line that opens with "Comments from" is not
+# taken for a heading.
 _BACK_HEADING_RE = re.compile(
     r"(?i)^(?:(?:Appendix\s+[IVXLC]+:\s*)?" + _BACK_SECTION
     + r"|Appendix\s+[IVXLC]+:\s*" + _COMMENTS_SECTION + r")$"
@@ -634,14 +707,6 @@ _SIGNOFF_RE = re.compile(
 _GAO_BULLET_RE = re.compile(r"^\s*o\s+(?=\S)")
 # A footnote's first line at the foot of a page: "1 See the source ...".
 _FOOTNOTE_START_RE = re.compile(r"^(\d{1,3})\s+[A-Z\"“'(]")
-# The body's reference to a footnote: its number glued to punctuation that
-# follows a lowercase letter, a closing quote or bracket, or a four-digit
-# year, with the next sentence or the end of the page after it ("estimates.1
-# Officials", "September 2004.2"). A label such as "table II.12" or "figure
-# A.3", a decimal ("2.5", "$1.50"), or a number the sentence runs on past is
-# not one.
-_FOOTNOTE_REF_LEAD = r"(?:[a-z\"'”’)\]]|(?<!\d)\d{4})[.,;:!?\"'”’)\]]+"
-_FOOTNOTE_REF_TAIL = r"(?=\s+[^a-z\s]|\s*$)"
 
 FRONT_SEARCH_LINES = 600   # the notice box sits under the abstract and index terms
 BOX_MAX_LINES = 40
@@ -659,6 +724,15 @@ def _blank(line: str) -> bool:
     return line == _PAGE_MARK or not line.strip()
 
 
+def _count(text: str) -> int:
+    """Words as the over-cleaning guard counts them."""
+    return len(re.findall(r"\S+", text))
+
+
+def _words(lines: list[str]) -> int:
+    return sum(_count(line) for line in lines if line != _PAGE_MARK)
+
+
 def _number_variants(numbers: list[str]) -> set[str]:
     out: set[str] = set()
     for n in numbers:
@@ -668,20 +742,25 @@ def _number_variants(numbers: list[str]) -> set[str]:
     return out
 
 
-def _replace_ranges(lines: list[str], ranges: list[tuple[int, int]]) -> list[str]:
-    """Replace each ``[start, end)`` range with one page mark."""
+def _replace_ranges(
+    lines: list[str], ranges: list[tuple[int, int, str]],
+) -> tuple[list[str], Counter]:
+    """Replace each ``[start, end, category)`` range with one page mark, and
+    count the words each category lost (an overlap counts once)."""
     out: list[str] = []
+    lost: Counter = Counter()
     pos = 0
-    for start, end in sorted(ranges):
+    for start, end, category in sorted(ranges):
         if start < pos:
             start = pos
         if start >= end:
             continue
         out.extend(lines[pos:start])
         out.append(_PAGE_MARK)
+        lost[category] += _words(lines[start:end])
         pos = end
     out.extend(lines[pos:])
-    return out
+    return out, lost
 
 
 def _drop_front_matter(lines: list[str]) -> tuple[list[str], dict[str, Any]]:
@@ -716,11 +795,12 @@ def _trim_trailer(lines: list[str]) -> tuple[list[str], bool]:
     return lines[:idx], True
 
 
-def _ruled_headings(lines: list[str]) -> list[tuple[int, str, str]]:
-    """``(heading_start, level, heading_text)`` for each tagged rule line.
+def _ruled_headings(lines: list[str]) -> list[tuple[int, str, str, str]]:
+    """``(heading_start, level, heading_text, tag)`` for each tagged rule line.
 
     The heading is the run of up to four non-blank lines directly above the
-    rule ("GAO CONTACTS AND STAFF" / "ACKNOWLEDGMENTS").
+    rule ("GAO CONTACTS AND STAFF" / "ACKNOWLEDGMENTS"); the tag is the
+    rule's outline tag ("Appendix XIII").
     """
     out = []
     for r, line in enumerate(lines):
@@ -732,8 +812,36 @@ def _ruled_headings(lines: list[str]) -> list[tuple[int, str, str]]:
                and not _RULE_RE.match(lines[start - 1].strip())):
             start -= 1
         heading = " ".join(lines[k].strip() for k in range(start, r))
-        out.append((start, m.group(1), heading))
+        out.append((start, m.group(1), heading, m.group(2)))
     return out
+
+
+def _back_matter_start(lines: list[str]) -> int:
+    """Index of the first appendix heading, where the back matter starts: a
+    line that opens ``Appendix N:`` or (1990s) the heading above an ``=``
+    rule tagged ``Appendix N``. ``len(lines)`` when there is none.
+
+    The over-cleaning guard's report body ends here. A back-matter heading
+    without an appendix number ("Bibliography", "Related GAO Products") does
+    not end it, so such a heading misread above the letter, which takes the
+    letter with it, leaves the letter in the body the guard checks.
+    """
+    ruled = (start for start, level, _heading, tag in _ruled_headings(lines)
+             if level == "=" and tag.lower().startswith("appendix"))
+    plain = (i for i, line in enumerate(lines) if _APPENDIX_HEADING_RE.match(line.strip()))
+    return min(next(ruled, len(lines)), next(plain, len(lines)))
+
+
+def _section_category(heading: str) -> str:
+    """The cleaning category a dropped section's words are counted under."""
+    low = heading.lower()
+    if low == "cover":
+        return "cover"
+    if low == "abbreviations":
+        return "contents"
+    if "comments from" not in low and re.search(r"contacts?\b|acknowledg|contributors", low):
+        return "contacts"
+    return "back_matter"   # agency letters, bibliography, related products
 
 
 def _back_heading_lines(lines: list[str], i: int) -> int:
@@ -749,35 +857,40 @@ def _back_heading_lines(lines: list[str], i: int) -> int:
     return 0
 
 
-def _drop_sections(lines: list[str], *, contents_kept: bool) -> tuple[list[str], list[str]]:
+def _drop_sections(
+    lines: list[str], *, contents_kept: bool,
+) -> tuple[list[str], list[str], Counter]:
     """Drop the cover, abbreviations and back-matter sections: agency comment
     letters, GAO contacts and staff acknowledgments, bibliography, related
-    GAO products.
+    GAO products. Returns the lines, the dropped headings and the words
+    dropped by cleaning category.
 
     1990s format: a section runs from its heading to the next heading of the
     same or a higher level. A cover or abbreviations section with no later
     heading is kept rather than run to the end of the text. 2000s format
     (no tagged rules): a back-matter heading anywhere in the text runs to the
     next ``Appendix N:`` (or ``APPENDIX N:``) or back-matter heading, else to
-    the end. The contents page, which lists the appendices, is dropped
-    before this step. When it was kept instead (``contents_kept``: no
-    recognized end), a listed appendix cannot be told from the appendix
-    itself, so the 2000s scan does not run and the back matter stays.
+    the end. A heading counts only as a whole line (``_back_heading_lines``),
+    never as the start of a line that runs on into prose. The contents page,
+    which lists the appendices, is dropped before this step. When it was
+    kept instead (``contents_kept``: no recognized end), a listed appendix
+    cannot be told from the appendix itself, so the 2000s scan does not run
+    and the back matter stays.
     """
     dropped: list[str] = []
-    ranges: list[tuple[int, int]] = []
+    ranges: list[tuple[int, int, str]] = []
     heads = _ruled_headings(lines)
     if heads:
-        for idx, (start, level, heading) in enumerate(heads):
+        for idx, (start, level, heading, _tag) in enumerate(heads):
             if not _RULED_DROP_RE.match(heading):
                 continue
-            end = next((s for s, lvl, _h in heads[idx + 1:]
+            end = next((s for s, lvl, _h, _t in heads[idx + 1:]
                         if level == "-" or lvl == "="), None)
             if end is None:
                 if heading.lower() in ("cover", "abbreviations"):
                     continue
                 end = len(lines)
-            ranges.append((start, end))
+            ranges.append((start, end, _section_category(heading)))
             dropped.append(heading.lower())
     elif not contents_kept:
         i = 0
@@ -791,10 +904,12 @@ def _drop_sections(lines: list[str], *, contents_kept: bool) -> tuple[list[str],
                     _APPENDIX_HEADING_RE.match(lines[j].strip())
                     or _back_heading_lines(lines, j)):
                 j += 1
-            ranges.append((i, j))
-            dropped.append(" ".join(line.strip() for line in lines[i:i + size]).lower())
+            heading = " ".join(line.strip() for line in lines[i:i + size])
+            ranges.append((i, j, _section_category(heading)))
+            dropped.append(heading.lower())
             i = j
-    return _replace_ranges(lines, ranges), dropped
+    kept, lost = _replace_ranges(lines, ranges)
+    return kept, dropped, lost
 
 
 def _first_index(lines: list[str], pattern: re.Pattern[str], start: int, stop: int) -> int | None:
@@ -810,29 +925,31 @@ def _contents_end(line: str) -> bool:
                 or (s != "GAO" and _LETTERHEAD_RE.match(s)))
 
 
-def _drop_contents(lines: list[str], front_cut: bool) -> tuple[list[str], str, int]:
+def _drop_contents(lines: list[str], front_cut: bool) -> tuple[list[str], str, int, int]:
     """Drop a front table of contents. It ends at the abbreviations heading,
     the letterhead or a bare ``Letter`` heading (the 2000s contents list
     "Letter 1", so a bare "Letter" never appears there).
 
     When the notice box was cut, the lines between it and "Contents" are the
     cover page, with any Highlights page, and go too. A Highlights page
-    anywhere else is kept. Returns ``(lines, status, cover_lines_dropped)``.
+    anywhere else is kept. Returns ``(lines, status, cover_lines_dropped,
+    cover_words_dropped)``.
     """
     n = len(lines)
     start = _first_index(lines, _CONTENTS_RE, 0, int(n * 0.4) + 1)
     if start is None:
-        return lines, "absent", 0
+        return lines, "absent", 0, 0
     end = next((i for i in range(start + 1, min(n, start + 400))
                 if _contents_end(lines[i])), None)
     if end is None:
-        return lines, "unbounded_retained", 0
+        return lines, "unbounded_retained", 0, 0
     head = lines[:start]
-    cover = 0
+    cover = cover_words = 0
     if front_cut and start <= COVER_MAX_LINES:
         cover = sum(1 for line in head if not _blank(line))
+        cover_words = _words(head)
         head = []
-    return head + [_PAGE_MARK] + lines[end:], "dropped", cover
+    return head + [_PAGE_MARK] + lines[end:], "dropped", cover, cover_words
 
 
 def _abbreviation_entry(line: str) -> bool:
@@ -946,18 +1063,18 @@ def _drop_contacts(lines: list[str]) -> tuple[list[str], dict[str, int]]:
     return ["" if i in drop else line for i, line in enumerate(lines)], stats
 
 
-def _pop_footnotes(out: list[str], page_start: int) -> int:
+def _pop_footnotes(out: list[str], page_start: int) -> list[str]:
     """Drop the footnote block that ends the page ``out[page_start:]`` (the
-    lines above a page footer) and return how many lines went.
+    lines above a page footer) and return the lines that went.
 
     Walking up, footnote starts must count down by one ("2 ...", above it
     "1 ..."), with at most ``FOOTNOTE_MAX_CONTINUATION`` wrapped or blank
     lines between two. The cut begins at the earliest start whose number the
-    page above it cites, so a body line that opens with a number stays
-    unless the page cites that number. The walk is the CRS legacy route's.
-    The citation must have the reference's own shape (``_FOOTNOTE_REF_LEAD``,
-    ``_FOOTNOTE_REF_TAIL``), so a numbered label such as "table II.12" is no
-    evidence.
+    page above it cites with a superscript reference (its ``_REF_MARK``),
+    and nothing else: a number in plain text is no evidence, so a body line
+    that opens with a number stays, and in a text or PDF rendition, which
+    has no superscripts, every footnote stays. The walk is the CRS legacy
+    route's.
     """
     starts: list[tuple[int, int]] = []
     expected: int | None = None
@@ -973,19 +1090,22 @@ def _pop_footnotes(out: list[str], page_start: int) -> int:
         else:
             pending += 1
     for cut, n in reversed(starts):
-        if re.search(_FOOTNOTE_REF_LEAD + str(n) + _FOOTNOTE_REF_TAIL,
-                     " ".join(out[page_start:cut])):
-            dropped = sum(1 for line in out[cut:] if not _blank(line))
+        if _REF_MARK.format(n=n) in "\n".join(out[page_start:cut]):
+            dropped = out[cut:]
             del out[cut:]
             return dropped
-    return 0
+    return []
 
 
-def _drop_furniture(lines: list[str], numbers: list[str]) -> tuple[list[str], dict[str, int]]:
+def _drop_furniture(
+    lines: list[str], numbers: list[str],
+) -> tuple[list[str], dict[str, int], int]:
     """Replace page furniture with blanks or page marks; count what went. A
-    page footer takes the page's cited footnotes with it."""
+    page footer takes the page's cited footnotes with it. Returns the lines,
+    the counts and the words removed as footnotes."""
     stats = {"furniture_lines_dropped": 0, "running_head_lines_dropped": 0,
              "footnote_lines_dropped": 0}
+    footnote_words = 0
     variants = _number_variants(numbers)
 
     def head_candidate(s: str) -> bool:
@@ -1009,7 +1129,9 @@ def _drop_furniture(lines: list[str], numbers: list[str]) -> tuple[list[str], di
         if (_PAGE_ONLY_RE.match(s) or _PAGE_FOOTER_RE.match(s)
                 or _FOOTER_PAGE_LAST_RE.match(s)):
             stats["furniture_lines_dropped"] += 1
-            stats["footnote_lines_dropped"] += _pop_footnotes(out, page_start)
+            block = _pop_footnotes(out, page_start)
+            stats["footnote_lines_dropped"] += sum(1 for b in block if not _blank(b))
+            footnote_words += _words(block)
             out.append(_PAGE_MARK)
             page_start = len(out)
             continue
@@ -1026,7 +1148,7 @@ def _drop_furniture(lines: list[str], numbers: list[str]) -> tuple[list[str], di
             out.append("")
             continue
         out.append(line.rstrip())
-    return out, stats
+    return out, stats, footnote_words
 
 
 def clean_gao_text(raw: str, numbers: list[str], *, wrapped: bool = True) -> CleanResult:
@@ -1037,38 +1159,72 @@ def clean_gao_text(raw: str, numbers: list[str], *, wrapped: bool = True) -> Cle
     ("GAO's Mission" onward); the contents page, which lists the appendices
     and so goes before them; cover, abbreviations and back-matter sections;
     the abbreviations list; staff contact paragraphs and the signature; then
-    footnotes above a page footer, rule lines, folios, running heads and
-    markers.
+    footnotes a superscript reference cites, above a page footer, rule
+    lines, folios, running heads and markers; then the references' marks.
 
     A page break reaches the reflow as a blank line, which it bridges only
     when the sentence plainly runs on. ``wrapped=False`` (structured HTML,
     one paragraph per line) puts a blank line after every line before the
     steps run, so each paragraph is its own block and the reflow joins lines
     only across such a run-on.
+
+    The result also gives the words each step removed, by cleaning category
+    (``removed``; they add up to the words removed), and the report body for
+    the guard (``body``): the text left after the front matter and contents
+    steps, up to the first appendix heading (``_back_matter_start``).
     """
     text = raw.replace("\r\n", "\n").replace("\r", "\n").expandtabs(8)
     text = text.replace("\f", "\n" + _PAGE_MARK + "\n")
     if not wrapped:
         text = re.sub(r"\n+", "\n\n", text)
     lines = text.split("\n")
-    lines, stats = _drop_front_matter(lines)
-    lines, stats["trailer_trimmed"] = _trim_trailer(lines)
-    lines, stats["contents_status"], stats["cover_lines_dropped"] = _drop_contents(
+    removed = dict.fromkeys(ac.CLEANING_CATEGORIES, 0)
+
+    def count(category: str, before: list[str], after: list[str], other: int = 0) -> list[str]:
+        """Count the words ``before`` lost on the way to ``after`` (less
+        ``other``, counted elsewhere) under ``category``."""
+        removed[category] += _words(before) - _words(after) - other
+        return after
+
+    def unpage(part: list[str]) -> str:
+        return "\n".join(
+            "" if line == _PAGE_MARK else _GAO_BULLET_RE.sub("• ", line) for line in part
+        )
+
+    kept, stats = _drop_front_matter(lines)
+    lines = count("cover", lines, kept)
+    kept, stats["trailer_trimmed"] = _trim_trailer(lines)
+    lines = count("back_matter", lines, kept)
+    kept, stats["contents_status"], stats["cover_lines_dropped"], cover_words = _drop_contents(
         lines, front_cut=stats["front_matter_status"] == "dropped_through_box")
-    lines, stats["sections_dropped"] = _drop_sections(
+    removed["cover"] += cover_words
+    lines = count("contents", lines, kept, cover_words)
+    body = _REF_MARK_RE.sub("", unpage(lines[:_back_matter_start(lines)]))
+    lines, stats["sections_dropped"], lost = _drop_sections(
         lines, contents_kept=stats["contents_status"] == "unbounded_retained")
-    lines, stats["abbreviation_lines_dropped"] = _drop_abbreviations(lines)
-    lines, contact = _drop_contacts(lines)
+    for category, words in lost.items():
+        removed[category] += words
+    kept, stats["abbreviation_lines_dropped"] = _drop_abbreviations(lines)
+    lines = count("contents", lines, kept)
+    kept, contact = _drop_contacts(lines)
     stats.update(contact)
-    lines, furniture = _drop_furniture(lines, numbers)
+    lines = count("contacts", lines, kept)
+    kept, furniture, footnote_words = _drop_furniture(lines, numbers)
     stats.update(furniture)
-    body = "\n".join(
-        "" if line == _PAGE_MARK else _GAO_BULLET_RE.sub("• ", line) for line in lines
-    )
-    paragraphs = [p for p in ac.reflow_hard_wraps(body).split("\n\n") if p.strip()]
-    kept = [p for p in paragraphs if not _COPYRIGHT_RE.match(p)]
-    stats["copyright_notice_dropped"] = len(paragraphs) - len(kept)
-    return CleanResult(text="\n\n".join(kept).strip(), stats=stats)
+    removed["footnotes"] += footnote_words
+    lines = count("furniture", lines, kept, footnote_words)
+    marked = unpage(lines)
+    unmarked = _REF_MARK_RE.sub("", marked)   # the references themselves
+    removed["footnotes"] += _count(marked) - _count(unmarked)
+    reflowed = ac.reflow_hard_wraps(unmarked)
+    removed["furniture"] += _count(unmarked) - _count(reflowed)
+    paragraphs = [p for p in reflowed.split("\n\n") if p.strip()]
+    notices = [p for p in paragraphs if _COPYRIGHT_RE.match(p)]
+    stats["copyright_notice_dropped"] = len(notices)
+    removed["cover"] += sum(_count(p) for p in notices)
+    kept_paragraphs = [p for p in paragraphs if not _COPYRIGHT_RE.match(p)]
+    return CleanResult(text="\n\n".join(kept_paragraphs).strip(), stats=stats,
+                       removed=removed, body=body)
 
 
 # ---- Discovery ----------------------------------------------------
@@ -1091,7 +1247,7 @@ def iter_year_packages(
     for pkg in _iter_pages(url, fetcher, options.api_key, "packages", on_error, guard):
         package_id = str(pkg.get("packageId") or "").strip()
         # Malformed, or outside the collection: never fetched or emitted.
-        if not re.fullmatch(re.escape(PACKAGE_PREFIX) + r"[A-Za-z0-9._\-]+", package_id):
+        if not _PACKAGE_ID_RE.fullmatch(package_id):
             continue
         yield PackageRef(
             package_id=package_id,
@@ -1342,6 +1498,53 @@ def _append_manifest(piece: ac.AcquiredPiece, text_path: Path, package_id: str,
     ac.append_manifest_entry(options.manifest_path, entry, fsync=True)
 
 
+# A report refused as over-cleaned leaves no sidecar, so a rerun whose caps
+# are met would never read it again and would exit 0. Each verdict on such a
+# report is a row of the refusal log in the output directory; a package's
+# last row stands, and ``run`` checks every standing refusal again.
+
+
+def load_refusals(options: ProcessOptions) -> dict[str, dict[str, Any]]:
+    """The output directory's standing over-cleaning refusals, by package id."""
+    last: dict[str, dict[str, Any]] = {}
+    for row in _read_jsonl(options.output_dir / REFUSAL_LOG_NAME):
+        pid = row.get("package_id")
+        if isinstance(pid, str) and _PACKAGE_ID_RE.fullmatch(pid):
+            last[pid] = row
+    return {pid: row for pid, row in last.items() if row.get("refused") is True}
+
+
+def _log_verdict(options: ProcessOptions, row: dict[str, Any]) -> None:
+    """Append one verdict to the refusal log (not in a dry run), after
+    dropping a row cut off by a kill."""
+    if options.dry_run:
+        return
+    path = options.output_dir / REFUSAL_LOG_NAME
+    ac.end_manifest_on_newline(path)
+    ac.append_manifest_entry(path, row, fsync=True)
+
+
+def _refusal_row(ref: PackageRef, url: str, detail: str) -> dict[str, Any]:
+    return {
+        "package_id": ref.package_id, "refused": True, "url": url, "detail": detail,
+        "title": ref.title, "date": ref.date.isoformat() if ref.date else None,
+        "selection_year": ref.selection_year, "type_fields": list(ref.type_fields),
+    }
+
+
+def _ref_from_refusal(row: dict[str, Any]) -> PackageRef:
+    pid = row["package_id"]
+    year = row.get("selection_year")
+    types = row.get("type_fields")
+    return PackageRef(
+        package_id=pid, title=str(row.get("title") or ""),
+        date=ac.parse_iso_date(row.get("date")),
+        selection_year=year if isinstance(year, int) else 0,
+        numbers=(report_number_from_package(pid),),
+        type_fields=tuple(t for t in types if isinstance(t, str)) if isinstance(types, list) else (),
+    )
+
+
 # ---- Per-report processing ----------------------------------------
 
 
@@ -1349,6 +1552,20 @@ def gao_author(date: _dt.date | None) -> str:
     if date is not None and date < GAO_RENAME_DATE:
         return AUTHOR_BEFORE_RENAME
     return AUTHOR_AFTER_RENAME
+
+
+def check_cleaning(report: FetchedReport) -> CleanResult:
+    """Clean the report's rendition and run the shared over-cleaning guard
+    on it: more than ``MAX_CLEANING_LOSS`` of the extracted words removed,
+    none left, or no substantive paragraph of the report body left. The
+    refusal, with the words removed by category, is ``over_cleaned``."""
+    rendition = report.rendition
+    assert rendition is not None
+    clean = clean_gao_text(rendition.text, list(report.numbers), wrapped=rendition.wrapped)
+    clean.over_cleaned = ac.over_cleaning(
+        rendition.text, clean.text, body=clean.body, removed=clean.removed,
+    )
+    return clean
 
 
 def process_report(
@@ -1360,11 +1577,10 @@ def process_report(
     rendition = report.rendition
     assert rendition is not None
     locator = rendition.locator
-    clean = clean_gao_text(rendition.text, list(report.numbers), wrapped=rendition.wrapped)
-    over_cleaned = ac.over_cleaning(rendition.text, clean.text)
-    if over_cleaned:
+    clean = check_cleaning(report)
+    if clean.over_cleaned:
         summary.skipped_parse_error += 1
-        summary.log_skip(reason="over-cleaned", url=locator, detail=over_cleaned)
+        summary.log_skip(reason="over-cleaned", url=locator, detail=clean.over_cleaned)
         return None, clean
     if len(clean.text) < MIN_RENDITION_CHARS:
         summary.skipped_parse_error += 1
@@ -1458,7 +1674,12 @@ def emit_report(
             "rendition": rendition.kind,
             "rendition_fallback_reason": rendition.fallback_reason or None,
             "rendition_decoded_sha256": rendition.decoded_sha256,
-            "cleaning": clean.stats,
+            # The guard's record (words removed by category), and what each
+            # cleaning step did.
+            "cleaning": {
+                **ac.cleaning_record(rendition.text, clean.text, clean.removed),
+                "steps": clean.stats,
+            },
             "paragraph_qc": ac.paragraph_qc(piece.cleaned_text),
             "rights_review_status": "pending",
             "extraction_completeness_status": "pending_source_review",
@@ -1600,9 +1821,10 @@ def year_cap(options: ProcessOptions, years_left: int, earlier: int) -> int:
     outside the window) spread over the remaining years, this one included,
     so a thin year's shortfall moves forward. A year whose listing failed is
     not thin: ``run`` counts its whole share as placed, so the later years
-    do not take it. The counts come from the output directory, so a rerun
-    allocates as one uninterrupted run would: the failed year gets its share
-    back, not an earlier or a later year."""
+    do not take it, and under ``--per-year`` it holds back the cap's unfilled
+    places from ``--max-items``. The counts come from the output directory,
+    so a rerun allocates as one uninterrupted run would: the failed year gets
+    its share back, not an earlier or a later year."""
     if options.per_year:
         return options.per_year
     return math.ceil(max(0, options.max_items - earlier) / max(1, years_left))
@@ -1637,12 +1859,27 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
     state = load_prior_state(options)
     if not options.dry_run:
         repair_manifest(options, state, summary)
+    refusals = load_refusals(options)
+    attempted: set[str] = set()   # packages this run tried to fetch
+    judged: set[str] = set()      # packages the guard judged in this run
+
+    def settle(ref: PackageRef, url: str, refusal: str | None) -> None:
+        """Keep the refusal log in step with the guard's verdict on ``ref``."""
+        judged.add(ref.package_id)
+        if refusal:
+            refusals[ref.package_id] = row = _refusal_row(ref, url, refusal)
+            _log_verdict(options, row)
+        elif refusals.pop(ref.package_id, None) is not None:
+            _log_verdict(options, {"package_id": ref.package_id, "refused": False})
+            sys.stderr.write(f"  {ref.package_id}: earlier over-cleaning refusal cleared\n")
 
     windows = year_windows(options.since, options.until)
     total = len(state.sidecars)
     # Reports already placed when a year's cap is set: those from outside
     # the window now, then each finished year's count.
     earlier = total - sum(state.by_year.get(year, 0) for year, _s, _e in windows)
+    # Places of --max-items held back for years whose listing failed.
+    reserved = 0
     guard = FetchGuard(max_429=options.max_429, backoff_seconds=options.backoff_seconds)
     listing_failures: list[str] = []
     cap_met = False   # a year already full is done work, like an already-acquired skip
@@ -1660,7 +1897,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         sys.stderr.write(f"  {reason}: {url}\n")
 
     for index, (year, start, end) in enumerate(windows):
-        if total >= options.max_items or guard.stopped:
+        if total + reserved >= options.max_items or guard.stopped:
             break
         year_count = state.by_year.get(year, 0)
         per_year = year_cap(options, len(windows) - index, earlier)
@@ -1690,6 +1927,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 summary.skipped_duplicate += 1
                 summary.log_skip(reason="already-acquired", url=display)
                 continue
+            attempted.add(ref.package_id)
             try:
                 report = fetch_report(ref, options, fetcher, guard)
             except Exception as exc:  # noqa: BLE001 - one report must not end the run
@@ -1701,6 +1939,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 summary.skipped_filtered += 1
                 summary.log_skip(reason=f"excluded-{report.product.kind}", url=display,
                                  detail=report.product.evidence)
+                settle(ref, "", None)   # not a report, so no refusal stands
                 continue
             if report.rendition is None:
                 summary.skipped_network_error += 1
@@ -1715,23 +1954,59 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 summary.log_skip(reason="process-error", url=display,
                                  detail=_redact(f"{type(exc).__name__}: {exc}", options.api_key))
                 continue
+            settle(ref, report.rendition.locator, clean.over_cleaned)
             if piece is None:
                 continue
             emit_report(piece, report, clean, options, summary)
             total += 1
             year_count += 1
             # Stop here: drawing the next package may fetch another page.
-            if total >= options.max_items or year_count >= per_year:
+            if total + reserved >= options.max_items or year_count >= per_year:
                 break
         # A failed listing keeps the year's whole share. Released to the
         # later years, it would let them meet the target, and the rerun
         # would never read this year again.
         failed = len(listing_failures) > failures_before
         earlier += max(year_count, per_year) if failed else year_count
+        if failed:
+            reserved += max(0, per_year - year_count)
         sys.stderr.write(
             f"  {year}: +{summary.acquired - acquired_before} "
             f"(year total {year_count}/{per_year}, overall {total}/{options.max_items})\n"
         )
+
+    # A standing refusal the loop did not judge (its year was full, or it lies
+    # outside the window) is fetched and checked again, so a met cap cannot
+    # clear it. One that cannot be checked now (the run stopped, or the
+    # report could not be fetched) stands, named with its recorded loss.
+    for pid in sorted(set(refusals) - judged):
+        row = refusals[pid]
+        ref = _ref_from_refusal(row)
+        if pid in state.sidecars:
+            settle(ref, "", None)
+            continue
+        report = clean = None
+        if pid not in attempted and not guard.stopped:
+            try:
+                report = fetch_report(ref, options, fetcher, guard)
+                if report.product.excluded:
+                    settle(ref, "", None)
+                    continue
+                if report.rendition is not None:
+                    clean = check_cleaning(report)
+            except Exception:  # noqa: BLE001 - an unchecked refusal stands
+                clean = None
+        if clean is None:
+            summary.skipped_parse_error += 1
+            summary.log_skip(reason="over-cleaned", url=str(row.get("url") or pid),
+                             detail=f"{row.get('detail')} (refused by an earlier run; "
+                                    "not checked again)")
+            continue
+        if clean.over_cleaned:
+            summary.skipped_parse_error += 1
+            summary.log_skip(reason="over-cleaned", url=report.rendition.locator,
+                             detail=clean.over_cleaned)
+        settle(ref, report.rendition.locator, clean.over_cleaned)
 
     stop_reason = guard.stop_reason
     if not stop_reason and listing_failures:
@@ -1741,13 +2016,6 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         )
     if stop_reason:
         sys.stderr.write(f"Stopped early: {stop_reason}. A rerun resumes.\n")
-    over_cleaned = sum(s.get("reason") == "over-cleaned" for s in summary.skip_log)
-    if over_cleaned:
-        sys.stderr.write(
-            f"{over_cleaned} report(s) refused as over-cleaned: cleaning removed "
-            f"more than {ac.MAX_CLEANING_LOSS:.0%} of the extracted words or left "
-            "none. See the skip log.\n"
-        )
     for entry in summary.skip_log:
         entry["detail"] = _redact(entry.get("detail", ""), options.api_key)
     sys.stderr.write("\n" + summary.render_stderr())
@@ -1758,6 +2026,9 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             json.dumps(summary.to_dict(), indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+    # Every refused report, with its loss, on stderr: the run's own output,
+    # whether or not --out wrote a summary.
+    over_cleaned = ac.report_over_cleaned(summary, "report")
 
     if stop_reason:
         # Incomplete run: the summary is written, but the caller must not

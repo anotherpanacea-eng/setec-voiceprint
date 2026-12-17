@@ -8,7 +8,8 @@ stored URL. The collection is fixed (there is no `--collection` flag), and a lis
 whose id does not start `GAOREPORTS-` is never fetched. It walks the published-date window
 one year at a time. By default each year's cap is the target left after the window's
 earlier years spread over the remaining years, so a thin early year passes its shortfall
-forward. A year whose listing failed keeps its share, so the later years cannot take it.
+forward. A year whose listing failed keeps its share, under `--per-year` too, so the later
+years cannot take it.
 The counts come from the output directory, so a rerun allocates as one uninterrupted run
 would: a year whose listing failed gets its share back. Testimony (`T-`, `GAO-T-`, `…T`),
 correspondence (`…R`, including joint-division numbers), briefing reports (`…BR`), fact
@@ -16,37 +17,47 @@ sheets (`…FS`) and legal decisions (`B-`, `OGC-`) are excluded before any cont
 and short products fall under the word floor. Only a missing summary (404)
 goes on to the granule route; a summary that answers but is not a JSON object with a title
 refuses the package, so testimony marked only there cannot pass. The text or HTML rendition
-is used when there is one, with the PDF text layer as fallback. In HTML, inline elements
-are unwrapped first, and a `<br>` or a source newline inside a block becomes a space, so
-"<b>60</b> states" or "CO<sub>2</sub>" keeps its number and a wrapped heading stays whole.
+is used when there is one, with the PDF text layer as fallback. In HTML, each superscript
+footnote reference is marked first, inline elements are then unwrapped, and a single `<br>`
+or a source newline inside a block becomes a space, so "<b>60</b> states" or
+"CO<sub>2</sub>" keeps its number and a wrapped heading stays whole; two or more `<br>` in a
+row are a paragraph break.
 
 Cleaning follows the layout of the live text renditions; trimmed copies of a 1997 and a
-2005 report are the test fixtures. The footnote, appendix and agency-letter steps remove
-text only on strong evidence and keep anything ambiguous. Cleaning drops the abstract, the
+2005 report are the test fixtures. The footnote, appendix and agency-letter steps act only
+on unambiguous forms and keep anything ambiguous: some furniture may remain, but body prose
+is not lost to a guess. Cleaning drops the abstract, the
 "Indexing Terms" block and the notice box; the cover and contents pages, with any
 Highlights page between the cover and the contents; the abbreviations list, whose entries
 must open with an abbreviation; the agency comment letters, which the audited agency wrote,
-wherever they start and when their heading wraps, up to the next appendix heading even
-when that one wraps after its colon; the GAO contacts and staff, bibliography and
-related-products sections; the "GAO's Mission" trailer; staff contact paragraphs and the
-signature; footnotes just above a page footer whose number the page cites, glued to the end
-of a sentence and followed by the next one (a numbered label such as "table II.12" is no
-citation); and rule lines with their outline tags, folios, running heads, letterhead and
+under a heading that is a line of its own and names only the agency (a heading on a line
+where the letter's prose runs on is no heading), wherever they start and when their heading
+wraps, up to the next appendix heading even when that one wraps after its colon; the GAO
+contacts and staff, bibliography and related-products sections; the "GAO's Mission"
+trailer; staff contact paragraphs and the signature; footnotes just above a page footer
+that the page cites with a superscript reference (a number in plain text, such as
+"table II.12" or "29 C.F.R. 1910.12", is no citation, so a text or PDF rendition keeps its
+footnotes); and rule lines with their outline tags, folios, running heads, letterhead and
 markers. A contents page with no recognized end is kept, and then no 2000s-format
 back-matter section is dropped, because a listed appendix cannot be told from the appendix
 itself. In PDF text, which has no blank lines, only the lines that hold a phone number, an
 email address or the letter's close are dropped. Hard wraps are then reflowed by the
 shared `acquisition_core.reflow_hard_wraps`, and each sidecar records the shared
-`paragraph_qc` counts and what each cleaning step removed. A report whose cleaning removes
-more than 40% of its extracted words, or all of them, is refused as `over-cleaned` (the
-shared `acquisition_core.over_cleaning` guard and its `MAX_CLEANING_LOSS`).
+`paragraph_qc` counts, what each cleaning step did and the words removed by category
+(cover, contents, contacts, back matter, footnotes, furniture). A report whose cleaning
+removes more than 40% of its extracted words, all of them, or every substantive paragraph
+of the report body (the text before the first appendix) is refused as `over-cleaned` (the
+shared `acquisition_core.over_cleaning` guard and its `MAX_CLEANING_LOSS`), and the run
+names each refused report with its loss on stderr. A refusal is logged in the output
+directory and checked again by every later run, so a rerun whose caps are met cannot clear
+it unseen.
 
 An HTTP 429 is retried after a backoff that doubles each time (`--backoff-seconds`), and
 `--max-429` consecutive 429s stop the run. Five network errors or 5xx answers in a row also
 stop it, and a refused key (401/403) stops it with exit 2. A stopped run, or one with a
 failed listing page (including a page without a `packages` list), exits 1 even when it
-acquired reports, and so does a run that refused a report as over-cleaned. Once the cap is
-reached, no further listing page is fetched.
+acquired reports, and so does a run that refused a report as over-cleaned or in which an
+earlier refusal still stands. Once the cap is reached, no further listing page is fetched.
 
 Manifest rows carry `register: policy_analysis`, `persona: gao`, the rendition URL as
 `source` and the GovInfo package id as `source_id`. Output is per report and resumable: a

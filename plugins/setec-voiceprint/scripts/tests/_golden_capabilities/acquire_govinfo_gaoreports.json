@@ -32,10 +32,10 @@
       "candidate impostor .txt + .meta.json per report under ai-prose-baselines-private/impostors/<register>/<persona>/",
       "draft reference-pool manifest JSONL (corpus_role impostor; register policy_analysis; persona gao; source = rendition URL; source_id = GovInfo package id)"
     ],
-    "cleaning_guard": "a report whose cleaning removes more than 40% of its extracted words, or all of them, is refused (over-cleaned) and the run exits 1",
+    "cleaning_guard": "a report whose cleaning removes more than 40% of its extracted words, all of them, or every substantive paragraph of the report body is refused (over-cleaned), named with its loss on stderr, and the run exits 1; a refusal is logged in the output directory and checked again by every later run, so a met cap cannot clear it",
     "schema_version": "1.0"
   },
-  "purpose": "stage GAO reports from the GovInfo GAOREPORTS archive as a labelled policy-analysis impostor source (persona gao), with testimony, correspondence, briefing reports, fact sheets and legal decisions excluded, front and back matter, staff contacts, cited footnotes and page furniture dropped, and hard wraps reflowed.",
+  "purpose": "stage GAO reports from the GovInfo GAOREPORTS archive as a labelled policy-analysis impostor source (persona gao), with testimony, correspondence, briefing reports, fact sheets and legal decisions excluded, front and back matter, staff contacts, footnotes cited by a superscript and page furniture dropped, and hard wraps reflowed.",
   "references": [
     "plugins/setec-voiceprint/references/acquire-corpus-pattern.md",
     "plugins/setec-voiceprint/references/acquire-govinfo-gaoreports-boundaries.md"

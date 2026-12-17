@@ -64,7 +64,9 @@ The window is walked one calendar year at a time. `--max-items` and
   later years. The early 1990s are thin (the review counted 271 packages
   for 1990 to 1993, against 1,169 in 2005).
 - A year whose listing failed is not a thin year: its whole share counts
-  as placed, so the later years in the same run do not take it.
+  as placed, so the later years in the same run do not take it. Under
+  `--per-year` its cap's unfilled places are held back from `--max-items`
+  in the same way.
 - The counts come from the output directory, so a rerun allocates as one
   uninterrupted run would. A year whose listing failed gets its share back
   on the rerun; neither an earlier nor a later year takes it.
@@ -98,7 +100,8 @@ Exit codes:
 - **1:** a stopped run, or a run in which any listing page failed (skip
   reason `listing-fetch-failed:<status>` or `listing-parse-failed`), even if
   it acquired reports. The window was not exhausted, and a rerun resumes.
-- **1:** a run that refused any report as `over-cleaned` (see Cleaning).
+- **1:** a run that refused any report as `over-cleaned`, or in which an
+  earlier run's refusal still stands (see Cleaning, and Resume).
 - **1:** a run that acquired nothing, unless it was a rerun that only found
   done work, or `--allow-empty` was passed.
 - **0:** otherwise.
@@ -113,13 +116,20 @@ with a title refuses the package (`no-usable-rendition`, detail
 only the summary marks would pass as a report. The next run tries again.
 
 A `<pre>` rendition is read as hard-wrapped text. Other HTML goes through
-the shared extractor and is treated as one paragraph per line. Inline
-elements (`<b>`, `<sub>`, `<a>` …) are unwrapped first, and a `<br>` or a
-source newline inside a block becomes a space, so each block is one line:
-a number inside an element ("<b>60</b> states", "CO<sub>2</sub>") stays in
-its sentence, even with newlines around it, and a heading wrapped with
-`<br>` stays whole. If no text
-rendition gives at least 200 characters, the PDF text layer is used via
+the shared extractor and is treated as one paragraph per line. First, each
+superscript footnote reference becomes a private-use mark, the footnote
+step's evidence (Cleaning, step 7): a `<sup>` number right after
+punctuation ("estimates.<sup>1</sup>"), or a link to a fragment of the
+page whose text is a number and that is set as a superscript. A
+superscript after a letter or digit (an exponent) and a same-page link
+that is not a superscript (a section cross-reference) stay as text. Inline
+elements (`<b>`, `<sub>`, `<a>` …) are then unwrapped, and a single `<br>`
+or a source newline inside a block becomes a space, so each block is one
+line: a number inside an element ("<b>60</b> states", "CO<sub>2</sub>")
+stays in its sentence, even with newlines around it, and a heading wrapped
+with `<br>` stays whole. Two or more `<br>` in a row are a paragraph break,
+as in a block that sets its paragraphs apart with `<br><br>` alone. If no
+text rendition gives at least 200 characters, the PDF text layer is used via
 pypdf. The sidecar records `rendition` (`htm`, `txt` or `pdf`) and
 `rendition_fallback_reason`. Image-only PDFs have no text layer and are
 refused (`no-usable-rendition`). OCR is out of scope.
@@ -143,10 +153,12 @@ The live text renditions have this layout:
   numbers, then a signature.
 - The text ends with "*** End of document. ***".
 
-The steps run in this order, before the reflow. The sidecar's `cleaning`
-object records what each one did. The footnote, appendix and agency-letter
-steps remove text only on strong evidence and keep anything ambiguous: some
-furniture left in the text is acceptable, lost body prose is not.
+The steps run in this order, before the reflow. The sidecar's
+`cleaning.steps` object records what each one did (the counts named
+below), and the rest of `cleaning` the words removed by category (see the
+guard below). The footnote, appendix and agency-letter steps act only on
+unambiguous forms and keep anything ambiguous: some furniture left in the
+text is acceptable, lost body prose is not.
 
 1. **Front matter** (`front_matter_status`, `front_matter_lines_dropped`):
    everything through the closing border of the box that holds the notice,
@@ -173,8 +185,8 @@ furniture left in the text is acceptable, lost body prose is not.
    - 1990s format: a section runs from its heading block (up to four lines
      above the tagged rule) to the next heading of the same or a higher
      level. A cover or abbreviations section with no later heading is kept.
-     A comment letter's heading starts "COMMENTS FROM" ("COMMENTS FROM THE
-     DEPARTMENT OF HEALTH AND HUMAN SERVICES").
+     A comment letter's heading is "COMMENTS FROM" and the agency's name
+     ("COMMENTS FROM THE DEPARTMENT OF HEALTH AND HUMAN SERVICES").
    - 2000s format: a back-matter heading ("Appendix III: GAO Contacts and
      Staff Acknowledgments", "Appendix II: Comments from the Social Security
      Administration") anywhere in the text runs to the next `Appendix N:`
@@ -182,9 +194,15 @@ furniture left in the text is acceptable, lost body prose is not.
      `Appendix N:` line ends the section even when the heading wraps right
      after its colon. The heading that starts a section is a whole line, or
      two lines when it wraps ("Appendix II: Comments from" / "the Social
-     Security Administration"). A comment
-     letter counts only with its `Appendix N:` prefix, so a body line that
-     opens with "Comments from" is not taken for a heading.
+     Security Administration"). A comment letter counts only with its
+     `Appendix N:` prefix, so a body line that opens with "Comments from" is
+     not taken for a heading.
+   - In both formats a comment letter's heading names the agency and stops:
+     after "Comments from" (and "the"), only capitalised words joined by a
+     lowercase "of", "the", "and", "for", "on", "in", "to", "at" or "&". A
+     heading on a line where the letter's prose runs on ("… Department of
+     Labor We agree", or in HTML a heading joined to its text by a single
+     `<br>`) is no heading, and the letter stays.
    - A comment letter is written and signed by the audited agency, so it is
      not GAO prose. GAO's replies printed after the letter go with it.
 5. **Abbreviations** (`abbreviation_lines_dropped`): the "Abbreviations"
@@ -210,15 +228,14 @@ furniture left in the text is acceptable, lost body prose is not.
      that open with a number and a capital ("1 See the source …") and count
      down ("2 …" above "1 …"), with up to eight wrapped or blank lines
      between two. The cut starts at the earliest one whose number the page
-     above cites as a glued reference: the number right after punctuation
-     that follows a lowercase letter, a closing quote or bracket, or a
-     four-digit year, with a space and the next sentence (or the end of the
-     page) after it ("estimates.1 Officials", "September 2004.2"). So a body
-     line that opens with a number ("12 States …") stays unless the page
-     cites 12. A numbered label is no citation ("table II.12", "figure
-     II.12 (GAO analysis)"), and nor is a number the sentence runs on past
-     ("29 C.F.R. 1910.12 to each"). The walk is the CRS legacy route's;
-     GAO's evidence is narrower.
+     above cites with a superscript reference (see Rendition), and nothing
+     else: a number in plain text is no evidence, whatever its shape
+     ("estimates.1", "table II.12", "29 C.F.R. 1910.12", a section link
+     that is not a superscript). So a body line that opens with a number
+     ("12 States …") stays unless the page cites 12 with a superscript, and
+     in a text or PDF rendition, which has no superscripts, every footnote
+     stays. The walk and the evidence are the CRS legacy route's. The
+     references' marks are removed after this step.
    - Every rule line of five or more `= _ - * ~` characters, together with
      its outline tag.
    - Notice-box lines (`** … **`) and "*** End of document. ***".
@@ -251,22 +268,44 @@ given a blank line before the cleaning steps run. The sidecar records the
 shared `paragraph_qc` counts.
 
 **Over-cleaning guard.** After cleaning, the shared
-`acquisition_core.over_cleaning` compares the words of the cleaned text with
-the words of the extracted rendition (front matter and notice box
-included). When cleaning removed more than 40% of them
+`acquisition_core.over_cleaning` compares the cleaned text with the
+extracted rendition (front matter and notice box included). The report is
+refused, as skip reason `over-cleaned` (counted as a parse error), when
+cleaning removed more than 40% of the words
 (`acquisition_core.MAX_CLEANING_LOSS`, the one constant all guarded
-acquirers share), or left none, the report is refused: skip reason
-`over-cleaned` (counted as a parse error), with the word counts as the
-detail. The other reports are still written, and the run ends with a count
-of the refusals and exit 1. The likelier cause is a recognizer that fired on
-body text, not that much furniture, so read the refused report's rendition
-before blaming the threshold. The trimmed live fixtures cannot show how
-close full reports come to the line: with their bodies cut to a few
-paragraphs, cleaning removes 72% (1997) and 79% (2005) of their words. A
-short report with a long agency letter in its text may also cross it, and
-so does a text rendition that holds little but the abstract and image
-placeholders. So read the `over-cleaned` skips of the recommended
-single-year `--dry-run` before a bulk pull.
+acquirers share), left none, or left no substantive paragraph (40 words or
+more) of the report body though the body had one. The body is the text
+after the front matter and contents steps, up to the first appendix heading
+(an `Appendix N:` line, or a 1990s rule tagged `Appendix`): a recognizer
+that erases the letter can keep a long appendix and stay under 40%. A
+back-matter heading without an appendix number does not end the body. The
+detail gives the word counts and the words removed by category. The other
+reports are still written; at the end the run names each refused report
+with its loss on stderr, whether or not `--out` wrote a summary, and exits
+1. The likelier cause is a recognizer that fired on body text, not that
+much furniture, so read the refused report's rendition before blaming the
+threshold. The trimmed live fixtures cannot show how close full reports
+come to the line: with their bodies cut to a few paragraphs, cleaning
+removes 72% (1997) and 79% (2005) of their words. A short report with a
+long agency letter in its text may also cross it, and so does a text
+rendition that holds little but the abstract and image placeholders. So
+read the `over-cleaned` skips of the recommended single-year `--dry-run`
+before a bulk pull.
+
+For a report the guard passed, the sidecar's `cleaning` record gives the
+guard's policy (`cleaning-guard/1`), the extracted and cleaned word counts,
+and `removed_words` by category, which add up to the words removed:
+
+- `cover`: the front matter, the cover page, cover sections and the
+  copyright notice;
+- `contents`: the contents page and the abbreviations;
+- `contacts`: contact paragraphs, the signature, and the contacts,
+  acknowledgments and contributors sections;
+- `back_matter`: the trailer and the other back-matter sections, agency
+  letters included;
+- `footnotes`: footnote blocks and the references' marks;
+- `furniture`: rule lines, folios, running heads, markers and letterhead
+  lines, and what the reflow drops or joins.
 
 Known limits:
 
@@ -278,13 +317,18 @@ Known limits:
   address (a hotline, say) is dropped with the contact paragraphs.
 - Abbreviation lists broken by blank lines lose only their first block, and
   an entry whose expansion wraps onto a second line ends the cut there.
-- Footnotes go only above a folio footer and only when the page cites them.
-  A footnote the page does not cite, or one above a running head alone,
-  stays, and so does one cited only after a capital ("by SSA.3") or mid-
-  sentence ("program,3 which"). The reference itself stays in the text
-  ("2004.2" in the 2005 fixture, whose footnote 2 the trimmed copy omits),
-  as in CRS: without its footnote it cannot be told from a decimal or a
-  citation.
+- Footnotes go only above a folio footer and only when the page above cites
+  them with a superscript reference, so only from a structured HTML
+  rendition. Every footnote of a text or PDF rendition stays, and so does
+  one cited in plain text, cited by a superscript right after a letter
+  ("program<sup>3</sup>", read as an exponent), or above a running head
+  alone. A plain-text reference stays in the text ("2004.2" in the 2005
+  fixture), as in CRS: it cannot be told from a decimal or a citation.
+- An agency letter goes only under a heading that is a line of its own
+  (step 4). It stays, and with it the agency's prose, when its heading
+  shares a line with the letter's text (in HTML, a heading joined to its
+  text by a single `<br>`), wraps onto a third line, or names the agency
+  with a number or a lowercase word other than the joining words.
 - While the contents page is kept (step 3), the 2000s-format agency
   letters, contacts, bibliography and related-products sections stay in
   the text. Staff contact paragraphs still go (step 6).
@@ -310,17 +354,26 @@ manifest row is appended with fsync. On a rerun:
   the current options. A final row cut off by a kill mid-append is dropped
   first (the shared `acquisition_core.end_manifest_on_newline`), so the
   rebuilt row starts on a line of its own.
-- Nothing else is remembered. A package refused for its content (below the
-  floor, empty, over-cleaned, excluded at the summary stage) or lost to a
-  network failure is fetched and evaluated again. So a report refused as
-  over-cleaned is refused again, and the run exits 1 again, until the
-  cleaner changes.
+- A report refused as over-cleaned is logged in
+  `over_cleaned_refusals.jsonl` in the output directory, one row per
+  verdict (a package's last row stands; a dry run writes none). Every later
+  run checks each standing refusal again, and fetches the report when its
+  own walk did not reach it (the year's cap was met, or the year lies
+  outside the window), so a rerun whose caps are met cannot exit 0 past a
+  refusal. A refusal the cleaner now passes is cleared; the report itself
+  is written only when a walk reaches it under the caps. A refusal that
+  cannot be checked (the run stopped, or the report could not be fetched)
+  stands, named with its recorded loss, and the run exits 1.
+- Nothing else is remembered. A package refused for its content otherwise
+  (below the floor, empty, excluded at the summary stage) or lost to a
+  network failure is fetched and evaluated again.
 - A year whose `--per-year` cap is already met counts as done work, so a
-  rerun of a finished pull exits 0.
+  rerun of a finished pull exits 0 when no refusal stands.
 - A text file left without its sidecar by a kill between the two writes is
   replaced when the same report is written again, not duplicated beside it.
-- `SCRAPER_VERSION` 1.2 changed the cleaning. Start a fresh output directory
-  rather than resume into one that an earlier version wrote.
+- `SCRAPER_VERSION` 1.3 changed the cleaning (footnotes, agency letters,
+  `<br>`) and the sidecar's `cleaning` record. Start a fresh output
+  directory rather than resume into one that an earlier version wrote.
 
 The key comes only from `$GOVINFO_API_KEY`; without it the tool uses
 `DEMO_KEY`. It is added only to `https://api.govinfo.gov` request URLs. An
