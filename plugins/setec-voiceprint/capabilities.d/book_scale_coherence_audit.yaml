@@ -39,7 +39,8 @@ entries:
   compute:
     tier: core
     cost_note: Pure-Python counting, linear in tokens per unit; a reference run measures the target plus every reference at
-      least as long. The semantic lens (Spec 84 M2, embedding tier) is not built yet.
+      least as long. --tokenizer cl100k downloads its BPE file on first use unless TIKTOKEN_CACHE_DIR holds it.
+      The semantic lens (Spec 84 M2, embedding tier) is not built yet.
     length_floor_words: 750
   registers:
   - all_fiction

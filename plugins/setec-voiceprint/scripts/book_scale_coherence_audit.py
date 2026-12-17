@@ -43,10 +43,8 @@ import json
 import math
 import os
 import re
-import signal
 import sys
 import tempfile
-import threading
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -57,7 +55,7 @@ from setec.contract.output_schema import build_error_output, build_output
 
 TASK_SURFACE = "smoothing_diagnosis"
 TOOL_NAME = "book_scale_coherence_audit"
-SCRIPT_VERSION = "1.1"
+SCRIPT_VERSION = "1.2"
 
 NORMALIZATION = "nfkc+ws-collapse"
 TOKENIZERS = ("wordpunct-v1", "cl100k")
@@ -68,12 +66,12 @@ LONG_FORM_MAX = 75_000
 HEAPS_START = 1_000
 HEAPS_POINTS = 32
 HEAPS_DECADE = 10_000
+HEAPS_MIN_SPAN = 2.0  # largest prefix / smallest: under a doubling the fit is noise
 MAX_ORDER = 4
 UNDERSAMPLED_BELOW = 2.0
 MIN_REFERENCES = 20
 ZIPF_MIN_POINTS = 3
 REFERENCE_MANIFEST = "reference.json"
-PROVENANCE_MAX_CHARS = 500
 
 # Letters and digits only: "_" is punctuation, so Gutenberg's _italic_ markup
 # does not mint new word types.
@@ -93,10 +91,6 @@ class TextTooShort(AuditError):
 
 class MissingDependency(RuntimeError):
     """An optional dependency the requested option needs is absent."""
-
-
-class Interrupted(BaseException):
-    """SIGINT or SIGTERM arrived; the unit in progress is abandoned."""
 
 
 # --------------------------------------------------------------------------
@@ -122,7 +116,7 @@ def script_warnings(text: str) -> list[str]:
         elif cat.startswith("L"):
             letters += 1
             if ("\u3040" <= ch <= "\u30ff" or "\u3400" <= ch <= "\u9fff"
-                    or "\uac00" <= ch <= "\ud7af" or "\u0e00" <= ch <= "\u0eff"):
+                    or "\u0e00" <= ch <= "\u0eff"):
                 cjk += 1
     out = []
     if letters and marks / letters > 0.01:
@@ -154,6 +148,7 @@ def _tokenize_cl100k(text: str) -> list[int]:
         raise MissingDependency(
             "--tokenizer cl100k needs tiktoken (pip install tiktoken)") from exc
     spaced = _SPACE.sub(" ", _CL100K_MARKS.sub(r" \1 ", text)).strip()
+    # The first call downloads the cl100k BPE file unless TIKTOKEN_CACHE_DIR holds it.
     return tiktoken.get_encoding("cl100k_base").encode(spaced, disallowed_special=())
 
 
@@ -255,9 +250,10 @@ def distribution(tokens: list) -> dict[str, Any]:
         out["zipf_exponent"] = _ok(_clean(-slope), fit_points=len(recurring),
                                    r_squared=None if r2 is None else _clean(r2))
     prefixes = heaps_prefixes(n)
-    if len(prefixes) < 3:
+    if len(prefixes) < 3 or prefixes[-1] < HEAPS_MIN_SPAN * prefixes[0]:
         out["heaps_exponent"] = _undefined(
-            f"Heaps fit needs at least 3 prefix points from min({HEAPS_START}, n) to n",
+            f"Heaps fit needs at least 3 prefix points spanning a factor of {HEAPS_MIN_SPAN:g} "
+            f"(from min({HEAPS_START}, n) to n, so n of at least {int(HEAPS_MIN_SPAN * HEAPS_START):,})",
             fit_points=len(prefixes), r_squared=None)
     else:
         seen: set = set()
@@ -289,9 +285,7 @@ def recurrence(tokens: list) -> dict[str, Any]:
         if tok in last:
             gaps.append(i - last[tok])
         last[tok] = i
-    freq = Counter(tokens)
-    single = sum(1 for c in freq.values() if c == 1) / len(freq)
-    out: dict[str, Any] = {"gap_count": len(gaps), "single_occurrence_type_share": _clean(single)}
+    out: dict[str, Any] = {"gap_count": len(gaps)}
     if not gaps:
         for key in _RECURRENCE_KEYS:
             out[key] = _undefined("no token recurs, so there are no repeat gaps")
@@ -339,14 +333,14 @@ def predictability(tokens: list) -> dict[str, Any]:
     for k in range(MAX_ORDER + 1):
         if n - k < 1:
             orders.append({"order": k, "conditional_entropy_bits": _undefined(
-                "text shorter than the order"), "contexts_per_occurrence": None})
+                "text shorter than the order"), "occurrences_per_context": None})
             entropies.append(None)
             continue
         h, windows, distinct = conditional_entropy(tokens, k)
-        cpo = _clean(windows / distinct)
-        status = "plug_in_undersampled" if cpo < UNDERSAMPLED_BELOW else "ok"
+        opc = _clean(windows / distinct)
+        status = "plug_in_undersampled" if opc < UNDERSAMPLED_BELOW else "ok"
         orders.append({"order": k, "conditional_entropy_bits": _ok(h, status),
-                       "contexts_per_occurrence": cpo})
+                       "occurrences_per_context": opc})
         entropies.append(h)
     s0 = entropies[0]
     for row, sk in zip(orders, entropies):
@@ -397,44 +391,6 @@ def flatten_descriptors(block: dict[str, Any]) -> dict[str, float | None]:
     return {name: d["value"] for name, d in iter_descriptors(block)}
 
 
-_DISTRIBUTION_KEYS = frozenset({
-    "vocabulary_size", "type_token_ratio", "hapax_type_share", "hapax_token_share",
-    "top1_token_share", "top10_token_share", "zipf_exponent", "heaps_exponent"})
-_STATUSES = frozenset({"ok", "undefined", "short_range", "plug_in_undersampled"})
-
-
-def _valid_descriptor(d: Any) -> bool:
-    if not isinstance(d, dict) or d.get("status") not in _STATUSES or "value" not in d:
-        return False
-    v = d["value"]
-    if v is None:
-        return d["status"] == "undefined"
-    return (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-            and d["status"] != "undefined")
-
-
-def _valid_descriptor_block(block: Any) -> bool:
-    """The shape a fresh block has: every descriptor present, a known status, and
-    a finite value or null-with-undefined; orders 0 to MAX_ORDER in sequence."""
-    try:
-        if not isinstance(block, dict) or set(block) != {"distribution", "recurrence", "predictability"}:
-            return False
-        dist, rec, pred = block["distribution"], block["recurrence"], block["predictability"]
-        if set(dist) != _DISTRIBUTION_KEYS:
-            return False
-        if set(rec) != {"gap_count", "single_occurrence_type_share", *_RECURRENCE_KEYS}:
-            return False
-        orders = pred["orders"]
-        if [row["order"] for row in orders] != list(range(MAX_ORDER + 1)):
-            return False
-        for row in orders[1:]:
-            if "redundancy" not in row or "entropy_gain_diff_bits" not in row:
-                return False
-        return all(_valid_descriptor(d) for _, d in iter_descriptors(block))
-    except (KeyError, TypeError, AttributeError):
-        return False
-
-
 # --------------------------------------------------------------------------
 # Reference positions
 
@@ -461,7 +417,9 @@ def reference_positions(target_flat: dict[str, float | None],
         if x is None:
             entry.update(status="undefined", position=None, percentile=None)
         else:
-            entry["percentile"] = _clean(100.0 * sum(1 for v in vals if v <= x) / len(vals))
+            below = sum(1 for v in vals if v < x)
+            equal = sum(1 for v in vals if v == x)
+            entry["percentile"] = _clean(100.0 * (below + 0.5 * equal) / len(vals))
             if _clean(iqr) == 0:
                 entry.update(status="zero_iqr", position=None)
             else:
@@ -477,10 +435,12 @@ def reference_positions(target_flat: dict[str, float | None],
 class UnitCache:
     """Per-unit atomic cache. A unit is one text x lens x scale x truncation.
 
-    The file name names the unit; the stored binding (text digest, lens,
-    tokenizer, scale, truncation, normalization, script version) must equal
-    the live binding field for field on resume, and the stored descriptor
-    block must match its digest and pass the fresh-result check."""
+    Each entry is named by the SHA-256 of its canonical binding (text digest,
+    lens, tokenizer, scale, truncation, normalization, script version), so a
+    run under other settings or another script version writes its own entries.
+    On resume an entry is reused only when its stored binding equals the live
+    one; anything else is refused. Bump SCRIPT_VERSION whenever a computation
+    changes, so stale entries are never reused."""
 
     def __init__(self, root: Path | None, resume: bool):
         self.root = root
@@ -488,20 +448,10 @@ class UnitCache:
         if root is not None:
             root.mkdir(parents=True, exist_ok=True)
 
-    @staticmethod
-    def _digest(obj: Any) -> str:
-        return hashlib.sha256(json.dumps(obj, sort_keys=True).encode("utf-8")).hexdigest()
-
     def _path(self, binding: dict[str, Any]) -> Path:
         assert self.root is not None
-        # Every binding field is in the name (normalization and script version
-        # through a short digest), so a run under another tokenizer or version
-        # writes its own entries and never overwrites finished ones.
-        tail = hashlib.sha256(f"{binding['normalization']}|{binding['script_version']}".encode(
-            "utf-8")).hexdigest()[:8]
-        name = (f"{binding['text_sha256'][:24]}-{binding['lens']}-{binding['tokenizer']}-"
-                f"{binding['scale']}-{binding['truncation']}-{tail}.json")
-        return self.root / name
+        key = hashlib.sha256(json.dumps(binding, sort_keys=True).encode("utf-8")).hexdigest()
+        return self.root / f"{key}.json"
 
     def load(self, binding: dict[str, Any]) -> dict[str, Any] | None:
         if self.root is None or not self.resume:
@@ -511,33 +461,27 @@ class UnitCache:
             return None
         try:
             entry = json.loads(_read_text(path))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise AuditError(f"cache entry {path.name} is unreadable: {exc}") from exc
-        stored = entry.get("binding") if isinstance(entry, dict) else None
-        if not isinstance(stored, dict) or stored != binding:
-            fields = (sorted(k for k in set(stored) | set(binding) if stored.get(k) != binding.get(k))
-                      if isinstance(stored, dict) else ["binding"])
-            raise AuditError(f"cache entry {path.name} was written under a different binding "
-                             f"(fields that differ: {', '.join(map(str, fields))}); use a fresh "
-                             "--cache-dir or drop --resume")
-        block = entry.get("descriptors")
-        if (entry.get("entry_sha256") != self._digest({"binding": binding, "descriptors": block})
-                or not _valid_descriptor_block(block)):
-            raise AuditError(f"cache entry {path.name} fails validation (edited or corrupt)")
+            if entry["binding"] != binding:
+                raise AuditError(f"cache entry {path.name} does not match this run's settings; "
+                                 "use a fresh --cache-dir or drop --resume")
+            block = entry["descriptors"]
+            flatten_descriptors(block)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError,
+                AttributeError) as exc:
+            raise AuditError(f"cache entry {path.name} is unreadable: {exc!r}") from exc
         return block
 
     def store(self, binding: dict[str, Any], block: dict[str, Any]) -> None:
         if self.root is None:
             return
-        entry = {"binding": binding, "descriptors": block,
-                 "entry_sha256": self._digest({"binding": binding, "descriptors": block})}
+        entry = {"binding": binding, "descriptors": block}
         path = self._path(binding)
         fd, tmp = tempfile.mkstemp(prefix=".tmp-", suffix=".json", dir=str(self.root))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(entry, fh, sort_keys=True)
             os.replace(tmp, path)
-        except BaseException:
+        except BaseException:  # an interrupt or error mid-write leaves no partial entry
             try:
                 os.unlink(tmp)
             except OSError:
@@ -597,10 +541,6 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _reject_constant(name: str) -> None:
-    raise ValueError(f"non-finite constant {name} is not allowed")
-
-
 def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[str, Any]]:
     if not ref_dir.is_dir():
         raise AuditError(f"--reference-dir {ref_dir} is not a directory")
@@ -608,7 +548,7 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
     mpath = ref_dir / REFERENCE_MANIFEST
     if mpath.exists():
         try:
-            manifest = json.loads(_read_text(mpath), parse_constant=_reject_constant)
+            manifest = json.loads(_read_text(mpath))
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             raise AuditError(f"{REFERENCE_MANIFEST} is unreadable: {exc}") from exc
         if not isinstance(manifest, dict):
@@ -617,11 +557,8 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
         if declared is not None and declared != tokenizer:
             raise AuditError(f"reference set was built with tokenizer {declared!r}; this run uses "
                              f"{tokenizer!r}, and values from different tokenizers are not comparable")
-        prov = manifest.get("provenance")
-        if "provenance" in manifest and (not isinstance(prov, str) or not prov.strip()
-                                         or len(prov) > PROVENANCE_MAX_CHARS):
-            raise AuditError(f"{REFERENCE_MANIFEST} provenance must be a non-empty string of at most "
-                             f"{PROVENANCE_MAX_CHARS} characters")
+        if "provenance" in manifest and not isinstance(manifest["provenance"], str):
+            raise AuditError(f"{REFERENCE_MANIFEST} provenance must be a string")
     files = sorted(p for p in ref_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt")
     return files, manifest
 
@@ -665,7 +602,7 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
 
     def say(i: int, line: str) -> None:
         if progress is not None:
-            progress(f"[unit {i}/{total}] {line}")
+            progress(f"[text {i}/{total}] {line}")
 
     target_block, how = measure(_binding(target_sha, tokenizer, "full"), tokens)
     say(1, f"{target_sha[:12]} target truncation=full {how}")
@@ -673,7 +610,6 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
     # References stream one file at a time: read, tokenize, measure, keep only
     # the flat descriptors, so memory does not grow with the reference set.
     ref_flats: list[dict[str, float | None]] = []
-    ref_shas: list[str] = []
     seen = {target_sha}
     n_skipped = n_target_copies = n_duplicates = 0
     for i, p in enumerate(files, 2):
@@ -699,7 +635,6 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
         block, how = measure(_binding(rsha, tokenizer, n), rtok[:n])
         del rtok
         ref_flats.append(flatten_descriptors(block))
-        ref_shas.append(rsha)
         say(i, f"{rsha[:12]} reference truncation={n} {how}")
     computed, reused = counts["computed"], counts["reused"]
     total = computed + reused
@@ -734,11 +669,8 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
         if n_duplicates:
             warnings.append(f"{n_duplicates} reference file(s) duplicate an earlier reference and "
                             "were left out; n_used counts distinct texts")
-        # Content digests, sorted: independent of file names and platform.
         comparison_set = {
             "kind": "operator_reference_truncated_to_target_tokens",
-            "reference_dir_sha256": hashlib.sha256(
-                "\n".join(sorted(ref_shas)).encode("utf-8")).hexdigest(),
             "n_used": len(ref_flats), "n_skipped_short": n_skipped,
             "truncation_tokens": n, "tokenizer": tokenizer,
             "provenance": manifest.get("provenance", "operator-supplied; not shipped with the kit"),
@@ -808,17 +740,14 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
-def _raise_interrupted(signum: int, _frame: Any) -> None:
-    raise Interrupted(signum)
-
-
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="target .txt file (one long text: a chapter, manuscript or book)")
     ap.add_argument("--lens", choices=LENSES, default="tokens",
                     help="tokens (M1). The semantic lens lands with Spec 84 M2.")
     ap.add_argument("--tokenizer", choices=TOKENIZERS, default="wordpunct-v1",
-                    help="wordpunct-v1 (stdlib, default) or cl100k (needs tiktoken; the paper's setup)")
+                    help="wordpunct-v1 (stdlib, default) or cl100k (needs tiktoken; the paper's setup; "
+                         "the first use downloads the cl100k BPE file unless TIKTOKEN_CACHE_DIR has it)")
     ap.add_argument("--reference-dir", help="folder of reference .txt texts, each truncated to the "
                     f"target's token count; optional {REFERENCE_MANIFEST} with tokenizer/provenance")
     ap.add_argument("--cache-dir", help="write each finished unit atomically here")
@@ -830,58 +759,29 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _check_writable(path: str | None) -> str | None:
-    """Fail before any work if an output path cannot be written."""
-    if not path:
-        return None
-    parent = Path(path).resolve().parent
-    if not parent.is_dir():
-        return f"output folder {parent} does not exist"
-    if not os.access(parent, os.W_OK):
-        return f"output folder {parent} is not writable"
-    return None
-
-
-def _aliasing_problem(args: argparse.Namespace) -> str | None:
-    """An output must not be the target, sit in the reference folder, or be the other output."""
-    outs = [(flag, Path(p).resolve()) for flag, p in (("--out", args.out),
-                                                      ("--markdown-out", args.markdown_out)) if p]
-    target = Path(args.target).resolve()
-    ref = Path(args.reference_dir).resolve() if args.reference_dir else None
-    for flag, p in outs:
-        if p == target:
-            return f"{flag} names the target file and would overwrite it"
-        if ref is not None and p.parent == ref:
-            return f"{flag} points into --reference-dir and would add to or overwrite a reference"
-    if len(outs) == 2 and outs[0][1] == outs[1][1]:
+def _output_problem(args: argparse.Namespace) -> str | None:
+    """An output needs an existing folder and must not overwrite the target or the other output."""
+    outs = [Path(p).resolve() for p in (args.out, args.markdown_out) if p]
+    for p in outs:
+        if not p.parent.is_dir():
+            return f"output folder {p.parent} does not exist"
+    if Path(args.target).resolve() in outs:
+        return "an output path names the target file and would overwrite it"
+    if len(outs) == 2 and outs[0] == outs[1]:
         return "--out and --markdown-out name the same file"
     return None
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    problem = _aliasing_problem(args)
-    for path in (args.out, args.markdown_out):
-        problem = problem or _check_writable(path)
+    problem = _output_problem(args)
     if problem:
         print(f"error: {problem}", file=sys.stderr)
         return 2
     if args.reference_dir and not args.cache_dir and not args.quiet:
         print("warning: --reference-dir without --cache-dir; an interrupted run starts over "
               "(add --cache-dir and --resume to keep finished units)", file=sys.stderr)
-
-    old: dict[int, Any] = {}
-    if threading.current_thread() is threading.main_thread():
-        old = {s: signal.signal(s, _raise_interrupted) for s in (signal.SIGINT, signal.SIGTERM)}
-    try:
-        envelope = _run(args)
-    except Interrupted as exc:
-        print(f"interrupted by signal {exc.args[0]}; finished units stay in the cache, "
-              "the unit in progress was not written", file=sys.stderr)
-        return 130
-    finally:
-        for s, h in old.items():
-            signal.signal(s, h if h is not None else signal.SIG_DFL)
+    envelope = _run(args)
     text = json.dumps(envelope, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

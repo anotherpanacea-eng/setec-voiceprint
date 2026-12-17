@@ -116,13 +116,15 @@ each paragraph window.
 
 ### M1: token lens (stdlib, model-free)
 
-**Tokenizer.** Default `wordpunct-v1`: maximal runs of Unicode word
-characters (allowing one internal apostrophe or hyphen between word
-characters) and every other non-space character as its own token; case kept.
+**Tokenizer.** Default `wordpunct-v1`: maximal runs of Unicode letters and
+digits (word characters other than `_`, allowing one internal apostrophe or
+hyphen between them) and every other non-space character, `_` included, as
+its own token; case kept.
 This is a documented deviation from the paper's subword tokens. Optional
 `--tokenizer cl100k` lazily imports `tiktoken` and reproduces the paper's
 setup (marks in `[.,!?;:]` space-separated before encoding, then
-`cl100k_base`). Values from the two tokenizers are not comparable; the
+`cl100k_base`; the first use downloads the BPE file unless
+`TIKTOKEN_CACHE_DIR` already holds it). Values from the two tokenizers are not comparable; the
 tokenizer id and the token count are in every envelope, and a reference
 comparison refuses a tokenizer mismatch.
 
@@ -133,7 +135,8 @@ comparison refuses a tokenizer mismatch.
   exponent (OLS of log10 frequency on log10 rank over types with frequency
   at least 2, which needs at least 3 such types; report the negated slope); Heaps exponent (OLS of log10 V(m) on
   log10 m over up to 32 rounded, deduplicated log-spaced prefix lengths from
-  min(1,000, n) to n, n included; needs at least 3 points). Fit R-squared
+  min(1,000, n) to n, n included; needs at least 3 points spanning at least
+  a doubling, so n of at least 2,000). Fit R-squared
   values are reported as diagnostics beside each exponent.
 - *Recurrence:* for every non-first occurrence of a token, the gap to its
   previous occurrence. Mean gap; mean and median log2 gap; coefficient of
@@ -145,18 +148,18 @@ comparison refuses a tokenizer mismatch.
   S0 - Sk; OLS slope of Sk over k = 0..4. All base 2.
 
 **Undersampling and censoring are reported, not hidden.** For each order k,
-`contexts_per_occurrence` = (n - k) / distinct k-token contexts. When it is
+`occurrences_per_context` = (n - k) / distinct k-token contexts. When it is
 below 2 the value is still reported (paper parity: the paper's order-4 values
-are undersampled too) with `status: plug_in_undersampled`. The recurrence
-block reports `single_occurrence_type_share`, the share of types that never
-recur and so contribute no gap. Heaps carries `status: short_range` when its
+are undersampled too) with `status: plug_in_undersampled`. Types that never
+recur contribute no gap; their share is the hapax type share. Heaps carries `status: short_range` when its
 prefixes span less than one decade (n under 10,000).
 
 **Undefined values are null, never invented.** Any descriptor whose formula
 is undefined on the input gets `value: null` and `status: undefined` with a
 `reason`: redundancy when S0 is 0 (a text of one repeated token), a Zipf or
 Heaps fit with fewer than its required points (Zipf needs at least 3 types
-with frequency 2 or more, as in paper S2.2.4; Heaps needs 3 prefix points), and recurrence
+with frequency 2 or more, as in paper S2.2.4; Heaps needs 3 prefix points
+spanning a doubling), and recurrence
 statistics when no token recurs. No convention such as 0/0 = 0 is applied.
 
 ### M2: semantic lens (embedding tier)
@@ -211,7 +214,8 @@ therefore compare a whole target with prefixes of longer texts, and are not
 comparable with the paper's published offsets in IQR units; the claim license
 says so. For each descriptor
 the results give the reference median, IQR, the target's position
-(x - median) / IQR, the target's empirical percentile among the references,
+(x - median) / IQR, the target's mid-rank percentile among the references
+(100 × (references below + half the references tied) / n),
 and the number of references used. Fewer than 20 usable references gives
 `status: reference_too_small` and no positions; a descriptor whose reference
 IQR is 0 gets `status: zero_iqr` and no position. Reference texts shorter than
@@ -222,11 +226,9 @@ measured and released one file at a time, with a progress line per file, so
 memory does not grow with the reference set; a file that cannot be read or
 decoded is reported by name. An optional `reference.json` in the
 folder declares the reference set's `tokenizer` (and, for M2, embedder) and
-`provenance` (a non-empty string of at most 500 characters; any other value,
-including a non-finite JSON constant, is `bad_input`); a declared tokenizer
+`provenance` (a string; any other value is `bad_input`); a declared tokenizer
 that differs from the run's is refused with `bad_input`. The reference's
-provenance is the operator's responsibility and is echoed with a digest of the
-sorted reference content hashes (independent of file names) and the count in
+provenance is the operator's responsibility and is echoed with the count in
 the claim license `comparison_set`. No reference distribution ships with the kit.
 
 ### Long-running work: recoverable, visible, continuable
@@ -245,27 +247,26 @@ requirements from its first PR, on the `--cache-dir` pattern of
   atomically (temporary file, then rename) under a key that binds the text's
   SHA-256, the lens, the tokenizer id or the embedder's model id, revision and
   dtype, the scale, the truncation length, the normalization id and the
-  script version. Content hash alone is never the key. Every binding field
-  is in the file name (normalization and script version through a short
-  digest), so a run under another tokenizer or script version writes its own
-  entries and never overwrites finished ones.
+  script version. Content hash alone is never the key: each entry is named by
+  the SHA-256 of its canonical binding JSON, so a run under another tokenizer
+  or script version writes its own entries and never overwrites finished
+  ones. A change to any computation bumps the script version, so stale
+  entries are never reused.
 - **Resume.** `--resume` (requires `--cache-dir`) reuses every unit whose
-  stored binding equals the live binding field for field and whose stored
-  descriptor block passes the same validation as a fresh result; a mismatched
-  or malformed entry is refused with `bad_input`, never silently recomputed
-  or trusted. Validation requires every descriptor, a known status and every
-  entropy order, and the entry's checksum covers the binding and the
-  descriptors together, so descriptors moved from another entry fail. A
-  binding mismatch names the differing fields, not their values. Because the name carries the binding, a mismatch on resume means
-  an edited or foreign entry, not a routine version change. Without
+  stored binding equals the live binding; an entry whose binding differs, or
+  that cannot be read, is refused with `bad_input`, never silently recomputed
+  or trusted. The cache does not try to detect deliberate hand edits to an
+  operator's own entries. Without
   `--resume`, existing entries for the same binding are ignored and
   overwritten. A reference run without `--cache-dir` warns on stderr that an
   interrupted run starts over.
-- **Progress.** One line per unit to stderr: unit index, total units, text
-  digest prefix, lens and scale, and whether it was computed or reused. The
-  envelope reports `units_total`, `units_computed` and `units_reused`.
-- **Signals.** SIGINT and SIGTERM finish or abandon the unit in progress
-  without writing a partial entry, then exit non-zero.
+- **Progress.** One line per text to stderr: text index, total texts
+  (skipped files included), digest prefix, truncation, and whether the unit
+  was computed, reused or skipped. The envelope reports `units_total`,
+  `units_computed` and `units_reused` (measured units only).
+- **Interruption.** An interrupt or error during a write removes the
+  temporary file, so no partial entry is left; the default SIGINT and SIGTERM
+  handling ends the run non-zero.
 
 ## Contract (the testable interface)
 
@@ -362,9 +363,9 @@ plugins/setec-voiceprint/scripts/tests/.
    a stream of one token repeated 2,000 times gives a Heaps exponent of 0.0,
    a Zipf exponent `undefined`, S0 through S4 equal to 0 and every redundancy
    `undefined`, and the whole envelope still validates (no division error, no
-   non-finite value); an eligible 800-token text, whose prefix range from
-   1,000 tokens leaves fewer than 3 fit points, gives a Heaps exponent
-   `undefined`; frequencies constructed as
+   non-finite value); texts of 800, 1,005 and 1,999 tokens, whose prefixes
+   from 1,000 tokens span less than a doubling, give a Heaps exponent
+   `undefined`, and 2,000 tokens gives `short_range`; frequencies constructed as
    round(C / r) give a Zipf exponent within 0.05 of 1.0.
 5. **Recurrence pins.** A strictly periodic sequence (period p) gives every
    gap equal to p, CV 0 and burstiness -1; a sequence whose gaps are 99 gaps
