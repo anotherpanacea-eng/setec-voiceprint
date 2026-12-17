@@ -115,7 +115,7 @@ For impostor-pool support per `internal/2026-05-08-impostor-corpus-spec.md`. Req
 | Field | Values |
 |---|---|
 | `ai_status` | `pre_ai_human`, `ai_generated`, `ai_generated_from_outline`, `ai_assisted`, `ai_edited`, `mixed`, `unknown` |
-| `register` | `literary_fiction`, `blog_essay`, `academic_philosophy`, `testimony_policy`, `personal`, `policy_advocacy`, `literary_horror`, `policy_brief`, `scholarly_article`, `legal_brief`, `grant_proposal_academic`, `grant_proposal_nonprofit`, `grant_proposal` (deprecated compatibility input), `expert_affidavit`, `regulatory_comment`, `professional_letter`, `teaching`, `message.imessage`, `message.facebook_messenger`, `social_media_twitter`, `forum_metafilter`, `social_media_facebook_posts`, `social_media_facebook_comments` |
+| `register` | `literary_fiction`, `blog_essay`, `academic_philosophy`, `testimony_policy`, `personal`, `policy_advocacy`, `literary_horror`, `policy_brief`, `policy_analysis`, `scholarly_article`, `legal_brief`, `grant_proposal_academic`, `grant_proposal_nonprofit`, `grant_proposal` (deprecated compatibility input), `expert_affidavit`, `regulatory_comment`, `professional_letter`, `teaching`, `message.imessage`, `message.facebook_messenger`, `social_media_twitter`, `forum_metafilter`, `social_media_facebook_posts`, `social_media_facebook_comments` |
 | `split` | `baseline`, `train`, `test`, `holdout` |
 | `privacy` | `private`, `shareable`, `public_domain` |
 | `use` | `baseline`, `validation`, `voice_validation`, `voice_profile`, `voice_impostor`, `idiolect`, `negative_baseline`, `exclude` |
@@ -134,7 +134,7 @@ exactly one audience/composition tier. There is no default tier.
 
 | Tier | Leaves |
 |---|---|
-| `public_composed` | `literary_fiction`, `literary_horror`, `blog_essay`, `academic_philosophy`, `scholarly_article`, `testimony_policy`, `policy_advocacy`, `policy_brief`, `legal_brief`, `grant_proposal_academic`, `grant_proposal_nonprofit`, `grant_proposal` (deprecated compatibility input), `expert_affidavit`, `regulatory_comment`, `teaching`, `social_media_facebook_posts` |
+| `public_composed` | `literary_fiction`, `literary_horror`, `blog_essay`, `academic_philosophy`, `scholarly_article`, `testimony_policy`, `policy_advocacy`, `policy_brief`, `policy_analysis`, `legal_brief`, `grant_proposal_academic`, `grant_proposal_nonprofit`, `grant_proposal` (deprecated compatibility input), `expert_affidavit`, `regulatory_comment`, `teaching`, `social_media_facebook_posts` |
 | `public_responsive` | `social_media_twitter`, `forum_metafilter`, `social_media_facebook_comments` |
 | `private_composed` | `professional_letter`, `personal` |
 | `private_dyadic` | `message.imessage`, `message.facebook_messenger` |

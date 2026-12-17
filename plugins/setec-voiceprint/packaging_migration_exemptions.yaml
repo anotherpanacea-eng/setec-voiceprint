@@ -2028,6 +2028,13 @@ exemptions:
   owner: packaging
   introduced_sha: 64db2f8a01076b7a12fdfe4bdb3fec15b3b42a4d
   removal_phase: not-applicable
+- path: plugins/setec-voiceprint/scripts/acquire_govinfo_gaoreports.py
+  symbol: _SCRIPT_DIR
+  reason: Permanent schema-1.x compatibility-launcher bootstrap; detached runpy does not put
+    scripts/ on sys.path, and setec.paths cannot be imported before setec.
+  owner: packaging
+  introduced_sha: cc8371a6e16a0c49b71c8463e63a79db5b7af926
+  removal_phase: not-applicable
 - path: plugins/setec-voiceprint/scripts/acquire_imessage_sent.py
   symbol: _SCRIPT_DIR
   reason: Permanent schema-1.x compatibility-launcher bootstrap; detached runpy does not put
@@ -4077,6 +4084,13 @@ layer_exemptions:
   reason: Permanent ordinary module-identity launcher to its own whole acquisition implementation.
   owner: packaging
   introduced_sha: 64db2f8a01076b7a12fdfe4bdb3fec15b3b42a4d
+  removal_phase: not-applicable
+- from_path: plugins/setec-voiceprint/scripts/acquire_govinfo_gaoreports.py
+  to_path: plugins/setec-voiceprint/scripts/setec/surfaces/acquire_govinfo_gaoreports.py
+  edge_kind: l2_to_l2
+  reason: Permanent ordinary module-identity launcher to its own whole acquisition implementation.
+  owner: packaging
+  introduced_sha: cc8371a6e16a0c49b71c8463e63a79db5b7af926
   removal_phase: not-applicable
 - from_path: plugins/setec-voiceprint/scripts/acquire_imessage_sent.py
   to_path: plugins/setec-voiceprint/scripts/setec/surfaces/acquire_imessage_sent.py

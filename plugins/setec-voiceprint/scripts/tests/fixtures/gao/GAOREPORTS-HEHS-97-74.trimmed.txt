@@ -1,0 +1,150 @@
+Welfare Reform: States' Early Experiences With Benefit Termination
+(Chapter Report, 05/15/97, GAO/HEHS-97-74).
+
+Pursuant to a congressional request, GAO reviewed states' early
+experiences with waiver provisions for Aid to Families With Dependent
+Children (AFDC) benefit termination under the Personal Responsibility
+
+--------------------------- Indexing Terms -----------------------------
+
+ REPORTNUM:  HEHS-97-74
+     TITLE:  Welfare Reform: States' Early Experiences With Benefit
+             Termination
+      DATE:  05/15/97
+   SUBJECT:  Public assistance programs
+IDENTIFIER:  AFDC
+
+**************************************************************************
+** This file contains an ASCII representation of the text of a GAO      **
+** report.  Delineations within the text indicating chapter titles,     **
+** headings, and bullets are preserved.  Major divisions and subdivi-   **
+** of the text, such as Chapters, Sections, and Appendixes, are         **
+** identified by double and single lines.  The numbers on the right end **
+** of these lines indicate the position of each of the subsections in   **
+** document outline.  These numbers do NOT correspond with the page     **
+** numbers of the printed product.                                      **
+**                                                                      **
+** No attempt has been made to display graphic images, although figure  **
+** captions are reproduced.  Tables are included, but may not resemble  **
+** those in the printed version.                                        **
+**                                                                      **
+** A printed copy of this report may be obtained from the GAO Document  **
+** Distribution Facility by calling [PHONE], by faxing your             **
+** request to [PHONE], or by writing to P.O. Box 6015,                  **
+** Gaithersburg, MD 20884-6015. We are unable to accept electronic      **
+** for printed documents at this time.                                  **
+**************************************************************************
+
+
+Cover
+================================================================ COVER
+
+Report to the Ranking Minority Member, Committee on Finance, U.S.
+Senate
+
+
+Abbreviations
+=============================================================== ABBREV
+
+  AFDC - Aid to Families With Dependent Children
+  CWEP - Community Work Experience Program
+  HHS - Department of Health and Human Services
+  HUD - Department of Housing and Urban Development
+  JOBS - Job Opportunities and Basic Skills Training
+
+
+Letter
+=============================================================== LETTER
+
+
+B-276396
+
+May 15, 1997
+
+The Honorable Daniel P.  Moynihan
+Ranking Minority Member
+Committee on Finance
+United States Senate
+
+Dear Senator Moynihan:
+
+This report, prepared at your request, examines states' early
+experiences with benefit terminations under welfare reform.  The
+report focuses on the extent to which states have used benefit
+termination provisions, what happens to families after termination,
+and states' experiences in implementing these provisions.
+
+If you or your staff have any questions concerning this report,
+please call me at [PHONE] or [NAME], Assistant
+Director, at [PHONE].  Other GAO contacts and major
+contributors to this report are listed in appendix XIII.
+
+Sincerely yours,
+
+[NAME]
+Associate Director
+Income Security Issues
+
+
+EXECUTIVE SUMMARY
+============================================================ Chapter 0
+
+   PURPOSE
+---------------------------------------------------------- Chapter 0:1
+
+The Personal Responsibility and Work Opportunity Reconciliation Act
+(P.L.  104-193) was enacted in August 1996, instituting the most
+fundamental reform of welfare since the program's inception.  The new
+law ends the individual entitlement to federally supported cash
+assistance to needy families with children and provides for
+terminating benefits to families failing to comply with program rules
+or after a certain time period.
+
+   BACKGROUND
+---------------------------------------------------------- Chapter 0:2
+
+Since its inception in 1935, the Aid to Families With Dependent
+Children (AFDC) program provided benefits to economically
+disadvantaged families with children lacking support from one or both
+parents because of death, absence, or incapacity.  AFDC was funded
+with federal and state dollars; states administered the program and
+HHS had federal oversight responsibility.
+
+
+GAO CONTACTS AND STAFF
+ACKNOWLEDGMENTS
+======================================================== Appendix XIII
+
+GAO CONTACTS
+
+[NAME], Assistant Director, [PHONE]
+[NAME], Evaluator-in-Charge, [PHONE]
+
+STAFF ACKNOWLEDGMENTS
+
+The following individuals also made important contributions to this
+report:  [NAME] conducted the analysis of automated
+data, led the fieldwork in Wisconsin, and coauthored the draft;
+[NAME] conducted the analysis of waivers; and [NAME]
+led the fieldwork in Iowa.
+
+
+BIBLIOGRAPHY
+============================================================ Chapter 1
+
+[NAME], and [NAME].  Welfare Realities:  From
+Rhetoric to Reform.  Cambridge, Massachusetts:  Harvard University
+Press, 1994.
+
+
+RELATED GAO PRODUCTS
+============================================================ Chapter 2
+
+Welfare Reform:  Three States' Approaches Show Promise of Increasing
+Work Participation Rates (GAO/HEHS-97-80, forthcoming report).
+
+Welfare to Work:  Current AFDC Program Not Sufficiently Focused on
+Employment (GAO/HEHS-95-28, Dec.  19, 1994).
+
+
+*** End of document. ***

@@ -268,7 +268,8 @@ def test_promoted_network_acquirers_declare_requests():
     by_id = {e["id"]: e for e in _manifest()["entries"]}
     for eid in {
         "acquire_courtlistener", "acquire_everycrsreport",
-        "acquire_govinfo_chrg", "acquire_openalex_core", "acquire_pdf_urls",
+        "acquire_govinfo_chrg", "acquire_govinfo_gaoreports",
+        "acquire_openalex_core", "acquire_pdf_urls",
     }:
         required = (by_id[eid].get("dependencies") or {}).get("python") or []
         assert "requests" in required, eid

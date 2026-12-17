@@ -1,0 +1,52 @@
+{
+  "_seeded_at": "2026-12-14",
+  "compute": {
+    "cost_note": "network-bound; one published listing per year in the window, then a summary plus one text (or PDF) fetch per admitted package",
+    "length_floor_words": 1500,
+    "tier": "acquisition"
+  },
+  "consumers": [],
+  "dependencies": {
+    "python": [
+      "bs4",
+      "lxml",
+      "requests"
+    ],
+    "python_optional": [
+      "pypdf"
+    ]
+  },
+  "do_not_use_when": [
+    "the source is not the GovInfo GAOREPORTS collection",
+    "cleaned text would be treated as reviewed for completeness or third-party rights"
+  ],
+  "examples": [],
+  "family": "acquisition",
+  "handoff": "none",
+  "id": "acquire_govinfo_gaoreports",
+  "inputs": {
+    "target": "GovInfo published service (collection fixed to GAOREPORTS) via the api.data.gov API; key from GOVINFO_API_KEY"
+  },
+  "outputs": {
+    "artifacts": [
+      "candidate impostor .txt + .meta.json per report under ai-prose-baselines-private/impostors/<register>/<persona>/",
+      "draft reference-pool manifest JSONL (corpus_role impostor; register policy_analysis; persona gao; source = rendition URL; source_id = GovInfo package id)"
+    ],
+    "cleaning_guard": "a report whose cleaning removes more than 40% of its extracted words, all of them, or every substantive paragraph of the report body is refused (over-cleaned), named with its loss on stderr, and the run exits 1; a refusal is logged in the output directory and checked again by every later run, so a met cap cannot clear it",
+    "schema_version": "1.0"
+  },
+  "purpose": "stage GAO reports from the GovInfo GAOREPORTS archive as a labelled policy-analysis impostor source (persona gao), with testimony, correspondence, briefing reports, fact sheets and legal decisions excluded, front and back matter, staff contacts, footnotes cited by a superscript and page furniture dropped, and hard wraps reflowed.",
+  "references": [
+    "plugins/setec-voiceprint/references/acquire-corpus-pattern.md",
+    "plugins/setec-voiceprint/references/acquire-govinfo-gaoreports-boundaries.md"
+  ],
+  "registers": [
+    "policy_analysis"
+  ],
+  "script_path": "plugins/setec-voiceprint/scripts/acquire_govinfo_gaoreports.py",
+  "status": "structural_only",
+  "surface": "voice_coherence_acquisition",
+  "use_when": [
+    "adding GAO reports (about 1990 to September 2008) as the second labelled source in a private policy-analysis impostor pool alongside CRS"
+  ]
+}

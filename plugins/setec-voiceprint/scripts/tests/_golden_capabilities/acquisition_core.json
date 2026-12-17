@@ -14,6 +14,7 @@
     "acquire_everycrsreport",
     "acquire_gmail_sent",
     "acquire_govinfo_chrg",
+    "acquire_govinfo_gaoreports",
     "acquire_imessage_sent",
     "acquire_imessage_sent_atomic",
     "acquire_magazine",
