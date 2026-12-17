@@ -1,11 +1,13 @@
 ### Fixed
 
-- `zero_shot_provenance_read` keeps dialogue, nested quotations and literal
-  field names inside quoted evidence. A quotation closes at the mark followed
-  by the next field or the end of the item, so `"He said, "No," and left."`
-  and `“The road was closed." WHY:` both parse. `”…”` quotes, trailing
-  punctuation and `"a" and "b"` are read too.
-- A quote that could close in two places, or never closes, now drops only
-  that item's quotes, with a warning naming the item. The rest of the read is
-  kept. Text after a closed quotation is dropped with a warning.
+- `zero_shot_provenance_read` keeps dialogue and literal field names inside
+  quoted evidence. A quotation closes at the first closing mark followed by
+  the next field or the end of the item, so `"He said, "No," and left."`,
+  excerpts that cut through dialogue, and `“The road was closed." WHY:` all
+  parse. `”…”` quotes and trailing punctuation are read too.
+- A quotation that closes before other text (`"Stop," he said.`) is checked
+  up to its closing mark, and the text after it is named in a warning. A
+  quotation that never closes is read up to the next field, with a warning.
+  Every cited quote still reaches the quote check, and the read is no longer
+  refused over quote marks.
 - A quote wrapped in two sets of marks (`"“…”"`) is now found in the target.
