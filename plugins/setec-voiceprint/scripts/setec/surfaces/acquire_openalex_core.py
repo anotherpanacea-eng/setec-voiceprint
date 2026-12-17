@@ -37,11 +37,11 @@ row stop the run with exit 1. If an OpenAlex page fails (for example HTTP
 429 once the keyless daily budget is spent) or answers without a
 ``results`` list, discovery stops and the run exits 1 so the window is not
 mistaken for exhausted; a run that reaches ``--max-items`` requests no
-further page. An unparseable ``--since`` or ``--until`` stops the run
-before any request (exit 2). The discipline filter is OpenAlex's — a wrong filter
-ingests STEM, so the operator owns ``--openalex-filter`` and should verify
-hit counts and CORE coverage with ``--dry-run`` before a bulk pull
-(see references/acquire-corpus-pattern.md).
+further page. An empty or unparseable ``--since`` or ``--until`` stops the
+run before any request (exit 2). The discipline filter is OpenAlex's — a
+wrong filter ingests STEM, so the operator owns ``--openalex-filter`` and
+should verify hit counts and CORE coverage with ``--dry-run`` before a bulk
+pull (see references/acquire-corpus-pattern.md).
 
 CORE requires an api.core.ac.uk key: ``--api-key`` else ``$CORE_API_KEY``.
 Without one the run stops before any request (exit 2), because nothing
@@ -833,14 +833,16 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         paths_to_check, allow_public=args.allow_public_output, tool=TOOL_NAME,
     )
 
-    # An unparseable date would fall back to the default window, silently
-    # widening it.
+    # An empty or unparseable date would fall back to the default window,
+    # silently widening it. The parser supplies the defaults for an omitted
+    # flag, so only an explicit value reaches here.
     for flag, given, parsed in (
         ("since", args.since, options.since), ("until", args.until, options.until),
     ):
-        if given and parsed is None:
+        if given is not None and parsed is None:
+            shown = given if given.strip() else repr(given)
             sys.stderr.write(
-                f"error: --{flag} {given} is not a valid date (YYYY-MM-DD). "
+                f"error: --{flag} {shown} is not a valid date (YYYY-MM-DD). "
                 "Stopping before any request.\n"
             )
             return 2

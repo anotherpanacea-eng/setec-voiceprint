@@ -96,6 +96,18 @@ comment received in 2023 on an older, still-open docket, under the default
 pre_chatgpt) is skipped as era-date-conflict before output. With
 --date-written-from none there is no date and no check.
 
+A rerun writes back the missing manifest entry of a comment already in the
+output dir (a run killed before the append, a lost manifest). That entry
+pairs the stored sidecar with this run's assertions, so it must pass the
+admission checks fresh acquisition would apply: in standard mode a verified
+receipt for the key and bucket in the sidecar; a stored date_written equal
+to the date this run derives under --date-written-from (absent in off mode
+and under none); no era conflict; no content flags under --flagged-content
+skip; and the --min-words floor. A comment that fails one is skipped as
+restore-refused and its entry is not written. A comment whose stored text
+no longer matches its sidecar's hash is fetched again, and its manifest row
+is replaced rather than duplicated.
+
 ## Failure and custody behavior
 
 In standard mode, missing, transport-failed, oversized, malformed, wrong

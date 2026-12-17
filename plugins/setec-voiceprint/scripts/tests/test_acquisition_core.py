@@ -523,6 +523,16 @@ def test_requests_fetcher_network_error_prints_no_query_string(monkeypatch, caps
     assert "?[query removed]" in err
 
 
+def test_over_cleaning_refuses_only_beyond_the_documented_share():
+    """The guard's contract: more than MAX_CLEANING_LOSS (40%) of the
+    extracted words removed, or none left, refuses; 40% exactly does not."""
+    words = "word " * 100
+    assert ac.over_cleaning(words, "word\n\n" * 60) is None
+    assert ac.over_cleaning(words, "word " * 59)
+    assert ac.over_cleaning(words, " \n ")
+    assert ac.over_cleaning("", "") is None
+
+
 def test_source_url_already_present_needs_the_paired_text(tmp_path):
     """#902 review, P1: an empty text file beside its sidecar counted as
     acquired. The text must still hash to the sidecar's own content_hash."""

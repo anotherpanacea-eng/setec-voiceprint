@@ -23,7 +23,15 @@ counts a document only while its text still hashes to its sidecar's
 `content_hash`, so an emptied or edited text is fetched again, and
 `restore_manifest_entry` writes back a manifest entry lost to a kill before
 the append, a torn final line or a deleted manifest before the document is
-skipped, so a rerun no longer reports such output as complete.
+skipped, so a rerun no longer reports such output as complete. A restored
+entry pairs stored facts with the new run's options, so the acquirer's own
+admission checks run first, and a document they refuse is skipped as
+`restore-refused` with no entry written. A document fetched again replaces
+its manifest row (`replace_manifest_entry`), so recovery leaves one entry
+per source. The over-cleaning guard (`over_cleaning`) refuses a document
+whose source cleaner removed more than 40% (`MAX_CLEANING_LOSS`) of its
+extracted words, or all of them: it is skipped as `over-cleaned` and the run
+exits 1.
 
 `acquire_everycrsreport` (legacy route): In Focus, Insight and Legal Sidebar
 products are skipped by report number (`report-type-excluded`) before their
@@ -31,10 +39,11 @@ HTML is fetched; `--include-report-type` admits them again. A reports.csv
 without a report-number column turns this filter off with a warning. Data
 tables are removed before text extraction (layout tables stay), so the text
 and its `--min-words` floor hold prose only. Footnote-reference links
-(numbered links to a fragment of the same page) are removed and inline
-elements unwrapped before text extraction, so "CO<sub>2</sub>", bold
-numbers, linked text and a numbered link to another document ("section
-123") are kept and footnoted paragraphs stay whole. PDF-derived page
+(numbered superscript links to a fragment of the same page) are removed and
+inline elements unwrapped before text extraction, so "CO<sub>2</sub>", bold
+numbers, linked text and a numbered link to another document or to a
+section of the same page ("section 12") are kept and footnoted paragraphs
+stay whole; a section link is no evidence for a footnote block. PDF-derived page
 furniture is dropped: "link to page N" runs, "Congressional Research
 Service" footers and page numbers, the footnote block above each footer and
 the running title below it. A footnote block is dropped from its first
@@ -50,8 +59,11 @@ reflowed, and the sidecar records `paragraph_qc` and
 `footnote_lines_dropped`. `--spread-years` spreads a capped run across
 publication years instead of walking reports.csv newest-first. A report
 whose URL is already in the output directory is skipped as
-`duplicate-source` before its HTML is fetched. Scraper version 1.2: the
-reflowed text without data tables hashes differently from 1.1 output.
+`duplicate-source` before its HTML is fetched; a lost manifest entry is not
+written back for one below the run's `--min-words`. A report whose cleaning
+removes more than 40% of its extracted words is refused as `over-cleaned`.
+Scraper version 1.2: the reflowed text without data tables hashes
+differently from 1.1 output.
 
 `acquire_mirrulations`: in `--metadata-mode standard`, the manifest
 `date_written` is now the agency received date. It falls back to the posted
@@ -69,7 +81,11 @@ counted under the filter skips. `--flagged-content keep` keeps them and
 lists the flags in the sidecar. The pdfminer text is reflowed with the
 shared helper; its blank-line paragraph breaks are kept. The sidecar records
 `paragraph_qc`, and an S3 key already in the output directory is skipped as
-`duplicate-source` before its text is read. Scraper version 1.3.
+`duplicate-source` before its text is read. Its lost manifest entry is
+written back only if it passes this run's checks: a verified receipt in
+standard mode, the `date_written` this run derives, the era, no content
+flags under `--flagged-content skip`, and `--min-words`. The reflow is held
+to the over-cleaning guard. Scraper version 1.3.
 
 `acquire_openalex_core`: a run with no CORE key stops before any request,
 with exit 2, and so does CORE answering HTTP 401 or 403
@@ -84,9 +100,9 @@ stop. A failed OpenAlex page (for example HTTP 429 on the keyless daily
 budget), or one without a `results` list (a 200 error object), now ends the
 run with exit 1 instead of 0. A run that reaches `--max-items` stops before
 requesting another page, so a failure there no longer turns a finished run
-into exit 1. An unparseable `--since` or `--until` (such as 2012-02-31)
-stops the run with exit 2 before any request instead of widening the window
-to the default. An optional OpenAlex key is read from `$OPENALEX_API_KEY`
+into exit 1. An empty or unparseable `--since` or `--until` (such as `''`
+or 2012-02-31) stops the run with exit 2 before any request instead of
+widening the window to the default. An optional OpenAlex key is read from `$OPENALEX_API_KEY`
 and sent as the `api_key` parameter. Neither key is printed or written to
 the manifest or the run summary; an unexpected extraction error is logged
 with its exception class only, since its message can quote the keyed URL.

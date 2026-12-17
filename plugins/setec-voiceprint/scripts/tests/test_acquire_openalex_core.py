@@ -901,16 +901,19 @@ def _two_pages(second_page: "ac.FetchResult | None" = None, first_results=None):
     return url_map, second
 
 
+@pytest.mark.parametrize("value,shown", [("2012-02-31", "2012-02-31"), ("", "''")],
+                         ids=["impossible", "empty"])
 @pytest.mark.parametrize("flag", ["since", "until"])
-def test_an_invalid_date_stops_the_run_before_any_request(tmp_path, capsys, flag):
+def test_an_invalid_date_stops_the_run_before_any_request(tmp_path, capsys, flag, value, shown):
     """#902 review, P2: --until 2012-02-31 did not parse, so the window fell
-    back to the default and the filter sent ended 2022-10-31."""
+    back to the default and the filter sent ended 2022-10-31. Confirmation
+    review, P2: an explicitly empty --until did the same."""
     fetcher = make_fetcher()
-    rc, summary, _ = _run(tmp_path, f"bad-{flag}", fetcher, **{flag: "2012-02-31"})
+    rc, summary, _ = _run(tmp_path, f"bad-{flag}", fetcher, **{flag: value})
     assert rc == 2
     assert fetcher.fetched_urls == []
     assert summary is None
-    assert f"--{flag} 2012-02-31" in capsys.readouterr().err
+    assert f"--{flag} {shown} is not a valid date" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("body", [{"error": "listing failed"}, ["not", "an", "object"]],

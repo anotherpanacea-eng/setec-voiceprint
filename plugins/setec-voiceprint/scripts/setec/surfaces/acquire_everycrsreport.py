@@ -36,20 +36,26 @@ The legacy HTML is often PDF-derived: hard line wraps, blank lines in the
 middle of sentences, "link to page N" runs, and at each page break a
 footnote block, a "Congressional Research Service" footer, a page number
 and the report title as a running header. Before text extraction the
-legacy route drops footnote-reference links and unwraps inline elements
-(so "CO<sub>2</sub>" stays "CO2"); after it, it drops that page furniture
-and reflows hard-wrapped text so each paragraph is one block separated by
-a blank line (``acquisition_core.reflow_hard_wraps``). A footnote block is
-dropped from its first footnote whose number the body above it on the same
-page cites: a glued reference marker (a letter or closing quote,
-punctuation, then the number: "concedes.13") or a linked reference the HTML
-pass removed. The sidecar records ``paragraph_qc`` counts
-(``acquisition_core.paragraph_qc``) and ``footnote_lines_dropped``, the
-lines removed as footnotes. A report whose ``source_url`` is already in the
-output directory (for example from an earlier scraper version), with text
-that still matches its sidecar's hash, is skipped as ``duplicate-source``
-before its HTML is fetched; a missing manifest entry for it is written back
-first.
+legacy route drops superscript footnote-reference links and unwraps inline
+elements (so "CO<sub>2</sub>" stays "CO2"); after it, it drops that page
+furniture and reflows hard-wrapped text so each paragraph is one block
+separated by a blank line (``acquisition_core.reflow_hard_wraps``). A
+footnote block is dropped from its first footnote whose number the body
+above it on the same page cites: a glued reference marker (a letter or
+closing quote, punctuation, then the number: "concedes.13") or a
+superscript reference the HTML pass removed. An ordinary same-page link,
+such as a section cross-reference, is text and no evidence for a footnote.
+If cleaning removes more than ``acquisition_core.MAX_CLEANING_LOSS`` (40%)
+of the extracted words, or leaves none, the report is skipped as
+``over-cleaned`` and the run exits 1. The sidecar records ``paragraph_qc``
+counts (``acquisition_core.paragraph_qc``) and ``footnote_lines_dropped``,
+the lines removed as footnotes. A report whose ``source_url`` is already in
+the output directory (for example from an earlier scraper version), with
+text that still matches its sidecar's hash, is skipped as
+``duplicate-source`` before its HTML is fetched. A missing manifest entry
+for it is written back first, unless the stored text is below
+``--min-words`` (``restore-refused``). A report fetched again because its
+stored text failed that hash replaces the old copy's manifest row.
 
 ``reports.csv`` lists reports newest-first, so a capped run clusters in the
 last year of the window. ``--spread-years`` instead takes candidates from
@@ -189,6 +195,9 @@ class ItemMeta:
     # Lines the page-furniture pass removed as footnote blocks; set by
     # extract_one and recorded in the sidecar.
     footnote_lines_dropped: int = 0
+    # Set by extract_one when the over-cleaning guard refuses the cleaned
+    # text (acquisition_core.over_cleaning); the report is then skipped.
+    over_cleaned: str | None = None
 
 
 @dataclass
@@ -488,10 +497,12 @@ def _prepare_report_html(html: str, protected_selectors: Iterable[str]) -> str:
 
     Drops "link to page N" anchors, footnote-reference anchors (a link to a
     fragment of the same page, ``href="#..."``, whose text is a 1-3 digit
-    number), bare superscript numbers right after punctuation, and data
-    tables (not layout tables, whose cells hold running prose): table cells
-    are not prose in a voice corpus. A dropped reference leaves its
-    ``_REF_MARK``, the furniture pass's evidence for the footnote it cites.
+    number and which is set as a superscript), bare superscript numbers
+    right after punctuation, and data tables (not layout tables, whose cells
+    hold running prose): table cells are not prose in a voice corpus. A
+    dropped reference leaves its ``_REF_MARK``, the furniture pass's
+    evidence for the footnote it cites. A same-page link that is not a
+    superscript, such as a section cross-reference, is kept as text.
     Then unwraps inline elements so each paragraph comes out as one line.
     Chrome is removed first so an
     inline chrome element cannot survive by losing its class. Elements
@@ -511,7 +522,14 @@ def _prepare_report_html(html: str, protected_selectors: Iterable[str]) -> str:
             continue
     for a in soup.find_all("a"):
         text = a.get_text(" ", strip=True)
-        if str(a.get("href") or "").startswith("#") and _FOOTNOTE_REF_TEXT_RE.match(text):
+        # Only a superscript link is a footnote reference; an ordinary
+        # same-page link ("section <a href='#section12'>12</a>") keeps its
+        # number and is no evidence for a footnote.
+        if (
+            str(a.get("href") or "").startswith("#")
+            and _FOOTNOTE_REF_TEXT_RE.match(text)
+            and (a.find_parent("sup") is not None or a.find("sup") is not None)
+        ):
             a.replace_with(_REF_MARK.format(n=re.sub(r"\D", "", text)))
         elif _LINK_TO_PAGE_TEXT_RE.fullmatch(text):
             parent = a.parent
@@ -587,9 +605,10 @@ def extract_one(
             break
 
     running_title = item.title or html_title or ""
-    body_text, item.footnote_lines_dropped = _clean_report_text(body_text, running_title)
+    cleaned, item.footnote_lines_dropped = _clean_report_text(body_text, running_title)
+    item.over_cleaned = ac.over_cleaning(body_text, cleaned)
     title = item.title or html_title or "untitled"
-    return body_text, title, options.author or CRS_AUTHOR, item.date
+    return cleaned, title, options.author or CRS_AUTHOR, item.date
 
 
 # ---- Per-report processing ----------------------------------------
@@ -609,6 +628,10 @@ def process_one_item(
 
     Returns the piece on success, ``None`` on skip; mutates ``summary``.
     """
+    if item.over_cleaned:
+        summary.skipped_parse_error += 1
+        summary.log_skip(reason="over-cleaned", url=item.locator, detail=item.over_cleaned)
+        return None
     if not body_text or len(body_text.strip()) < 200:
         summary.skipped_parse_error += 1
         summary.log_skip(
@@ -707,11 +730,25 @@ def emit_piece(
         manifest_relative_to=options.manifest_path.parent,
         language_status=options.language_status,
     )
-    ac.append_manifest_entry(options.manifest_path, entry)
+    # A report fetched again because its earlier text failed its hash
+    # replaces that copy's manifest row instead of adding a second one.
+    ac.replace_manifest_entry(options.manifest_path, entry)
     summary.acquired += 1
     sys.stderr.write(
         f"  acquired {text_path.name} ({piece.word_count} words)\n"
     )
+
+
+def _restore_refusal(options: ProcessOptions, text: str) -> str | None:
+    """Why this run's word floor refuses a stored report's text, or None.
+
+    The legacy route's other gates (report type, missing HTML, date window)
+    run on the reports.csv row before a stored report is considered.
+    """
+    words = len(re.findall(r"\S+", text))
+    if words < options.min_words:
+        return f"below-min-words: words={words} < {options.min_words}"
+    return None
 
 
 def _spread_by_year(items: list[ItemMeta], try_item) -> None:
@@ -1608,7 +1645,15 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 register_match=options.register_match, topic_match=options.topic_match,
                 impostor_for=options.impostor_for, acquired_via=options.acquired_via,
                 language_status=options.language_status,
+                refuse=lambda _meta, text: _restore_refusal(options, text),
             )
+            if isinstance(restored, str):
+                summary.skipped_filtered += 1
+                summary.log_skip(
+                    reason="restore-refused", url=item.locator,
+                    detail=f"{existing}: {restored}",
+                )
+                return False
             if restored:
                 sys.stderr.write(f"  restored manifest entry for {existing.name}\n")
             summary.skipped_duplicate += 1
@@ -1659,6 +1704,14 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             encoding="utf-8",
         )
 
+    over_cleaned = sum(s.get("reason") == "over-cleaned" for s in summary.skip_log)
+    if over_cleaned:
+        sys.stderr.write(
+            f"{over_cleaned} report(s) refused as over-cleaned: cleaning removed "
+            f"more than {ac.MAX_CLEANING_LOSS:.0%} of the extracted text or left "
+            "none. See the skip log.\n"
+        )
+        return 1
     if summary.acquired == 0 and not args.allow_empty and not any(
         s.get("reason") in ("duplicate-hash", "duplicate-source")
         for s in summary.skip_log

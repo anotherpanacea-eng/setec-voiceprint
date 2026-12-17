@@ -818,8 +818,9 @@ def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
 def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path):
     output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
     output_dir.mkdir(parents=True)
-    (output_dir / "old.txt").write_bytes(b"older cleaning\n")
-    older_hash = ac.compute_content_hash("older cleaning\n")
+    older = "An older cleaning of the same comment letter. " * 10 + "\n"
+    (output_dir / "old.txt").write_bytes(older.encode("utf-8"))
+    older_hash = ac.compute_content_hash(older)
     (output_dir / "old.meta.json").write_text(
         json.dumps({"source_url": _key("letter"), "scraper_version": "1.2",
                     "content_hash": older_hash}),
@@ -841,6 +842,85 @@ def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path):
     assert [(e["source"], e["content_hash"]) for e in read_manifest(output_dir / "d.jsonl")] == [
         (_key("letter"), older_hash),
     ]
+
+
+@pytest.mark.parametrize("case,refusal", [
+    ("era", "era-date-conflict"),
+    ("metadata-mode", "metadata-unverified"),
+    ("date-basis", "date-mismatch"),
+    ("flagged", "flagged-content"),
+    ("floor", "below-min-words"),
+    ("compatible", None),
+])
+def test_manifest_restoration_applies_the_runs_admission_checks(tmp_path, case, refusal):
+    """Confirmation review, P1: a lost manifest entry was written back from
+    the sidecar with this run's era and the stored date, past the checks
+    fresh acquisition applies. A 2023 comment kept under pre_ai_widespread
+    came back as pre_chatgpt; an off-mode comment came back in standard mode
+    with no receipt; a received-date comment came back under
+    --date-written-from posted. Such an entry is now refused, and a run with
+    compatible options still restores it."""
+    payload = metadata_payload()
+    text, first, recovery = None, {}, {}
+    if case == "era":
+        payload["data"]["attributes"]["receiveDate"] = "2023-03-01T12:00:00Z"
+        payload["data"]["attributes"]["postedDate"] = "2023-03-08T12:00:00Z"
+        first = {"era": "pre_ai_widespread"}
+    elif case == "metadata-mode":
+        first = {"metadata_mode": "off"}
+    elif case == "date-basis":
+        recovery = {"date_written_from": "posted"}
+    elif case == "flagged":
+        text = _WRAPPER.encode()
+        first = {"flagged_content": "keep"}
+    elif case == "floor":
+        recovery = {"min_words": 100000}
+    output_dir = tmp_path / "ai-prose-baselines-private" / "restore"
+    manifest = output_dir / "d.jsonl"
+    out = tmp_path / "summary.json"
+
+    def run(**overrides):
+        store = standard_store(payload, text=text)
+        args = make_args(**{
+            "prefixes": [STANDARD_PREFIX], "metadata_mode": "standard",
+            "output_dir": str(output_dir), "emit_manifest": str(manifest),
+            "out": str(out), **overrides,
+        })
+        return mr.run(args, store=store), store
+
+    assert run(**first)[0] == 0
+    original = manifest.read_bytes()
+    manifest.unlink()
+    rc, store = run(**recovery)
+    summary = json.loads(out.read_text(encoding="utf-8"))
+    assert store.got_keys == store.metadata_got_keys == []
+    if refusal is None:
+        assert rc == 0
+        assert manifest.read_bytes() == original
+        return
+    assert rc == 1
+    [skip] = summary["skip_log"]
+    assert skip["reason"] == "restore-refused"
+    assert f".meta.json: {refusal}: " in skip["detail"]
+    assert not manifest.exists()
+
+
+@pytest.mark.parametrize("text,detail", [
+    (_C1 + "\n" + "".join(f"{n}\n" for n in range(1, 301)), "cleaning removed"),
+    ("".join(f"{n}\n" for n in range(1, 301)), "cleaning left no text"),
+], ids=["most-words-removed", "nothing-left"])
+def test_an_over_cleaned_comment_is_refused_and_the_run_exits_1(tmp_path, text, detail):
+    """Over-cleaning guard: a comment whose cleaning (here the reflow, which
+    drops page-number lines) removes more than 40% of its words, or leaves
+    none, is skipped as over-cleaned; the other comments are still written
+    and the run exits 1."""
+    objects = {_key("paged"): text.encode(), _key("letter"): _LETTER_WITH_REFERENCES.encode()}
+    rc, summary, output_dir = _filter_run(tmp_path, "guard", objects)
+    assert rc == 1
+    [skip] = [s for s in summary["skip_log"] if s["url"] == _key("paged")]
+    assert skip["reason"] == "over-cleaned"
+    assert skip["detail"].startswith(detail)
+    assert [e["source"] for e in read_manifest(output_dir / "d.jsonl")] == [_key("letter")]
 
 
 def test_pdfminer_hard_wraps_are_reflowed(tmp_path):

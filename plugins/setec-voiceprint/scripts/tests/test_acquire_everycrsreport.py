@@ -1333,6 +1333,67 @@ def test_a_linked_reference_still_drops_its_footnote_and_cross_links_stay():
     assert item.footnote_lines_dropped == 1
 
 
+def test_a_same_page_section_link_is_not_footnote_evidence(tmp_path):
+    """Confirmation review, P1: every numeric same-page link counted as a
+    footnote reference, so "section <a href='#section12'>12</a>" lost its
+    number and validated "12 States ..." below it as footnote 12. Both body
+    lines above the footer were deleted, though the page has no footnote."""
+    html = _report_html(
+        f"<p>{_prose('section', 6)}</p>"
+        '<p>Under section <a href="#section12">12</a> the program expanded to</p>'
+        "<p>12 States in the first year.</p>"
+        "<p>Congress also increased funding.</p>"
+        "<p>Congressional Research Service</p><p>7</p>"
+        f"<p>{_prose('enforcement', 6)}</p>"
+    )
+    fetcher = _legacy_fetcher([("R43", "2020-01-01", "Sections")], {"R43": html})
+    rc, summary, out_dir = _summary(tmp_path, "section-link", fetcher, min_words=50)
+    assert rc == 0, summary["skip_log"]
+    text = next(out_dir.glob("*.txt")).read_text(encoding="utf-8")
+    assert "Under section 12 the program expanded to 12 States in the first year." in text
+    assert "Congress also increased funding." in text
+    meta = json.loads(next(out_dir.glob("*.meta.json")).read_text(encoding="utf-8"))
+    assert meta["footnote_lines_dropped"] == 0
+
+
+_FOOTNOTE_HEAVY_PAGE = (
+    "The memorandum weighs the statutory baseline against the options before\n"
+    "Congress and concedes.1 The agency has since reviewed the program twice\n"
+    "and reported on the results to the committees of jurisdiction each year,\n"
+    "as the statute requires, and it found no reason to change course.2\n"
+) + "".join(
+    f"{n} See Department of Defense, Annual Report on the Program, volume {n}, which\n"
+    "reviews the statutory baseline, the options before Congress and the\n"
+    "agency's reporting record across the full period under review.\n"
+    for n in (1, 2, 3)
+) + "Congressional Research Service\n7\n"
+
+
+@pytest.mark.parametrize("page,detail", [
+    (_FOOTNOTE_HEAVY_PAGE, "cleaning removed"),
+    ("Congressional Research Service 7\n" * 10, "cleaning left no text"),
+], ids=["most-words-removed", "nothing-left"])
+def test_an_over_cleaned_report_is_refused_and_the_run_exits_1(tmp_path, page, detail):
+    """Over-cleaning guard: cleaning that removes more than 40% of a report's
+    extracted words, or leaves none, is more likely to have cut prose than to
+    have found that much furniture. The report is skipped as over-cleaned,
+    the others are still written, and the run exits 1."""
+    pages = {
+        "R50": _report_html("<p>" + page.replace("\n", "<br>") + "</p>"),
+        "R51": _report_html(f"<p>{_prose('kept', 20)}</p>"),
+    }
+    fetcher = _legacy_fetcher(
+        [("R50", "2020-02-01", "Overcleaned"), ("R51", "2020-03-01", "Kept")], pages,
+    )
+    rc, summary, out_dir = _summary(tmp_path, "guard", fetcher, min_words=30)
+    assert rc == 1
+    [skip] = [s for s in summary["skip_log"] if s["url"] == f"{BASE}/R50.html"]
+    assert skip["reason"] == "over-cleaned"
+    assert skip["detail"].startswith(detail)
+    assert [p.name for p in out_dir.glob("*.txt")] == ["2020-03-01_kept.txt"]
+    assert len(read_manifest(out_dir / "d.jsonl")) == 1
+
+
 @pytest.mark.parametrize("above,numbered", [
     # Second review, finding 3: "2.5" read as a glued marker for 5.
     ("The fee rose by 2.5 percent in the second year of the program.",
@@ -1415,10 +1476,11 @@ def test_rerun_after_a_scraper_version_change_skips_the_same_source(tmp_path):
     )
     output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
     output_dir.mkdir(parents=True)
-    (output_dir / "2020-02-01_rerun.txt").write_bytes(b"older cleaning\n")
+    older = _prose("older", 12) + "\n"  # an older cleaning, above the floor
+    (output_dir / "2020-02-01_rerun.txt").write_bytes(older.encode("utf-8"))
     (output_dir / "2020-02-01_rerun.meta.json").write_text(
         json.dumps({"source_url": f"{BASE}/R30.html", "scraper_version": "1.1",
-                    "content_hash": ac.compute_content_hash("older cleaning\n")}),
+                    "content_hash": ac.compute_content_hash(older)}),
         encoding="utf-8",
     )
     rc, summary, out_dir = _summary(tmp_path, "rerun", fetcher, min_words=100)
@@ -1461,6 +1523,31 @@ def test_rerun_does_not_skip_a_source_whose_output_is_incomplete(tmp_path, damag
         assert [s["reason"] for s in summary["skip_log"]] == ["duplicate-source"]
         assert f"{BASE}/R31.html" not in fetcher.fetched_urls
         assert manifest.read_bytes() == original
+    # Confirmation review, P1: the refetch appended a second row and left the
+    # first pointing at the emptied file. Recovery leaves one valid entry.
+    [row] = read_manifest(manifest)
+    stored = (manifest.parent / row["path"]).read_bytes().decode("utf-8")
+    assert ac.compute_content_hash(stored) == row["content_hash"]
+
+
+def test_a_lost_entry_is_not_restored_below_the_runs_floor(tmp_path):
+    """Confirmation review, P1: restoration wrote a stored report's entry
+    without the admission checks of fresh acquisition. A rerun with a
+    higher --min-words now refuses the entry instead."""
+    rows = [("R32", "2020-02-01", "Floor")]
+    pages = {"R32": _report_html(f"<p>{_prose('floor', 40)}</p>")}
+    rc, _first, out_dir = _summary(tmp_path, "floor", _legacy_fetcher(rows, pages),
+                                   min_words=100)
+    assert rc == 0
+    (out_dir / "d.jsonl").unlink()
+    fetcher = _legacy_fetcher(rows, pages)
+    rc, summary, _ = _summary(tmp_path, "floor", fetcher, min_words=1000)
+    assert rc == 1
+    [skip] = summary["skip_log"]
+    assert skip["reason"] == "restore-refused"
+    assert skip["detail"].endswith(": below-min-words: words=400 < 1000")
+    assert not (out_dir / "d.jsonl").exists()
+    assert f"{BASE}/R32.html" not in fetcher.fetched_urls
 
 
 def test_spread_years_shares_cap_across_years(tmp_path):
