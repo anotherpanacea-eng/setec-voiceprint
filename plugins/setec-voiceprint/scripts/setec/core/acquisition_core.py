@@ -1167,7 +1167,8 @@ def restore_manifest_entry(
     impostor_for: list[str] | None = None,
     acquired_via: str = "",
     language_status: str = "native",
-) -> bool:
+    refuse: Callable[[dict[str, Any], str], str | None] | None = None,
+) -> bool | str:
     """Write back the manifest entry of an already-acquired piece if missing.
 
     An acquirer that skips a document already in the output directory
@@ -1178,7 +1179,15 @@ def restore_manifest_entry(
     ``scraper`` as ``acquired_via``) and the verified ``.txt``, with the
     run's persona, register and impostor fields; ``acquired_via`` is used
     only for a sidecar without ``scraper``. An entry with the piece's
-    ``content_hash`` counts as present. Returns True when an entry was written.
+    ``content_hash`` counts as present.
+
+    The entry pairs stored facts with this run's assertions, so the run's
+    own admission checks must pass first: ``refuse`` gets the sidecar and
+    the verified text and returns why fresh acquisition under this run's
+    options would not have written the piece, or ``None``. A refused entry
+    is not written and the reason is returned. Otherwise returns True when
+    an entry was written, False when it was already there or the stored
+    piece cannot be read.
     """
     try:
         meta = json.loads(meta_file.read_text(encoding="utf-8"))
@@ -1188,6 +1197,9 @@ def restore_manifest_entry(
     text = _stored_text(meta_file, recorded) if isinstance(recorded, str) else None
     if text is None or _manifest_lists(manifest_path, recorded):
         return False
+    refusal = refuse(meta, text) if refuse is not None else None
+    if refusal:
+        return refusal
     piece = AcquiredPiece(
         title=str(meta.get("title") or ""),
         author=str(meta.get("author") or ""),
@@ -1212,8 +1224,7 @@ def restore_manifest_entry(
         manifest_relative_to=manifest_path.parent,
         language_status=language_status,
     )
-    _end_manifest_on_newline(manifest_path)
-    append_manifest_entry(manifest_path, entry)
+    replace_manifest_entry(manifest_path, entry)
     return True
 
 
@@ -1322,6 +1333,37 @@ def append_manifest_entry(
         if fsync:
             f.flush()
             os.fsync(f.fileno())
+
+
+def _records_source(line: bytes, source: str) -> bool:
+    """Whether one JSONL manifest line is an entry for ``source``."""
+    try:
+        row = json.loads(line)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return isinstance(row, dict) and row.get("source") == source
+
+
+def replace_manifest_entry(manifest_path: Path, entry: dict[str, Any]) -> None:
+    """Append ``entry`` as the manifest's only row for its ``source``.
+
+    For acquirers whose ``source_url`` names one document. A row already
+    recording that source belongs to an earlier copy of the document whose
+    text was found empty, edited or missing and fetched again, so it is
+    dropped rather than left pointing at a text that fails its hash; a torn
+    final line goes too. Every other line is kept byte for byte, and the
+    earlier copy's files are left in place.
+    """
+    _end_manifest_on_newline(manifest_path)
+    source = entry.get("source")
+    try:
+        lines = manifest_path.read_bytes().splitlines(keepends=True)
+    except FileNotFoundError:
+        lines = []
+    kept = [line for line in lines if not (source and _records_source(line, source))]
+    if len(kept) != len(lines):
+        _write_bytes_atomic(manifest_path, b"".join(kept))
+    append_manifest_entry(manifest_path, entry)
 
 
 def normalize_extracted_whitespace(text: str) -> str:
@@ -1745,6 +1787,40 @@ def paragraph_qc(text: str) -> dict[str, int]:
         "without_terminal_punctuation": unterminated,
         "longest_paragraph_words": max((len(p.split()) for p in paragraphs), default=0),
     }
+
+
+# ---- Over-cleaning guard ----------------------------------------------
+
+# The largest share of a document's extracted words that its source cleaner
+# (page furniture, footnote blocks, trailers, appendices, letters, reflow)
+# may remove. A cleaner that removes more, or leaves no words, has more
+# likely cut body prose than found that much furniture, so the document is
+# refused. The shared preprocessing gate is not counted; it reports its own
+# strip counts.
+MAX_CLEANING_LOSS = 0.4
+
+
+def over_cleaning(extracted: str, cleaned: str) -> str | None:
+    """Why ``cleaned`` cannot stand for ``extracted``, or ``None``.
+
+    Counts whitespace-separated words, so a reflow that only re-spaces the
+    text removes nothing. Returns a short detail when cleaning left no words
+    of a non-empty extraction, or removed more than ``MAX_CLEANING_LOSS`` of
+    them. The acquirer skips the document as ``over-cleaned`` with that
+    detail and ends the run with a non-zero exit.
+    """
+    before = len(re.findall(r"\S+", extracted))
+    after = len(re.findall(r"\S+", cleaned))
+    if not before:
+        return None
+    if not after:
+        return f"cleaning left no text of {before} extracted words"
+    if before - after > MAX_CLEANING_LOSS * before:
+        return (
+            f"cleaning removed {before - after} of {before} extracted words "
+            f"(more than {MAX_CLEANING_LOSS:.0%})"
+        )
+    return None
 
 
 def add_user_agent_arg(parser: argparse.ArgumentParser) -> None:

@@ -26,7 +26,8 @@
       "draft_manifest.jsonl (corpus_role impostor)",
       "sidecar paragraph_qc counts for the reflowed pdfminer text",
       "optional private sidecar source_metadata receipt with separate source-reported dates and fetched object hashes, plus date_written_basis in standard mode"
-    ]
+    ],
+    "cleaning_guard": "a comment whose reflow removes more than 40% of its extracted words, or all of them, is refused (over-cleaned) and the run exits 1"
   },
   "compute": {
     "tier": "acquisition",

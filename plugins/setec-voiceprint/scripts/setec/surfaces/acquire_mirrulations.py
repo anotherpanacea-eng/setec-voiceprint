@@ -29,11 +29,19 @@ reason codes; ``--flagged-content keep`` keeps them and lists the flags in
 the sidecar's ``content_flags`` instead. The pdfminer text is hard-wrapped,
 so it is reflowed into blank-line paragraphs before preprocessing
 (``acquisition_core.reflow_hard_wraps``); the sidecar records
-``paragraph_qc`` counts. An object whose key is already the ``source_url``
-of a sidecar in the output directory (for example from an earlier scraper
-version), with text that still matches the sidecar's hash, is skipped as
-``duplicate-source`` before it is read; a missing manifest entry for it is
-written back first.
+``paragraph_qc`` counts. If the reflow removes more than
+``acquisition_core.MAX_CLEANING_LOSS`` (40%) of the words, or leaves none,
+the comment is skipped as ``over-cleaned`` and the run exits 1. An object
+whose key is already the ``source_url`` of a sidecar in the output
+directory (for example from an earlier scraper version), with text that
+still matches the sidecar's hash, is skipped as ``duplicate-source`` before
+it is read. A missing manifest entry for it is written back first only if
+the stored comment passes this run's checks: in standard mode a verified
+receipt for the key, the date_written this run would derive (none in off
+mode), the era, any content flags an earlier ``keep`` run recorded, and
+``--min-words``. Otherwise it is skipped as ``restore-refused``. An object
+read again because its stored text failed that hash replaces the old
+copy's manifest row.
 
 Acquisition is: list the extracted-text keys for operator-chosen dockets ->
 read each ``.txt`` -> pipeline. No PDF parsing, no API key (anonymous public
@@ -717,6 +725,25 @@ def _source_metadata_digest(source_metadata: dict[str, Any]) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
+def _key_binding(key: Any, bucket: str) -> dict[str, Any]:
+    """The receipt fields fixed by the text key and bucket alone.
+
+    Raises ``MetadataSkip`` for a key outside the supported grammar.
+    """
+    metadata_key, docket, comment, number, expected_url = _standard_metadata_key(key)
+    return {
+        "schema": "setec.mirrulations_source_metadata.v1",
+        "status": "binding_verified",
+        "bucket": bucket,
+        "text_object_key": key,
+        "metadata_object_key": metadata_key,
+        "docket_id": docket,
+        "comment_id": comment,
+        "attachment_number": number,
+        "attachment_pdf_file_url": expected_url,
+    }
+
+
 def _require_receipt(
     item: ItemMeta, options: ProcessOptions, *, stage: str,
 ) -> MetadataReceipt:
@@ -730,25 +757,12 @@ def _require_receipt(
     ):
         raise MetadataSkip("metadata-custody-mismatch")
     try:
-        metadata_key, docket, comment, number, expected_url = (
-            _standard_metadata_key(item.locator)
-        )
+        expected = _key_binding(item.locator, options.bucket)
         metadata_digest = _source_metadata_digest(receipt.source_metadata)
     except (MetadataSkip, TypeError, ValueError, OverflowError, RecursionError):
         raise MetadataSkip("metadata-custody-mismatch") from None
-    expected = {
-        "schema": "setec.mirrulations_source_metadata.v1",
-        "status": "binding_verified",
-        "bucket": options.bucket,
-        "text_object_key": item.locator,
-        "text_object_sha256": receipt.raw_text_sha256,
-        "text_object_bytes": receipt.raw_text_bytes,
-        "metadata_object_key": metadata_key,
-        "docket_id": docket,
-        "comment_id": comment,
-        "attachment_number": number,
-        "attachment_pdf_file_url": expected_url,
-    }
+    expected["text_object_sha256"] = receipt.raw_text_sha256
+    expected["text_object_bytes"] = receipt.raw_text_bytes
     if (
         receipt.source_metadata_sha256 != metadata_digest
         or any(receipt.source_metadata.get(key) != value
@@ -756,6 +770,63 @@ def _require_receipt(
     ):
         raise MetadataSkip("metadata-custody-mismatch")
     return receipt
+
+
+def _era_conflict(date: _dt.date | None, era: str) -> str | None:
+    """The detail when ``date`` falls in a later era than ``era``, else None.
+
+    date_written is the latest date the comment existed, so one in a later
+    era contradicts the manifest's era (and its default pre_ai_human status).
+    """
+    if date is None or era not in _ERA_ORDER:
+        return None
+    date_era = ac.era_from_date(date)
+    if _ERA_ORDER.index(date_era) <= _ERA_ORDER.index(era):
+        return None
+    return f"date_written={date.isoformat()} is {date_era}, after --era {era}"
+
+
+def _restore_refusal(
+    options: ProcessOptions, meta: dict[str, Any], text: str,
+) -> str | None:
+    """Why fresh acquisition under ``options`` would not write a stored
+    comment's manifest entry, judged from its sidecar and verified text.
+
+    These are the checks that need no fetch: in standard mode, a verified
+    source-metadata receipt for this key and bucket; the date_written this
+    run derives (from that receipt under --date-written-from, none in off
+    mode); the era; content flags kept by an earlier --flagged-content keep;
+    and the word floor.
+    """
+    expected = None
+    if options.metadata_mode == "standard":
+        receipt = meta.get("source_metadata")
+        try:
+            binding = _key_binding(meta.get("source_url"), options.bucket)
+        except MetadataSkip:
+            binding = None
+        if binding is None or not isinstance(receipt, dict) or any(
+            receipt.get(key) != value for key, value in binding.items()
+        ):
+            return "metadata-unverified: no verified receipt for this key in the sidecar"
+        expected, _basis = date_written_from_metadata(receipt, options.date_written_from)
+    stored = ac.parse_iso_date(meta.get("date_written"))
+    if stored != expected:
+        return (
+            f"date-mismatch: the sidecar's date_written is "
+            f"{stored.isoformat() if stored else 'absent'}, this run derives "
+            f"{expected.isoformat() if expected else 'none'}"
+        )
+    conflict = _era_conflict(stored, options.era)
+    if conflict:
+        return f"era-date-conflict: {conflict}"
+    flags = meta.get("content_flags")
+    if flags and options.flagged_content == "skip":
+        return "flagged-content: " + ",".join(map(str, flags))
+    words = len(re.findall(r"\S+", text))
+    if words < options.min_words:
+        return f"below-min-words: words={words} < {options.min_words}"
+    return None
 
 
 def process_one_item(
@@ -789,19 +860,12 @@ def process_one_item(
         else:
             item.metadata_receipt = None
 
-        # date_written is the latest date the comment existed. One in a later
-        # era than --era contradicts the manifest's era (and its default
-        # pre_ai_human status), so the comment is skipped, not written.
-        if date is not None and options.era in _ERA_ORDER:
-            date_era = ac.era_from_date(date)
-            if _ERA_ORDER.index(date_era) > _ERA_ORDER.index(options.era):
-                summary.skipped_filtered += 1
-                summary.log_skip(
-                    reason="era-date-conflict", url=item.locator,
-                    detail=f"date_written={date.isoformat()} is {date_era}, "
-                           f"after --era {options.era}",
-                )
-                return None
+        # A date_written in a later era than --era is skipped, not written.
+        conflict = _era_conflict(date, options.era)
+        if conflict:
+            summary.skipped_filtered += 1
+            summary.log_skip(reason="era-date-conflict", url=item.locator, detail=conflict)
+            return None
 
         if not body_text or len(body_text.strip()) < 200:
             summary.skipped_filtered += 1
@@ -825,8 +889,14 @@ def process_one_item(
             return None
         item.content_flags = [reason for reason, _ in flags]
 
+        reflowed = ac.reflow_hard_wraps(body_text)
+        over_cleaned = ac.over_cleaning(body_text, reflowed)
+        if over_cleaned:
+            summary.skipped_parse_error += 1
+            summary.log_skip(reason="over-cleaned", url=item.locator, detail=over_cleaned)
+            return None
         cleaned, prep_meta = ac.preprocess_text(
-            ac.reflow_hard_wraps(body_text),
+            reflowed,
             rules=options.strip_rules,
             allow_non_prose=options.allow_non_prose,
             strip_aggressive=options.strip_aggressive,
@@ -935,7 +1005,9 @@ def emit_piece(
             manifest_relative_to=options.manifest_path.parent,
             language_status=options.language_status,
         )
-        ac.append_manifest_entry(options.manifest_path, entry)
+        # An object read again because its earlier text failed its hash
+        # replaces that copy's manifest row instead of adding a second one.
+        ac.replace_manifest_entry(options.manifest_path, entry)
         summary.acquired += 1
         sys.stderr.write(
             f"  acquired {text_path.name} ({piece.word_count} words)\n"
@@ -1187,7 +1259,15 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
                 register_match=options.register_match, topic_match=options.topic_match,
                 impostor_for=options.impostor_for, acquired_via=options.acquired_via,
                 language_status=options.language_status,
+                refuse=lambda meta, text: _restore_refusal(options, meta, text),
             )
+            if isinstance(restored, str):
+                summary.skipped_filtered += 1
+                summary.log_skip(
+                    reason="restore-refused", url=item.locator,
+                    detail=f"{existing}: {restored}",
+                )
+                continue
             if restored:
                 sys.stderr.write(f"  restored manifest entry for {existing.name}\n")
             summary.skipped_duplicate += 1
@@ -1228,6 +1308,14 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
             encoding="utf-8",
         )
 
+    over_cleaned = sum(s.get("reason") == "over-cleaned" for s in summary.skip_log)
+    if over_cleaned:
+        sys.stderr.write(
+            f"{over_cleaned} comment(s) refused as over-cleaned: cleaning removed "
+            f"more than {ac.MAX_CLEANING_LOSS:.0%} of the extracted text or left "
+            "none. See the skip log.\n"
+        )
+        return 1
     if summary.acquired == 0 and not args.allow_empty and not any(
         s.get("reason") in ("duplicate-hash", "duplicate-source")
         for s in summary.skip_log
