@@ -200,7 +200,7 @@ class UnitCache:
                                  "use a fresh --cache-dir or drop --resume")
             block = entry["descriptors"]
             if validate is not None and not validate(block):
-                raise AuditError(f"cache entry {path.name} fails the lens's fresh-result check")
+                raise AuditError(f"cache entry {path.name} fails validation (not a block this lens writes)")
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError,
                 AttributeError) as exc:
             raise AuditError(f"cache entry {path.name} is unreadable: {exc!r}") from exc
