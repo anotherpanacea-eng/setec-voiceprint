@@ -441,24 +441,22 @@ def test_cache_needs_a_pinned_revision(tmp_path, revision):
     assert env["available"] is True and any("revision not pinned" in w for w in env["warnings"])
 
 
-def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
+def test_resume_keeps_bindings_apart_and_refuses_an_unreadable_entry(tmp_path):
+    # Entries are named by their binding, so another embedder, revision or
+    # dtype on --resume writes its own entries and never reuses these.
     target, ref, cache = _cached_run(tmp_path)
     kw = dict(scales=["2048"], reference_dir=ref, cache_dir=cache)
     _env(target, **kw)
+    ours = sorted(cache.glob("*.json"))
+    before = len(ours)
     for other in (FakeEmbedder(revision="r2"), FakeEmbedder(dtype="bf16"),
                   FakeEmbedder(model_id="fake/other")):
-        env = _env(target, other, resume=True, **kw)
-        assert env["reason_category"] == "bad_input" and "different binding" in env["reason"]
-    # Without --resume a foreign binding is ignored and overwritten.
-    assert _env(target, FakeEmbedder(revision="r2"), **kw)["available"] is True
-    _env(target, **kw)
+        assert _env(target, other, resume=True, **kw)["available"] is True
+    assert len(list(cache.glob("*.json"))) == 4 * before
 
-    entry = sorted(cache.glob("*.json"))[0]
-    data = json.loads(entry.read_text(encoding="utf-8"))
-    data["descriptors"]["global_similarity"] = 0.123
-    entry.write_text(json.dumps(data), encoding="utf-8")
+    ours[0].write_text("{not json", encoding="utf-8")
     env = _env(target, resume=True, **kw)
-    assert env["reason_category"] == "bad_input" and "fails validation" in env["reason"]
+    assert env["reason_category"] == "bad_input" and "unreadable" in env["reason"]
 
 
 @pytest.mark.parametrize("tamper", [
@@ -466,7 +464,7 @@ def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
     lambda d: d.update(local_flow=float("nan")),    # not finite
     lambda d: d.update(status="stale"),             # not a status a fresh block has
 ])
-def test_resume_refuses_a_malformed_entry_even_with_a_matching_digest(tmp_path, tamper):
+def test_resume_refuses_a_malformed_entry(tmp_path, tamper):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
     cache = tmp_path / "cache"
     kw = dict(scales=["2048"], cache_dir=cache)
@@ -474,7 +472,6 @@ def test_resume_refuses_a_malformed_entry_even_with_a_matching_digest(tmp_path, 
     entry = next(cache.glob("*.json"))
     data = json.loads(entry.read_text(encoding="utf-8"))
     tamper(data["descriptors"])
-    data["descriptors_sha256"] = common.UnitCache._digest(data["descriptors"])
     entry.write_text(json.dumps(data), encoding="utf-8")
     env = _env(target, resume=True, **kw)
     assert env["reason_category"] == "bad_input" and "fails validation" in env["reason"]
