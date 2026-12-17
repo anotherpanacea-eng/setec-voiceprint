@@ -28,10 +28,14 @@ _FORBIDDEN_KEYS = frozenset({
 })
 
 
+R1 = "1" * 40   # embedder revisions are pinned by full commit SHA
+R2 = "2" * 40
+
+
 class FakeEmbedder:
     """Bag of hashed words: deterministic, content-dependent, never zero."""
 
-    def __init__(self, model_id="fake/bag-of-words", revision="r1", dtype="fp32", dim=64):
+    def __init__(self, model_id="fake/bag-of-words", revision=R1, dtype="fp32", dim=64):
         self._identity = {"model_id": model_id, "revision": revision, "dtype": dtype}
         self.dim = dim
         self.calls = 0
@@ -112,6 +116,20 @@ def test_descriptors_match_hand_computed_values():
     assert d["novelty"]["quartiles"] == pytest.approx({"q1": 0.35, "median": 0.4, "q3": 0.45})
     assert d["similarity_to_past"] == pytest.approx({"mean": 0.45, "final": 0.4})
     assert d["local_flow"] == pytest.approx(0.6)                     # mean of Q[i][i-1]
+
+
+def test_novelty_quartiles_reach_their_own_reference_descriptors():
+    # Window i's largest similarity to an earlier window is s[i], so novelty is 1 - s[i]:
+    # 0.1 .. 0.5, whose linear-interpolation quartiles are 0.2, 0.3 and 0.4.
+    s = [None, 0.9, 0.8, 0.7, 0.6, 0.5]
+    q = [[1.0 if i == j else s[max(i, j)] for j in range(6)] for i in range(6)]
+    block = {"status": "ok", **sem.scale_descriptors(q)}
+    flat = sem.flatten_scale("2048", block)
+    assert flat["semantic.2048.novelty.q1"] == pytest.approx(0.2)
+    assert flat["semantic.2048.novelty.median"] == pytest.approx(0.3)
+    assert flat["semantic.2048.novelty.q3"] == pytest.approx(0.4)
+    assert flat["semantic.2048.novelty.mean"] == pytest.approx(0.3)
+    assert flat["semantic.2048.novelty.final"] == pytest.approx(0.5)
 
 
 def test_identical_orthogonal_and_permuted_windows():
@@ -300,7 +318,7 @@ def test_envelope_posture(tmp_path):
     assert env["tool"] == "book_scale_coherence_audit"
     res = env["results"]
     assert res["normalization"] == "nfkc+ws-collapse" and res["scale_band"] == "short"
-    assert res["semantic"]["embedder"] == {"model_id": "fake/bag-of-words", "revision": "r1",
+    assert res["semantic"]["embedder"] == {"model_id": "fake/bag-of-words", "revision": R1,
                                            "dtype": "fp32"}
     assert "machine-written or human-written" in env["claim_license"]["does_not_license"]
     assert "downstream use is outside this license" in env["claim_license"]["licenses"]
@@ -314,7 +332,7 @@ def test_envelope_posture(tmp_path):
 def test_reference_positions_with_twenty_distinct_references(tmp_path):
     target = _write(tmp_path / "t.txt", _prose(6, 3_200))
     ref = _ref_dir(tmp_path, 20, manifest={"embedder": {"model_id": "fake/bag-of-words",
-                                                        "revision": "r1"},
+                                                        "revision": R1},
                                            "provenance": "synthetic test set"})
     _write(ref / "tiny.txt", _prose(99, 500))   # shorter than the target: skipped and counted
     env = _env(target, scales=["2048"], reference_dir=ref)
@@ -432,13 +450,13 @@ def test_the_paragraph_unit_is_bound_to_the_paragraphing(tmp_path):
     assert any("scale=paragraph" in ln and "computed" in ln for ln in lines)
 
 
-@pytest.mark.parametrize("revision", [None, ""])   # "" pins nothing: the latest model loads
+@pytest.mark.parametrize("revision", [None, "", "main", "abc123"])  # branch or short SHA can move
 def test_cache_needs_a_pinned_revision(tmp_path, revision):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
     env = _env(target, FakeEmbedder(revision=revision), scales=["2048"], cache_dir=tmp_path / "c")
     assert env["reason_category"] == "bad_input" and "--revision" in env["reason"]
     env = _env(target, FakeEmbedder(revision=revision), scales=["2048"])
-    assert env["available"] is True and any("revision not pinned" in w for w in env["warnings"])
+    assert env["available"] is True and any("not pinned" in w for w in env["warnings"])
 
 
 def test_resume_keeps_bindings_apart_and_refuses_an_unreadable_entry(tmp_path):
@@ -449,7 +467,7 @@ def test_resume_keeps_bindings_apart_and_refuses_an_unreadable_entry(tmp_path):
     _env(target, **kw)
     ours = sorted(cache.glob("*.json"))
     before = len(ours)
-    for other in (FakeEmbedder(revision="r2"), FakeEmbedder(dtype="bf16"),
+    for other in (FakeEmbedder(revision=R2), FakeEmbedder(dtype="bf16"),
                   FakeEmbedder(model_id="fake/other")):
         assert _env(target, other, resume=True, **kw)["available"] is True
     assert len(list(cache.glob("*.json"))) == 4 * before
@@ -463,6 +481,9 @@ def test_resume_keeps_bindings_apart_and_refuses_an_unreadable_entry(tmp_path):
     lambda d: d.pop("novelty"),                     # a descriptor missing
     lambda d: d.update(local_flow=float("nan")),    # not finite
     lambda d: d.update(status="stale"),             # not a status a fresh block has
+    lambda d: d["novelty"].pop("mean"),             # a field the renderer reads
+    lambda d: d["novelty"].pop("series"),
+    lambda d: d.pop("n_windows"),
 ])
 def test_resume_refuses_a_malformed_entry(tmp_path, tamper):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
@@ -501,7 +522,7 @@ def test_main_turns_a_real_signal_into_exit_130_and_resume_finishes(tmp_path, mo
     signum = getattr(signal, signame)
     target, ref, cache = _cached_run(tmp_path)
     argv = [str(target), "--quiet", "--scale", "2048", "--reference-dir", str(ref),
-            "--cache-dir", str(cache), "--revision", "r1", "--out", str(tmp_path / "out.json")]
+            "--cache-dir", str(cache), "--revision", R1, "--out", str(tmp_path / "out.json")]
     before = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
     monkeypatch.setattr(sem, "BackendEmbedder", lambda *a: _SignalEmbedder(signum, on_call=4))
     assert sem.main(argv) == 130
@@ -569,8 +590,8 @@ def test_a_load_failure_and_an_encode_failure_are_told_apart(monkeypatch):
         monkeypatch.setattr(sem, "EmbeddingBackend", lambda **kw: _StubBackend(**kw, **errors))
         return sem.BackendEmbedder("mxbai")
 
-    with pytest.raises(sem.MissingDependency):
-        backend(load_error="no such model").embed(["a"])
+    with pytest.raises(sem.EmbedderFailed):              # a device or runtime failure
+        backend(load_error="CUDA error: invalid device ordinal").embed(["a"])
     # A model that loads and then runs out of memory on its first batch is an encode failure.
     with pytest.raises(sem.EmbedderFailed):
         backend(encode_error="CUDA out of memory").embed(["a"])
@@ -608,21 +629,85 @@ def test_a_bug_in_the_lens_itself_is_raised_not_reported_as_an_embedder_failure(
         _env(target, scales=["2048"])
 
 
-# Layering -------------------------------------------------------------------------------
+# Load failures, truncation and privacy -------------------------------------------------
 
-def test_the_lens_and_its_shared_core_import_no_surface():
-    # tools/check_layering.py fails CI on any import of an L2 surface (a module with a
-    # capability fragment, a __main__ entry or a build_output call) from L1 or L2 code, and
-    # refuses new exemptions for one. The lens shares the token lens's machinery and the
-    # trajectory surface's paragraph splitter, so it must reach both through L1 modules.
-    if str(TOOLS) not in sys.path:
-        sys.path.insert(0, str(TOOLS))
-    import check_layering as cl  # type: ignore  # noqa: PLC0415
+class _CausedBackend(_StubBackend):
+    def __init__(self, model_id, revision=None, dtype="auto", device=None, *, cause):
+        super().__init__(model_id, revision, dtype, device)
+        self.cause = cause
 
-    modules = [cl.Module(p) for p in cl.find_runtime_scripts()]
-    tiers = cl.classify_tiers(modules, cl._load_capability_script_paths())
-    ours = {m.repo_rel for m in modules
-            if m.path.resolve() in {Path(sem.__file__).resolve(), Path(common.__file__).resolve()}}
-    assert len(ours) == 2
-    edges = cl.build_internal_graph(modules)
-    assert {(a, b) for a, b in edges if a in ours and tiers.get(b) == "L2"} == set()
+    def _load(self):
+        try:
+            raise self.cause
+        except BaseException as exc:
+            raise sem.EmbeddingBackendError(f"Failed to load: {exc}") from exc
+
+
+@pytest.mark.parametrize("cause, expected", [
+    (ImportError("no sentence_transformers"), sem.MissingDependency),
+    (OSError("fake/model is not a valid model identifier"), sem.AuditError),
+    (RuntimeError("CUDA error: no kernel image"), sem.EmbedderFailed),
+])
+def test_load_failures_are_classified_by_cause(monkeypatch, cause, expected):
+    monkeypatch.setattr(sem, "EmbeddingBackend", lambda **kw: _CausedBackend(**kw, cause=cause))
+    with pytest.raises(expected):
+        sem.BackendEmbedder("mxbai").embed(["a"])
+
+
+class _Tokenizer:
+    def __call__(self, texts, add_special_tokens=True, truncation=False):
+        return {"input_ids": [[0] * (len(t.split()) + 2) for t in texts]}
+
+
+class _Model:
+    tokenizer = _Tokenizer()
+    max_seq_length = 10
+
+
+def test_a_sub_window_longer_than_the_model_reads_is_refused():
+    sem.check_input_lengths(_Model(), ["one two three"])
+    with pytest.raises(sem.AuditError, match="10-token limit"):
+        sem.check_input_lengths(_Model(), [" ".join(["w"] * 20)])
+
+
+SENTINEL = "SENTINELPRIVATE"
+
+
+class _QuotingEmbedder(FakeEmbedder):
+    def embed(self, texts):
+        raise ValueError(f"cannot encode {SENTINEL}: {texts[0]}")
+
+
+def test_error_envelopes_do_not_quote_text_or_name_reference_files(tmp_path, monkeypatch):
+    target = _write(tmp_path / "t.txt", _prose(8, 3_200).replace("w1", SENTINEL, 1))
+    envs = [_env(target, _QuotingEmbedder(), scales=["2048"])]
+
+    ref = _ref_dir(tmp_path, 20)
+    secret = _write(ref / f"{SENTINEL}.txt", _prose(9, 4_000))
+    real = sem._read_text
+
+    def read(path):
+        if path == secret:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(sem, "_read_text", read)
+    envs.append(_env(target, scales=["2048"], reference_dir=ref))
+    for env in envs:
+        assert env["available"] is False
+        assert SENTINEL not in json.dumps(env) and SENTINEL not in sem.render_markdown(env)
+
+
+def test_reference_digest_tells_paragraphings_apart(tmp_path):
+    target = _write(tmp_path / "t.txt", _prose(6, 3_200))
+    paragraphed = _ref_dir(tmp_path / "a", 20)
+    flat = tmp_path / "b" / "refs"
+    for p in paragraphed.glob("*.txt"):
+        _write(flat / p.name, " ".join(p.read_text(encoding="utf-8").split()))
+    digests = []
+    for ref in (paragraphed, flat):
+        env = _env(target, scales=["2048", "paragraph"], reference_dir=ref)
+        cs = env["claim_license"]["comparison_set"]
+        digests.append(cs["reference_dir_sha256"])
+        assert set(cs["n_usable_by_scale"]) == {"2048", "paragraph"}
+    assert digests[0] != digests[1]

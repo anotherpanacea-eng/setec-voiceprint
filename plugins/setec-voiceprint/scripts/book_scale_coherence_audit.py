@@ -331,8 +331,14 @@ def flatten_descriptors(block: dict[str, Any]) -> dict[str, float | None]:
     return {name: d["value"] for name, d in iter_descriptors(block)}
 
 
-# --------------------------------------------------------------------------
-# Reference positions
+def _readable_block(block: Any) -> bool:
+    """A cached block the run can read back (every descriptor reachable); not a tamper check."""
+    try:
+        flatten_descriptors(block)
+    except (KeyError, TypeError, AttributeError):
+        return False
+    return True
+
 
 # --------------------------------------------------------------------------
 # Unit cache (recoverable, visible, continuable)
@@ -389,7 +395,7 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
         try:
             manifest = json.loads(_read_text(mpath))
         except (OSError, UnicodeDecodeError, ValueError) as exc:
-            raise AuditError(f"{REFERENCE_MANIFEST} is unreadable: {exc}") from exc
+            raise AuditError(f"{REFERENCE_MANIFEST} is unreadable ({type(exc).__name__})") from exc
         if not isinstance(manifest, dict):
             raise AuditError(f"{REFERENCE_MANIFEST} must be a JSON object")
         declared = manifest.get("tokenizer")
@@ -430,7 +436,7 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
     counts = {"computed": 0, "reused": 0}
 
     def measure(binding: dict[str, Any], toks: list) -> tuple[dict[str, Any], str]:
-        block = cache.load(binding)
+        block = cache.load(binding, _readable_block)
         if block is None:
             block = token_descriptors(toks)
             cache.store(binding, block)
@@ -466,7 +472,8 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
             seen.add(rsha)
             rtok = tokenize(rtext, tokenizer)
         except (OSError, UnicodeDecodeError) as exc:
-            raise AuditError(f"reference {p.name}: {exc}") from exc
+            raise AuditError(f"reference file {i - 1} of {len(files)} (in name order) could not be read "
+                             f"({type(exc).__name__})") from exc
         if len(rtok) < n:
             n_skipped += 1
             say(i, f"{rsha[:12]} skipped: shorter than the target")
@@ -565,8 +572,10 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         return error(str(exc), "text_too_short")
     except MissingDependency as exc:
         return error(str(exc), "missing_dependency")
-    except (OSError, UnicodeDecodeError, AuditError) as exc:
+    except AuditError as exc:
         return error(f"{exc}", "bad_input")
+    except (OSError, UnicodeDecodeError) as exc:
+        return error(f"a file could not be read or written ({type(exc).__name__})", "bad_input")
     lic = from_legacy(_claim_license(), task_surface=TASK_SURFACE)
     lic.comparison_set = out["comparison_set"]
     lic.references = ["Nhek, Biancolillo and Defenu, Natural in form, artificial in meaning: "

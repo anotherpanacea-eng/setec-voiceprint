@@ -93,7 +93,7 @@ hold for either tokenizer. The paper's floor (100,000 cl100k tokens) is about
 | `book` | 75,000 or more | Matches the paper's validated range. | All three window scales have at least 8 windows from about 53,000 words up. |
 | `long_form` | 7,500 to 75,000 | Computable; outside the validated range. Length-dependent descriptors are only comparable against a reference truncated to the same length. | 2,048 and 8,000 character scales usually computable; the 40,000 scale needs about 53,000 words. |
 | `short` | 750 to 7,500 | Heaps fit spans less than one decade; order 3 and 4 conditional entropies are undersampled; repeat gaps are right-censored by length. Reported with per-descriptor status. | Only the 2,048 character scale can reach 8 windows (from about 2,700 words), and the paper found no novelty separation there. Paragraph lens available. |
-| refused | under 750 | `text_too_short` envelope. | `text_too_short` envelope, except the paragraph lens, which needs 8 paragraphs. |
+| refused | under 750 | `text_too_short` envelope. | `text_too_short` envelope, the paragraph lens included (it also needs 8 paragraph windows). |
 
 **Passage-length texts (250 to 450 words).** The project's working unit sits
 below every floor. One passage is about one 2,048-character window, so
@@ -180,6 +180,10 @@ paper's embedder (`Alibaba-NLP/gte-Qwen2-7B-instruct`, last-token pooling)
 can be named as a full id on the local box; whether the backend reproduces its
 pooling is a build-time check (open question 2). Model id, revision and dtype
 go in every envelope; values from different embedders are not comparable.
+Before encoding, a sub-window whose token count exceeds the loaded model's
+limit is refused (`bad_input`), since sentence-transformers would cut its
+tail silently. `--cache-dir` needs `--revision` pinned to a full 40-character
+commit SHA; a branch or tag such as `main` can move upstream.
 
 **Descriptors per scale** (paper S2.3.3), from the cosine matrix Q of the n
 window vectors in reading order:
@@ -257,8 +261,9 @@ requirements from its first PR, on the `--cache-dir` pattern of
 - **Resume.** `--resume` (requires `--cache-dir`) reuses every unit whose
   stored binding equals the live binding; an entry whose binding differs, or
   that cannot be read, is refused with `bad_input`, never silently recomputed
-  or trusted. The cache does not try to detect deliberate hand edits to an
-  operator's own entries. Without
+  or trusted. The semantic lens also checks a reused block has every field
+  its status and scale produce. The cache does not try to detect deliberate
+  hand edits to an operator's own entries. Without
   `--resume`, existing entries for the same binding are ignored and
   overwritten. A reference run without `--cache-dir` warns on stderr that an
   interrupted run starts over.
@@ -393,8 +398,9 @@ plugins/setec-voiceprint/scripts/tests/.
    19 usable references give `reference_too_small`; a reference built with a
    different tokenizer gives `bad_input`.
 10. **Paragraph boundaries survive normalization.** A text of eight
-    40-word paragraphs separated by blank lines gives eight paragraph windows
-    (and so passes the window floor), with whitespace collapsed inside each.
+    paragraphs of at least 100 words, separated by blank lines, gives eight
+    paragraph windows (and so passes both the 750-word floor and the window
+    floor), with whitespace collapsed inside each.
 11. **Resume.** A reference run with `--cache-dir` (M1 lens, synthetic or
     public-domain texts) and a second run with `--resume` give identical
     `results`, the second reporting every unit reused; deleting some cache
@@ -476,4 +482,6 @@ the one that wandered), so judge any use on something it did not optimize.
    under 750 words, the paragraph lens included, as § Passage-length texts
    ("Every per-passage read is refused") and the claim license do. Amend the
    table row and test 10 to the build, or exempt the paragraph lens in the
-   build? Owner's ruling.
+   build? Owner's ruling. Pending it, the table row and test 10 follow the
+   build (outside reviews of 12-16 and 12-17 recommended keeping the floor);
+   exempting the paragraph lens later is a small, reversible change.

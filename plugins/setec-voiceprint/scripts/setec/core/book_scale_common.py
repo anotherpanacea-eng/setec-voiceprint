@@ -196,14 +196,15 @@ class UnitCache:
         try:
             entry = json.loads(_read_text(path))
             if entry["binding"] != binding:
-                raise AuditError(f"cache entry {path.name} does not match this run's settings; "
+                raise AuditError(f"cache entry {path.name[:12]}... does not match this run's settings; "
                                  "use a fresh --cache-dir or drop --resume")
             block = entry["descriptors"]
             if validate is not None and not validate(block):
-                raise AuditError(f"cache entry {path.name} fails validation (not a block this lens writes)")
+                raise AuditError(f"cache entry {path.name[:12]}... fails validation (not a block this lens writes)")
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError,
                 AttributeError) as exc:
-            raise AuditError(f"cache entry {path.name} is unreadable: {exc!r}") from exc
+            raise AuditError(f"cache entry {path.name[:12]}... is unreadable "
+                             f"({type(exc).__name__})") from exc
         return block
 
     def store(self, binding: dict[str, Any], block: dict[str, Any]) -> None:

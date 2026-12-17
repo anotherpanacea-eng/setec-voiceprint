@@ -306,12 +306,14 @@ def test_target_copies_and_duplicate_references_are_left_out(tmp_path):
     assert any("target's own text" in w for w in env["warnings"])
 
 
-def test_an_undecodable_reference_is_named(tmp_path):
+def test_an_undecodable_reference_is_located_without_its_name(tmp_path):
     target = _write(tmp_path, "t.txt", _prose(100, 900))
     ref = _refs(tmp_path, [_prose(200 + i, 1_300) for i in range(20)])
     (ref / "latin1.txt").write_bytes(_prose(250, 1_300).encode("utf-8") + "caf\xe9".encode("latin-1"))
     env = _envelope([str(target), "--reference-dir", str(ref)])
-    assert env["reason_category"] == "bad_input" and "latin1.txt" in env["reason"]
+    # Located by its place in name order; the envelope never carries a file name.
+    assert env["reason_category"] == "bad_input" and "file 1 of 21" in env["reason"]
+    assert "latin1" not in env["reason"]
 
 
 def test_reference_provenance_must_be_a_string(tmp_path):
@@ -383,6 +385,14 @@ def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
     entries[1].write_text("{not json")
     env = _envelope(argv + ["--resume"])
     assert env["available"] is False and env["reason_category"] == "bad_input"
+
+    for descriptors in ({}, [], None):    # readable JSON that is not a descriptor block
+        _envelope(argv)
+        entry = json.loads(entries[1].read_text())
+        entry["descriptors"] = descriptors
+        entries[1].write_text(json.dumps(entry))
+        env = _envelope(argv + ["--resume"])
+        assert env["available"] is False and env["reason_category"] == "bad_input"
 
 
 def test_resume_without_cache_dir_is_bad_input(tmp_path):

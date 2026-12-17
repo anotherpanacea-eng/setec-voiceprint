@@ -112,7 +112,18 @@ _BLANK_LINE = re.compile(r"\n\s*\n")
 
 
 class EmbedderFailed(RuntimeError):
-    """The embedder loaded but failed while encoding (reported as internal_error)."""
+    """The embedder failed while loading or encoding (reported as internal_error).
+
+    Messages name the step and the exception type only: an embedder's own message
+    can quote its input, which is manuscript text."""
+
+
+_COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def is_commit_sha(revision: Any) -> bool:
+    """A full commit SHA pins a model; a branch or tag such as ``main`` can move."""
+    return isinstance(revision, str) and _COMMIT_SHA.fullmatch(revision) is not None
 
 
 # --------------------------------------------------------------------------
@@ -154,16 +165,41 @@ class BackendEmbedder:
 
     def embed(self, texts: list[str]) -> Any:
         # Load and encode are separate steps, so a model that loads and then fails on its
-        # first batch (out of memory, say) is an encode failure, not a missing dependency.
+        # first batch (out of memory, say) is an encode failure, not a load failure.
         # The backend keeps the loaded model, so only the first call pays for the load.
         try:
-            self._backend._load()
+            model = self._backend._load()
         except EmbeddingBackendError as exc:
-            raise MissingDependency(f"the embedder could not be loaded: {exc}") from exc
+            cause = exc.__cause__
+            kind = type(cause or exc).__name__
+            if isinstance(cause, ImportError):
+                raise MissingDependency("the semantic lens needs sentence-transformers "
+                                        "(pip install sentence-transformers)") from exc
+            if isinstance(cause, (OSError, ValueError)):
+                raise AuditError(f"the embedder could not be loaded ({kind}); check --model "
+                                 "and --revision") from exc
+            raise EmbedderFailed(f"loading the embedder failed ({kind}); check --device "
+                                 "and --dtype") from exc
+        check_input_lengths(model, texts)
         try:
             return self._backend.encode(texts, normalize=True)
         except EmbeddingBackendError as exc:
-            raise EmbedderFailed(str(exc)) from exc
+            raise EmbedderFailed(f"encoding failed ({type(exc.__cause__ or exc).__name__})") from exc
+
+
+def check_input_lengths(model: Any, texts: list[str]) -> None:
+    """Refuse a sub-window longer than the model reads: sentence-transformers cuts the tail
+    silently, and the window's vector would then not cover the window."""
+    tokenizer = getattr(model, "tokenizer", None)
+    limit = getattr(model, "max_seq_length", None)
+    if tokenizer is None or not isinstance(limit, int):
+        return
+    ids = tokenizer(texts, add_special_tokens=True, truncation=False)["input_ids"]
+    longest = max((len(x) for x in ids), default=0)
+    if longest > limit:
+        raise AuditError(f"a sub-window of up to {SUB_WINDOW_MAX_CHARS} characters needs {longest} "
+                         f"tokens, over this model's {limit}-token limit, so its tail would be cut "
+                         "silently; choose an embedder that reads longer inputs")
 
 
 def _numpy() -> Any:
@@ -260,14 +296,14 @@ def window_vectors(windows: list[str], embedder: Any) -> Any:
         subs.extend(parts)
     try:
         raw = embedder.embed(subs)
-    except (MissingDependency, EmbedderFailed):
+    except (MissingDependency, EmbedderFailed, AuditError):
         raise
     except Exception as exc:  # noqa: BLE001 - whatever else the embedder raises is its failure
-        raise EmbedderFailed(f"{type(exc).__name__}: {exc}") from exc
+        raise EmbedderFailed(f"the embedder raised {type(exc).__name__}") from exc
     try:
         vecs = np.asarray(raw, dtype=np.float64)
     except (TypeError, ValueError) as exc:
-        raise EmbedderFailed(f"embedder returned vectors that are not a numeric matrix: {exc}") from exc
+        raise EmbedderFailed("embedder returned vectors that are not a numeric matrix") from exc
     if vecs.ndim != 2 or vecs.shape[0] != len(subs) or vecs.shape[1] == 0:
         raise EmbedderFailed(f"embedder returned shape {vecs.shape} for {len(subs)} sub-windows")
     if not np.all(np.isfinite(vecs)):
@@ -378,22 +414,26 @@ def measure_windows(windows: list[str], dropped: int, scale: str, embedder: Any,
     return block
 
 
+_FLAT_NAMES = ("global_similarity", "novelty.mean", "novelty.final", "novelty.q1",
+               "novelty.median", "novelty.q3", "similarity_to_past.mean",
+               "similarity_to_past.final", "local_flow")
+
+
 def flatten_scale(scale: str, block: dict[str, Any]) -> dict[str, float | None]:
     """Dotted descriptor name -> value for reference positions (None below the floor)."""
     p = f"semantic.{scale}."
-    ok = block["status"] == "ok"
-    nov = block["novelty"] if ok else {}
-    past = block["similarity_to_past"] if ok else {}
-    quart = nov.get("quartiles", {})
+    if block["status"] != "ok":
+        return {p + name: None for name in _FLAT_NAMES}
+    nov, past, quart = block["novelty"], block["similarity_to_past"], block["novelty"]["quartiles"]
     return {
         p + "global_similarity": block["global_similarity"],
-        p + "novelty.mean": nov.get("mean"),
-        p + "novelty.final": nov.get("final"),
-        p + "novelty.q1": quart.get("q1"),
-        p + "novelty.median": quart.get("median"),
-        p + "novelty.q3": quart.get("q3"),
-        p + "similarity_to_past.mean": past.get("mean"),
-        p + "similarity_to_past.final": past.get("final"),
+        p + "novelty.mean": nov["mean"],
+        p + "novelty.final": nov["final"],
+        p + "novelty.q1": quart["q1"],
+        p + "novelty.median": quart["median"],
+        p + "novelty.q3": quart["q3"],
+        p + "similarity_to_past.mean": past["mean"],
+        p + "similarity_to_past.final": past["final"],
         p + "local_flow": block["local_flow"],
     }
 
@@ -402,16 +442,43 @@ def _finite(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+_BLOCK_KEYS = {"status", "n_windows", "dropped_tail_chars", "global_similarity", "novelty",
+               "similarity_to_past", "local_flow"}
+_ROW_KEYS = {"index", "chars", "start_char", "end_char", "most_similar_earlier_index",
+             "most_similar_earlier_similarity"}
+_TOP_KEYS = {"index", "most_similar_earlier_index", "similarity"}
+
+
 def valid_scale_block(block: Any, scale: str) -> bool:
-    """The check a fresh unit block passes (applied to cache entries on resume), as in the
-    token lens: a status a fresh block has, and every descriptor present and None or finite."""
-    if not isinstance(block, dict) or block.get("status") not in ("ok", "below_window_floor"):
-        return False
+    """The shape a fresh unit block has for its status and scale (applied to cache entries on
+    resume): every field the envelope and the renderer read is present, and every descriptor
+    is finite (or None below the window floor). Not a tamper check."""
     try:
-        values = flatten_scale(scale, block).values()
+        if not isinstance(block, dict) or not _BLOCK_KEYS <= set(block):
+            return False
+        if not isinstance(block["n_windows"], int) or not isinstance(block["dropped_tail_chars"], int):
+            return False
+        para = scale == PARAGRAPH
+        if para and not ({"n_source_paragraphs", "rows", "most_similar_earlier_top5"} <= set(block)
+                         and isinstance(block["rows"], list)
+                         and isinstance(block["most_similar_earlier_top5"], list)):
+            return False
+        if block["status"] == "below_window_floor":
+            return isinstance(block.get("reason"), str) and all(
+                block[k] is None for k in ("global_similarity", "novelty", "similarity_to_past",
+                                           "local_flow"))
+        if block["status"] != "ok":
+            return False
+        series = block["novelty"]["series"]
+        if not isinstance(series, list) or not all(_finite(x) for x in series):
+            return False
+        if para and not (all(isinstance(r, dict) and _ROW_KEYS <= set(r) for r in block["rows"])
+                         and all(isinstance(t, dict) and _TOP_KEYS <= set(t)
+                                 for t in block["most_similar_earlier_top5"])):
+            return False
+        return all(_finite(v) for v in flatten_scale(scale, block).values())
     except (KeyError, TypeError, AttributeError):
         return False
-    return all(v is None or _finite(v) for v in values)
 
 
 # --------------------------------------------------------------------------
@@ -473,7 +540,7 @@ def reference_files(ref_dir: Path, identity: dict[str, Any]) -> tuple[list[Path]
         try:
             manifest = json.loads(_read_text(mpath))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise AuditError(f"{REFERENCE_MANIFEST} is unreadable: {exc}") from exc
+            raise AuditError(f"{REFERENCE_MANIFEST} is unreadable ({type(exc).__name__})") from exc
         if not isinstance(manifest, dict):
             raise AuditError(f"{REFERENCE_MANIFEST} must be a JSON object")
         declared = manifest.get("embedder")
@@ -531,12 +598,9 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
         raise TextTooShort(f"no requested scale reaches {WINDOW_FLOOR} windows ({counts})")
 
     identity = embedder.identity()
-    if cache_dir is not None and not identity.get("revision"):
-        # Without a pinned revision the model can change upstream between runs, and the
-        # binding could not tell the cached units apart from fresh ones. An empty revision
-        # pins nothing either: the backend then loads the latest upstream model.
-        raise AuditError("--cache-dir needs a pinned --revision: an unpinned embedder can change "
-                         "between runs, so cached units could silently mix model versions")
+    if cache_dir is not None and not is_commit_sha(identity.get("revision")):
+        # A branch or tag (main) moves upstream, so cached units could mix model versions.
+        raise AuditError("--cache-dir needs --revision pinned to a full 40-character commit SHA")
     cache = UnitCache(cache_dir, resume)
 
     refs: list[tuple[str, str, str]] = []  # (raw, normalized, normalized sha)
@@ -544,8 +608,12 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
     manifest: dict[str, Any] = {}
     if reference_dir is not None:
         files, manifest = reference_files(reference_dir, identity)
-        for p in files:
-            rraw = _read_text(p)
+        for k, p in enumerate(files, 1):
+            try:
+                rraw = _read_text(p)
+            except (OSError, UnicodeDecodeError) as exc:
+                raise AuditError(f"reference file {k} of {len(files)} (in name order) could not be read "
+                                 f"({type(exc).__name__})") from exc
             rtext = normalize(rraw)
             if len(rtext) < length:
                 n_skipped += 1
@@ -625,8 +693,8 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
     }
     warnings: list[str] = []
     if band == "short":
-        warnings.append("short band (750 to 7,500 words): only the 2,048-character scale can reach "
-                        "8 windows, and the source study found no novelty separation at that scale")
+        warnings.append("short band (750 to 7,500 words): outside the source study's validated "
+                        "range, which found no novelty separation at the 2,048-character scale")
     elif band == "long_form":
         warnings.append("long_form band: outside the source study's validated range (75,000 words); "
                         "compare only against a reference truncated to the same length")
@@ -640,9 +708,9 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
                             f"paragraph(s) became {n_win} window(s) (paragraphs under "
                             f"{MIN_PARA_TOKENS} words are joined, ones over {MAX_PARA_TOKENS} split "
                             "at sentences); use each row's start_char/end_char to find it")
-    if not identity.get("revision"):
-        warnings.append("embedder revision not pinned: values are not reproducible across upstream "
-                        "model updates, and --cache-dir needs a pinned --revision")
+    if not is_commit_sha(identity.get("revision")):
+        warnings.append("embedder revision not pinned to a commit SHA: values are not reproducible "
+                        "across upstream model updates, and --cache-dir needs one")
 
     comparison_set: dict[str, Any] = {}
     if reference_dir is not None:
@@ -667,11 +735,16 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
             # Not measured (too few to position against): only the count is reported.
             ref_flats = [{} for _ in refs]
         results["reference"] = reference_positions(target_flat, ref_flats, n_skipped)
+        # With the paragraph scale the digest covers each reference's paragraphing too, as
+        # its cache binding does, so two sets differing only in paragraph breaks differ here.
+        ids = [f"{sha}:{_sha(chr(10).join(paragraph_form(rraw)))}" if PARAGRAPH in eligible else sha
+               for rraw, _, sha in refs]
         comparison_set = {
             "kind": "operator_reference_truncated_to_target_chars",
-            "reference_dir_sha256": hashlib.sha256(
-                "\n".join(sha for _, _, sha in refs).encode("utf-8")).hexdigest(),
+            "reference_dir_sha256": hashlib.sha256("\n".join(ids).encode("utf-8")).hexdigest(),
             "n_used": len(refs), "n_skipped_short": n_skipped,
+            "n_usable_by_scale": {s: (sum(1 for r in range(len(refs)) if blocks[(r, s)]["status"] == "ok")
+                                      if measure_refs else 0) for s in eligible},
             "truncation_chars": length, "embedder": dict(identity),
             "provenance": manifest.get("provenance", "operator-supplied; not shipped with the kit"),
         }
@@ -737,8 +810,10 @@ def semantic_envelope(target: Path | str, *, embedder: Any, scales: list[str] | 
         return error(str(exc), "missing_dependency")
     except EmbedderFailed as exc:
         return error(f"embedder failed: {exc}", "internal_error")
-    except (OSError, UnicodeDecodeError, AuditError) as exc:
+    except AuditError as exc:
         return error(f"{exc}", "bad_input")
+    except (OSError, UnicodeDecodeError) as exc:
+        return error(f"a file could not be read or written ({type(exc).__name__})", "bad_input")
     lic = from_legacy(_claim_license(), task_surface=TASK_SURFACE)
     lic.comparison_set = out["comparison_set"]
     lic.references = ["Nhek, Biancolillo and Defenu, Natural in form, artificial in meaning: "

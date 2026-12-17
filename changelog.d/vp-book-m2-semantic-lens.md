@@ -20,14 +20,16 @@ similar to an earlier one, with no threshold and no restatement call.
 `--reference-dir` truncates each reference to the target's character count. It gives the target's
 position and percentile when there are at least 20 references (with fewer, none is embedded), and it
 refuses a `reference.json` whose `embedder` differs from the run's, lacks `model_id`, or carries
-unknown keys. `--cache-dir` (which needs a pinned, non-empty `--revision`) and `--resume` work unit
-by unit, as in the token lens. The cache binding adds the embedder's model id, revision and resolved
-dtype, and a resumed entry must pass the token lens's check: a fresh status, and every descriptor
-present and finite or null. A start line and one progress line per unit go to
+unknown keys. `--cache-dir` (which needs `--revision` pinned to a full commit SHA) and `--resume`
+work unit by unit, as in the token lens. The cache binding adds the embedder's model id, revision
+and resolved dtype, and a resumed entry must have every field a fresh block of its status and scale
+has, with finite descriptors (or null below the window floor). A start line and one progress line per unit go to
 stderr, and SIGINT or SIGTERM leaves no partial entry and exits 130. A failure inside the embedder
-is an `internal_error` envelope; an error in the lens's own code keeps its traceback. The embedder
-must read at least 512 tokens per input: sub-windows run to 1,024 characters and sentence-transformers
-cuts longer inputs silently, so the `minilm` alias (256 tokens) is too short. Whether the backend
+is an `internal_error` envelope, and a model that cannot be found is `bad_input`; error messages
+name the failed step and exception type, never the text, a reference file name or a cache binding.
+An error in the lens's own code keeps its traceback. A sub-window longer than the loaded model reads
+is refused before encoding, since sentence-transformers would cut its tail silently (the `minilm`
+alias, 256 tokens, is too short for 1,024-character sub-windows). Whether the backend
 reproduces the paper embedder's last-token pooling (Spec 84 open question 2) is unverified. What
 both lenses share (normalization, scale bands, reference positions, the unit cache, the errors) moves
 from `book_scale_coherence_audit.py` into the library module `setec.core.book_scale_common`, so the
