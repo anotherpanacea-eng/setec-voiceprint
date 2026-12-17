@@ -106,6 +106,7 @@ The helpers below cover the parts every acquisition script needs. New scripts sh
 | `Fetcher` (abstract base) | Per-host rate limit + robots.txt enforcement + UA header. |
 | `FixtureFetcher` | Test mock; URL → fixture-file mapping. |
 | `make_requests_fetcher(version, rate_limit_seconds, user_agent)` | Production fetcher backed by `requests`. A network error is logged with the URL's query string removed, and any query string quoted in the exception message is scrubbed too, so a key sent as a query parameter (CORE, OpenAlex, GovInfo) never reaches the terminal. Keep keys out of stored URLs anyway: add them at the fetch boundary. |
+| `url_without_query(url)` | The URL with its query string and fragment removed: the form to print or store when the fetched URL carries a key. |
 
 For non-network sources (file system, JSON dump, archive), you don't need a fetcher — read directly from disk.
 
@@ -141,6 +142,7 @@ For non-network sources (file system, JSON dump, archive), you don't need a fetc
 | `restore_manifest_entry(meta_file, manifest_path, persona=..., register=..., ...)` | Before skipping such a document, writes its manifest entry back if the manifest lacks one (a run killed before the append, a torn final line, a lost manifest), rebuilt from the sidecar and the run's impostor fields. |
 | `compose_manifest_entry(piece, text_path, manifest_relative_to)` | Impostor-schema-conforming dict. |
 | `append_manifest_entry(manifest_path, entry)` | JSONL append with stable key ordering. |
+| `end_manifest_on_newline(manifest_path)` | Drops a final line cut off by a kill mid-append (or adds the newline a complete one lacks), so the next append starts on its own line. `restore_manifest_entry` calls it; an acquirer that rebuilds its own entries calls it once before its first append. |
 
 ## The CLI conventions every acquisition script follows
 

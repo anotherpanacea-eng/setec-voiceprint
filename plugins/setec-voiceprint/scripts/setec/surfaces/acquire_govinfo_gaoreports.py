@@ -13,6 +13,8 @@ the GovInfo package id as ``source_id``.
 
 Selection:
 
+* The collection is fixed: only listed packages whose id starts
+  ``GAOREPORTS-`` are read.
 * Products whose report number or title marks them as testimony (``T-`` /
   ``GAO-T-`` prefixes, ``…T`` suffix), correspondence (``…R`` suffix,
   joint-division numbers included), briefing reports (``…BR``), fact
@@ -30,8 +32,9 @@ samples are the test fixtures): it cuts the abstract, "Indexing Terms" block
 and notice box; the cover, abbreviations and contents pages; the agency
 comment letters and the contacts-and-staff, bibliography and
 related-products sections; the "GAO's Mission" trailer; staff contact
-paragraphs and the signature; and rule lines with their outline tags,
-folios, running heads and markers. Hard wraps are then
+paragraphs and the signature; footnotes the page cites, above a page
+footer; and rule lines with their outline tags, folios, running heads and
+markers. Hard wraps are then
 reflowed into paragraphs by the shared ``acquisition_core.reflow_hard_wraps``,
 and the sidecar records the shared ``paragraph_qc`` counts. The recognizers
 are documented in ``references/acquire-govinfo-gaoreports-boundaries.md``.
@@ -40,14 +43,17 @@ Rate limits and failures: an HTTP 429 is retried for the same URL after a
 backoff that doubles each time; after ``--max-429`` consecutive 429s the run
 stops. Five consecutive network errors or 5xx answers also stop it, and an
 HTTP 401/403 stops it at once with exit 2. A stopped run, or one in which
-any year listing failed, exits 1 even if it acquired reports: the window
-was not exhausted, and a rerun resumes.
+any year listing failed or answered without a ``packages`` list, exits 1
+even if it acquired reports: the window was not exhausted, and a rerun
+resumes.
 
 Source shape (GovInfo API, the same services the CHRG acquirer uses):
 
   published  GET /published/{YYYY-MM-DD}/{YYYY-MM-DD}?collection=GAOREPORTS…
              -> {packages:[{packageId, dateIssued, title}], nextPage}
   summary    GET /packages/{packageId}/summary   -> {title, download:{…Link}}
+             (a 404 takes the granule route; any other answer that is not a
+             JSON object with a title refuses the package)
   granules   GET /packages/{packageId}/granules  (only when the summary has
              no usable download links)
   content    the summary's txt/htm link, else /packages/{id}/htm, else PDF
@@ -57,12 +63,14 @@ Key handling: the api.data.gov key is read from ``$GOVINFO_API_KEY`` only
 flag, so the key never lands in shell history. It is added to a request URL
 only at the fetch boundary and only for ``https://api.govinfo.gov`` URLs.
 Stored locators are key-free, and every URL this tool prints has its query
-string stripped, as does the shared fetcher's network-error line.
+string stripped (``acquisition_core.url_without_query``), as does the
+shared fetcher's network-error line.
 
 Resume: output is per report and atomic. A rerun skips packages that
 already have a sidecar in the output directory (repairing a missing
-manifest row from the sidecar) and treats ``--max-items`` / ``--per-year``
-as totals for the output directory. A refused package is evaluated again.
+manifest row from the sidecar, after dropping a row cut off by a kill) and
+treats ``--max-items`` / ``--per-year`` as totals for the output directory.
+A refused package is evaluated again.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/
 <register>/<persona>/`` and the shared privacy guard refuses paths outside
@@ -102,7 +110,7 @@ SCRAPER_VERSION = "1.2"
 
 GOVINFO_API_BASE = "https://api.govinfo.gov"
 GOVINFO_API_HOST = "api.govinfo.gov"
-DEFAULT_COLLECTION = "GAOREPORTS"
+COLLECTION = "GAOREPORTS"   # fixed: the cleaner, author and register are GAO's
 PACKAGE_PREFIX = "GAOREPORTS-"
 DEFAULT_SINCE = "1990-01-01"
 DEFAULT_UNTIL = "2008-12-31"
@@ -186,7 +194,6 @@ class ProcessOptions:
     era: str
     since: _dt.date
     until: _dt.date
-    collection: str
     api_key: str
     output_dir: Path
     manifest_path: Path
@@ -203,15 +210,12 @@ class ProcessOptions:
 
 
 # ---- Key hygiene --------------------------------------------------
+#
+# Every URL this tool prints or stores goes through
+# ``ac.url_without_query``, so neither a key nor an echoed one survives.
 
 
-def _display_url(url: str) -> str:
-    """URL safe to print or store: query string and fragment removed."""
-    parts = urllib.parse.urlsplit(url or "")
-    return urllib.parse.urlunsplit(parts._replace(query="", fragment=""))
-
-
-def _is_govinfo_api_url(url: str) -> bool:
+def _on_api_host(url: str) -> bool:
     try:
         parts = urllib.parse.urlsplit(url or "")
     except ValueError:
@@ -219,27 +223,16 @@ def _is_govinfo_api_url(url: str) -> bool:
     return parts.scheme == "https" and parts.hostname == GOVINFO_API_HOST
 
 
-def _strip_key(url: str) -> str:
-    """Drop any ``api_key`` parameter (e.g. echoed into a nextPage URL)."""
-    parts = urllib.parse.urlsplit(url)
-    q = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-         if k.lower() != "api_key"]
-    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(q)))
-
-
-def _add_query(url: str, **params: Any) -> str:
-    """Return ``url`` with ``params`` set (existing keys overwritten)."""
-    parts = urllib.parse.urlsplit(url)
-    q = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
-    q.update({k: str(v) for k, v in params.items()})
-    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(q)))
-
-
 def _keyed(url: str, key: str) -> str | None:
-    """Add the key at the fetch boundary — only for the GovInfo API host."""
-    if not _is_govinfo_api_url(url):
+    """``url`` with ``api_key`` set, at the fetch boundary and only for the
+    GovInfo API host (else ``None``). A key already in the query, such as
+    one GovInfo echoes into ``nextPage``, is replaced."""
+    if not _on_api_host(url):
         return None
-    return _add_query(_strip_key(url), api_key=key)
+    parts = urllib.parse.urlsplit(url)
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if k.lower() != "api_key"]
+    return parts._replace(query=urllib.parse.urlencode(query + [("api_key", key)])).geturl()
 
 
 def _redact(text: str, key: str) -> str:
@@ -255,15 +248,11 @@ def _govinfo_date(d: _dt.date) -> str:
     return d.isoformat()
 
 
-def _published_url(
-    start: str, end: str, *, collection: str = DEFAULT_COLLECTION,
-    page_size: int = PAGE_SIZE, offset_mark: str = "*",
-) -> str:
-    """Key-free published-listing URL."""
-    return _add_query(
-        f"{GOVINFO_API_BASE}/published/{start}/{end}",
-        collection=collection, pageSize=page_size, offsetMark=offset_mark,
-    )
+def _published_url(start: str, end: str, *, page_size: int = PAGE_SIZE) -> str:
+    """Key-free published-listing URL for the GAOREPORTS collection."""
+    query = urllib.parse.urlencode(
+        {"collection": COLLECTION, "pageSize": page_size, "offsetMark": "*"})
+    return f"{GOVINFO_API_BASE}/published/{start}/{end}?{query}"
 
 
 def _summary_url(package_id: str) -> str:
@@ -271,10 +260,8 @@ def _summary_url(package_id: str) -> str:
 
 
 def _granules_url(package_id: str, *, page_size: int = PAGE_SIZE) -> str:
-    return _add_query(
-        f"{GOVINFO_API_BASE}/packages/{package_id}/granules",
-        pageSize=page_size, offsetMark="*",
-    )
+    query = urllib.parse.urlencode({"pageSize": page_size, "offsetMark": "*"})
+    return f"{GOVINFO_API_BASE}/packages/{package_id}/granules?{query}"
 
 
 def _package_content_url(package_id: str, content: str) -> str:
@@ -311,7 +298,7 @@ class FetchGuard:
 
     def fetch(self, fetcher: ac.Fetcher, keyed_url: str) -> ac.FetchResult | None:
         """Fetch ``keyed_url``; ``None`` once the run has been stopped."""
-        display = _display_url(keyed_url)
+        display = ac.url_without_query(keyed_url)
         while not self.stopped:
             result = fetcher.fetch(keyed_url)
             status = result.status
@@ -369,7 +356,8 @@ def _iter_pages(
 ) -> Iterator[dict[str, Any]]:
     """Yield items from a GovInfo paged list, following on-host nextPage.
 
-    A page that cannot be fetched or parsed ends the walk and is reported
+    A page that cannot be fetched or parsed, or has no list under
+    ``list_key`` (a 200 error object, say), ends the walk and is reported
     through ``on_error``; the caller treats the listing as incomplete.
     """
     guard = guard if guard is not None else FetchGuard()
@@ -379,27 +367,28 @@ def _iter_pages(
         keyed = _keyed(url, key)
         if keyed is None:
             if on_error:
-                on_error("off-host-page", _display_url(url))
+                on_error("off-host-page", ac.url_without_query(url))
             return
         result = guard.fetch(fetcher, keyed)
         if result is None or not result.ok or not result.text:
             if on_error:
                 status = "stopped" if result is None else result.status
-                on_error(f"listing-fetch-failed:{status}", _display_url(url))
+                on_error(f"listing-fetch-failed:{status}", ac.url_without_query(url))
             return
         try:
             data = json.loads(result.text)
         except json.JSONDecodeError:
             data = None
-        if not isinstance(data, dict):
+        items = data.get(list_key) if isinstance(data, dict) else None
+        if not isinstance(items, list):
             if on_error:
-                on_error("listing-parse-failed", _display_url(url))
+                on_error("listing-parse-failed", ac.url_without_query(url))
             return
-        for item in data.get(list_key) or []:
+        for item in items:
             if isinstance(item, dict):
                 yield item
         next_url = data.get("nextPage")
-        url = _strip_key(next_url) if isinstance(next_url, str) and next_url else None
+        url = next_url if isinstance(next_url, str) and next_url else None
         pages += 1
 
 
@@ -477,6 +466,15 @@ def _string_values(obj: dict[str, Any], keys: tuple[str, ...]) -> tuple[str, ...
 
 
 _HTML_SNIFF_RE = re.compile(r"(?i)<\s*(?:!doctype|html|body|pre|p|div)\b")
+# Inline elements, unwrapped before the shared extractor runs: it puts every
+# text node on its own line, so "<b>60</b>" or "CO<sub>2</sub>" would reach
+# the reflow as lines it drops as page numbers. (The CRS legacy route unwraps
+# the same set.)
+_INLINE_TAGS = (
+    "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "data",
+    "dfn", "em", "font", "i", "kbd", "mark", "q", "s", "samp", "small", "span",
+    "strike", "strong", "sub", "sup", "time", "tt", "u", "var",
+)
 
 
 def rendition_text(payload: str) -> tuple[str, bool]:
@@ -484,8 +482,9 @@ def rendition_text(payload: str) -> tuple[str, bool]:
 
     GovInfo text renditions wrap the report in ``<pre>``; that whitespace is
     preserved verbatim (column layout is evidence for table detection). Other
-    HTML goes through the shared extractor and is treated as already
-    paragraph-per-line. Plain text is returned as-is.
+    HTML goes through the shared extractor, with inline elements unwrapped
+    first, and is treated as already paragraph-per-line. Plain text is
+    returned as-is.
     """
     if not _HTML_SNIFF_RE.search(payload[:8192]):
         return payload, True
@@ -496,7 +495,14 @@ def rendition_text(payload: str) -> tuple[str, bool]:
     pres = soup.find_all("pre")
     if pres:
         return "\n".join(p.get_text() for p in pres), True
-    text, _title = ac.html_to_text(payload, strip_selectors=DEFAULT_STRIP_SELECTORS)
+    # Chrome goes first, so an inline chrome element cannot survive by
+    # losing its class.
+    for selector in DEFAULT_STRIP_SELECTORS:
+        for tag in soup.select(selector):
+            tag.decompose()
+    for tag in soup.find_all(_INLINE_TAGS):
+        tag.unwrap()
+    text, _title = ac.html_to_text(str(soup))
     return text, False
 
 
@@ -592,7 +598,7 @@ _BACK_HEADING_RE = re.compile(
     r"(?i)^(?:(?:Appendix\s+[IVXLC]+:\s*)?" + _BACK_SECTION
     + r"|Appendix\s+[IVXLC]+:\s*" + _COMMENTS_SECTION + r")$"
 )
-_APPENDIX_HEADING_RE = re.compile(r"^Appendix\s+[IVXLC]+:\s+\S")
+_APPENDIX_HEADING_RE = re.compile(r"^(?:Appendix|APPENDIX)\s+[IVXLC]+:\s+\S")
 _COPYRIGHT_RE = re.compile(
     r"(?i)^This\s+is\s+a\s+work\s+of\s+the\s+U\.\s?S\.\s+government\s+and\s+is\s+"
     r"not\s+subject\s+to\s+copyright"
@@ -613,6 +619,12 @@ _SIGNOFF_RE = re.compile(
 # GAO text renditions print bullets as a lowercase "o". The shared reflow
 # breaks before glyph bullets only, so the "o" is rewritten to one.
 _GAO_BULLET_RE = re.compile(r"^\s*o\s+(?=\S)")
+# A footnote's first line at the foot of a page: "1 See the source ...".
+_FOOTNOTE_START_RE = re.compile(r"^(\d{1,3})\s+[A-Z\"“'(]")
+# The body's reference to a footnote: its number glued after punctuation
+# that follows a letter, a closing quote or bracket, or a four-digit year
+# ("estimates.1", "September 2004.2"). "2.5" or "$1.50" is not one.
+_FOOTNOTE_REF_LEAD = r"(?:[A-Za-z\"'”’)\]]|(?<!\d)\d{4})[.,;:!?\"'”’)\]]+"
 
 FRONT_SEARCH_LINES = 600   # the notice box sits under the abstract and index terms
 BOX_MAX_LINES = 40
@@ -623,6 +635,7 @@ SIGNATURE_MAX_LINES = 4
 # A run of lines this long or shorter is a paragraph. A longer run is a PDF
 # page (pypdf keeps no blank lines), so it loses only the lines that match.
 CONTACT_BLOCK_MAX_LINES = 12
+FOOTNOTE_MAX_CONTINUATION = 8   # wrapped or blank lines between two footnotes
 
 
 def _blank(line: str) -> bool:
@@ -706,6 +719,19 @@ def _ruled_headings(lines: list[str]) -> list[tuple[int, str, str]]:
     return out
 
 
+def _back_heading_lines(lines: list[str], i: int) -> int:
+    """How many lines (1 or 2) the 2000s back-matter heading at ``lines[i]``
+    takes, else 0. A heading may wrap onto the next line ("Appendix II:
+    Comments from" / "the Social Security Administration")."""
+    s = lines[i].strip()
+    if _BACK_HEADING_RE.match(s):
+        return 1
+    if (i + 1 < len(lines) and not _blank(lines[i + 1])
+            and _BACK_HEADING_RE.match(f"{s} {lines[i + 1].strip()}")):
+        return 2
+    return 0
+
+
 def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
     """Drop the cover, abbreviations and back-matter sections: agency comment
     letters, GAO contacts and staff acknowledgments, bibliography, related
@@ -714,8 +740,10 @@ def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
     1990s format: a section runs from its heading to the next heading of the
     same or a higher level. A cover or abbreviations section with no later
     heading is kept rather than run to the end of the text. 2000s format
-    (no tagged rules): a back-matter heading in the last 60% runs to the next
-    ``Appendix N:`` or back-matter heading, else to the end.
+    (no tagged rules): a back-matter heading anywhere in the text runs to the
+    next ``Appendix N:`` (or ``APPENDIX N:``) or back-matter heading, else to
+    the end. The contents page, which lists the appendices, is dropped
+    before this step.
     """
     dropped: list[str] = []
     ranges: list[tuple[int, int]] = []
@@ -733,19 +761,19 @@ def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
             ranges.append((start, end))
             dropped.append(heading.lower())
     else:
-        i = int(len(lines) * 0.4)
+        i = 0
         while i < len(lines):
-            heading = lines[i].strip()
-            if not _BACK_HEADING_RE.match(heading):
+            size = _back_heading_lines(lines, i)
+            if not size:
                 i += 1
                 continue
-            j = i + 1
+            j = i + size
             while j < len(lines) and not (
                     _APPENDIX_HEADING_RE.match(lines[j].strip())
-                    or _BACK_HEADING_RE.match(lines[j].strip())):
+                    or _back_heading_lines(lines, j)):
                 j += 1
             ranges.append((i, j))
-            dropped.append(heading.lower())
+            dropped.append(" ".join(line.strip() for line in lines[i:i + size]).lower())
             i = j
     return _replace_ranges(lines, ranges), dropped
 
@@ -788,8 +816,20 @@ def _drop_contents(lines: list[str], front_cut: bool) -> tuple[list[str], str, i
     return head + [_PAGE_MARK] + lines[end:], "dropped", cover
 
 
+def _abbreviation_entry(line: str) -> bool:
+    """A list line that opens with an abbreviation, a token with at least two
+    capitals ("SSA", "DoD", "U.S.C."), and goes on in mixed case. "Letter",
+    a letterhead or an all-capitals heading is not an entry."""
+    parts = line.split(None, 1)
+    return (len(parts) == 2 and len(line.strip()) <= ABBREV_MAX_LINE
+            and sum(c.isupper() for c in parts[0]) >= 2
+            and any(c.islower() for c in parts[1]))
+
+
 def _drop_abbreviations(lines: list[str]) -> tuple[list[str], int]:
-    """Drop an "Abbreviations" heading and the list block under it."""
+    """Drop an "Abbreviations" heading and the entries under it. The list
+    ends at its first line that is not an entry, so a letter that follows
+    with no blank line between (PDF text) stays."""
     n = len(lines)
     idx = _first_index(lines, _ABBREVIATIONS_RE, 0, int(n * 0.5) + 1)
     if idx is None:
@@ -798,9 +838,9 @@ def _drop_abbreviations(lines: list[str]) -> tuple[list[str], int]:
     while j < n and (_blank(lines[j]) or _RULE_RE.match(lines[j].strip())):
         j += 1
     k = j
-    while k < n and not _blank(lines[k]) and len(lines[k].strip()) <= ABBREV_MAX_LINE:
+    while k < n and _abbreviation_entry(lines[k]):
         k += 1
-    if k == j or k - j > ABBREV_MAX_ENTRIES or (k < n and not _blank(lines[k])):
+    if k == j or k - j > ABBREV_MAX_ENTRIES:
         return lines, 0
     return lines[:idx] + [_PAGE_MARK] + lines[k:], k - j
 
@@ -887,9 +927,43 @@ def _drop_contacts(lines: list[str]) -> tuple[list[str], dict[str, int]]:
     return ["" if i in drop else line for i, line in enumerate(lines)], stats
 
 
+def _pop_footnotes(out: list[str], page_start: int) -> int:
+    """Drop the footnote block that ends the page ``out[page_start:]`` (the
+    lines above a page footer) and return how many lines went.
+
+    Walking up, footnote starts must count down by one ("2 ...", above it
+    "1 ..."), with at most ``FOOTNOTE_MAX_CONTINUATION`` wrapped or blank
+    lines between two. The cut begins at the earliest start whose number the
+    page above it cites, so a body line that opens with a number stays
+    unless the page cites that number. The walk is the CRS legacy route's;
+    the citation may also follow a year ("2004.2").
+    """
+    starts: list[tuple[int, int]] = []
+    expected: int | None = None
+    pending, i = 0, len(out)
+    while i > page_start and pending <= FOOTNOTE_MAX_CONTINUATION:
+        i -= 1
+        m = _FOOTNOTE_START_RE.match(out[i].strip())
+        if m and (expected is None or int(m.group(1)) == expected):
+            starts.append((i, int(m.group(1))))
+            expected, pending = int(m.group(1)) - 1, 0
+            if expected < 1:
+                break
+        else:
+            pending += 1
+    for cut, n in reversed(starts):
+        if re.search(_FOOTNOTE_REF_LEAD + str(n) + r"(?!\d)", " ".join(out[page_start:cut])):
+            dropped = sum(1 for line in out[cut:] if not _blank(line))
+            del out[cut:]
+            return dropped
+    return 0
+
+
 def _drop_furniture(lines: list[str], numbers: list[str]) -> tuple[list[str], dict[str, int]]:
-    """Replace page furniture with blanks or page marks; count what went."""
-    stats = {"furniture_lines_dropped": 0, "running_head_lines_dropped": 0}
+    """Replace page furniture with blanks or page marks; count what went. A
+    page footer takes the page's cited footnotes with it."""
+    stats = {"furniture_lines_dropped": 0, "running_head_lines_dropped": 0,
+             "footnote_lines_dropped": 0}
     variants = _number_variants(numbers)
 
     def head_candidate(s: str) -> bool:
@@ -900,10 +974,12 @@ def _drop_furniture(lines: list[str], numbers: list[str]) -> tuple[list[str], di
 
     counts = Counter(s for s in (ln.strip() for ln in lines) if head_candidate(s))
     out: list[str] = []
+    page_start = 0  # where the current page begins in ``out``
     for line in lines:
         s = line.strip()
         if line == _PAGE_MARK:
             out.append(line)
+            page_start = len(out)
             continue
         if not s:
             out.append("")
@@ -911,11 +987,14 @@ def _drop_furniture(lines: list[str], numbers: list[str]) -> tuple[list[str], di
         if (_PAGE_ONLY_RE.match(s) or _PAGE_FOOTER_RE.match(s)
                 or _FOOTER_PAGE_LAST_RE.match(s)):
             stats["furniture_lines_dropped"] += 1
+            stats["footnote_lines_dropped"] += _pop_footnotes(out, page_start)
             out.append(_PAGE_MARK)
+            page_start = len(out)
             continue
         if head_candidate(s) and counts[s] >= 2:
             stats["running_head_lines_dropped"] += 1
             out.append(_PAGE_MARK)
+            page_start = len(out)
             continue
         if (_BARE_NUMBER_RE.match(s) or _FILE_NUMBER_RE.match(s)
                 or _MARKER_RE.match(s) or _LETTERHEAD_RE.match(s)
@@ -933,9 +1012,11 @@ def clean_gao_text(raw: str, numbers: list[str], *, wrapped: bool = True) -> Cle
     reflow with the shared ``acquisition_core.reflow_hard_wraps``.
 
     Steps, in order: the abstract, index terms and notice box; the trailer
-    ("GAO's Mission" onward); cover, abbreviations and back-matter sections;
-    the contents page; staff contact paragraphs and the signature; then rule
-    lines, folios, running heads and markers.
+    ("GAO's Mission" onward); the contents page, which lists the appendices
+    and so goes before them; cover, abbreviations and back-matter sections;
+    the abbreviations list; staff contact paragraphs and the signature; then
+    footnotes above a page footer, rule lines, folios, running heads and
+    markers.
 
     A page break reaches the reflow as a blank line, which it bridges only
     when the sentence plainly runs on. ``wrapped=False`` (structured HTML,
@@ -950,9 +1031,9 @@ def clean_gao_text(raw: str, numbers: list[str], *, wrapped: bool = True) -> Cle
     lines = text.split("\n")
     lines, stats = _drop_front_matter(lines)
     lines, stats["trailer_trimmed"] = _trim_trailer(lines)
-    lines, stats["sections_dropped"] = _drop_sections(lines)
     lines, stats["contents_status"], stats["cover_lines_dropped"] = _drop_contents(
         lines, front_cut=stats["front_matter_status"] == "dropped_through_box")
+    lines, stats["sections_dropped"] = _drop_sections(lines)
     lines, stats["abbreviation_lines_dropped"] = _drop_abbreviations(lines)
     lines, contact = _drop_contacts(lines)
     stats.update(contact)
@@ -983,12 +1064,11 @@ def iter_year_packages(
     on_error: Callable[[str, str], None] | None = None,
     guard: FetchGuard | None = None,
 ) -> Iterator[PackageRef]:
-    url = _published_url(
-        _govinfo_date(start), _govinfo_date(end), collection=options.collection,
-    )
+    url = _published_url(_govinfo_date(start), _govinfo_date(end))
     for pkg in _iter_pages(url, fetcher, options.api_key, "packages", on_error, guard):
         package_id = str(pkg.get("packageId") or "").strip()
-        if not package_id or not re.fullmatch(r"[A-Za-z0-9._\-]+", package_id):
+        # Malformed, or outside the collection: never fetched or emitted.
+        if not re.fullmatch(re.escape(PACKAGE_PREFIX) + r"[A-Za-z0-9._\-]+", package_id):
             continue
         yield PackageRef(
             package_id=package_id,
@@ -1037,20 +1117,29 @@ def fetch_report(
     """Summary -> classify again -> text rendition, else PDF fallback.
 
     When the summary request itself was rate-limited, refused or failed
-    upstream, the fallbacks are skipped: they would hit the same limit. The
+    upstream, the fallbacks are skipped: they would hit the same limit. A
+    summary that answered but is not a JSON object with a title cannot show
+    testimony or correspondence, so the package is refused too; only a
+    missing summary (404) goes on to the granule route. Either way the
     report comes back with ``failure`` set and no rendition.
     """
     guard = guard if guard is not None else FetchGuard()
     key = options.api_key
     summary_obj, summary_result = _fetch_json(
         _summary_url(ref.package_id), fetcher, key, guard)
+    failure = ""
     if _unavailable(summary_result):
-        status = "stopped" if summary_result is None else summary_result.status
-        report = FetchedReport(ref=ref, title=ref.title, numbers=ref.numbers,
-                               product=classify_product(ref.numbers, ref.title,
-                                                        ref.type_fields))
-        report.failure = f"summary-unavailable:{status}"
-        return report
+        failure = ("summary-unavailable:"
+                   f"{'stopped' if summary_result is None else summary_result.status}")
+    elif summary_result.status != 404 and not (
+            summary_obj and isinstance(summary_obj.get("title"), str)
+            and summary_obj["title"].strip()):
+        failure = f"summary-invalid:{summary_result.status}"
+    if failure:
+        return FetchedReport(ref=ref, title=ref.title, numbers=ref.numbers,
+                             product=classify_product(ref.numbers, ref.title,
+                                                      ref.type_fields),
+                             failure=failure)
     summary = summary_obj or {}
     title = str(summary.get("title") or "").strip() or ref.title
     numbers = tuple(dict.fromkeys(ref.numbers + _string_values(summary, NUMBER_FIELD_KEYS)))
@@ -1061,14 +1150,10 @@ def fetch_report(
         return report
 
     download = summary.get("download") if isinstance(summary.get("download"), dict) else {}
-    text_urls = [
-        _strip_key(download[k]) for k in TEXT_LINK_KEYS
-        if isinstance(download.get(k), str) and _is_govinfo_api_url(download[k])
-    ]
-    pdf_urls = [
-        _strip_key(download[k]) for k in PDF_LINK_KEYS
-        if isinstance(download.get(k), str) and _is_govinfo_api_url(download[k])
-    ]
+    text_urls = [download[k] for k in TEXT_LINK_KEYS
+                 if isinstance(download.get(k), str) and _on_api_host(download[k])]
+    pdf_urls = [download[k] for k in PDF_LINK_KEYS
+                if isinstance(download.get(k), str) and _on_api_host(download[k])]
     if not text_urls:
         for gran in _iter_pages(_granules_url(ref.package_id), fetcher, key,
                                 "granules", guard=guard):
@@ -1099,7 +1184,7 @@ def fetch_report(
             continue
         kind = "htm" if _HTML_SNIFF_RE.search(result.text[:8192]) else "txt"
         report.rendition = Rendition(
-            text=text, kind=kind, locator=_display_url(url), wrapped=wrapped,
+            text=text, kind=kind, locator=ac.url_without_query(url), wrapped=wrapped,
             decoded_sha256=hashlib.sha256(result.text.encode("utf-8")).hexdigest(),
         )
         return report
@@ -1121,7 +1206,7 @@ def fetch_report(
             reasons.append("pdf-text-layer-empty")
             continue
         report.rendition = Rendition(
-            text=text, kind="pdf", locator=_display_url(url), wrapped=True,
+            text=text, kind="pdf", locator=ac.url_without_query(url), wrapped=True,
             decoded_sha256=hashlib.sha256(data).hexdigest(),
             fallback_reason=";".join(reasons) or "no-text-rendition",
         )
@@ -1181,11 +1266,14 @@ def load_prior_state(options: ProcessOptions) -> PriorState:
 def repair_manifest(options: ProcessOptions, state: PriorState, summary: ac.RunSummary) -> int:
     """Append a manifest row for any sidecar whose package has none.
 
-    Covers a kill between the atomic piece write and the manifest append.
-    Rows are rebuilt from the sidecar plus the current run's options. A row
-    is matched by ``source_id`` (the GovInfo package id), which no other
-    acquirer writes in that form.
+    Covers a kill between the atomic piece write and the manifest append,
+    or during the append: a final row cut off without its newline is
+    dropped first (``ac.end_manifest_on_newline``), so no row is appended
+    onto its bytes. Rows are rebuilt from the sidecar plus the current run's
+    options. A row is matched by ``source_id`` (the GovInfo package id),
+    which no other acquirer writes in that form.
     """
+    ac.end_manifest_on_newline(options.manifest_path)
     present = {
         row.get("source_id") for row in _read_jsonl(options.manifest_path)
         if isinstance(row.get("source_id"), str)
@@ -1334,7 +1422,7 @@ def emit_report(
         piece, output_dir=options.output_dir, scraper_version=SCRAPER_VERSION,
         extra_meta={
             "govinfo_package_id": report.ref.package_id,
-            "govinfo_collection": options.collection,
+            "govinfo_collection": COLLECTION,
             "report_numbers": list(report.numbers),
             "gao_product_type": report.product.kind,
             "selection_year": report.ref.selection_year,
@@ -1367,8 +1455,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p.add_argument("--collection", default=DEFAULT_COLLECTION,
-                   help="GovInfo collection (default: GAOREPORTS).")
     p.add_argument("--persona", default="gao",
                    help="Persona slug for emitted entries (default: gao).")
     p.add_argument("--author", default="",
@@ -1467,7 +1553,7 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         impostor_for=list(args.impostor_for or []), register=args.register,
         register_match=args.register_match, topic_match=args.topic_match,
         consent_status=args.consent_status, era=args.era,
-        since=since, until=until, collection=args.collection,
+        since=since, until=until,
         api_key=os.environ.get(API_KEY_ENV) or DEMO_KEY,
         output_dir=output_dir, manifest_path=manifest_path,
         max_items=args.max_items, per_year=args.per_year,
@@ -1479,14 +1565,16 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
     )
 
 
-def year_cap(options: ProcessOptions, total: int, years_left: int, year_count: int) -> int:
-    """Cap for the current year: ``--per-year`` when given, else this year's
-    prior count plus the remaining target spread over the remaining years
-    (this one included), so a thin year's shortfall moves forward."""
+def year_cap(options: ProcessOptions, years_left: int, earlier: int) -> int:
+    """Cap for the current year: ``--per-year`` when given, else the target
+    left after ``earlier`` reports (the window's earlier years, plus any from
+    outside the window) spread over the remaining years, this one included,
+    so a thin year's shortfall moves forward. The counts come from the
+    output directory, so a rerun allocates as one uninterrupted run would: a
+    year whose listing failed gets its share back, not an earlier year."""
     if options.per_year:
         return options.per_year
-    remaining = max(0, options.max_items - total)
-    return year_count + math.ceil(remaining / max(1, years_left))
+    return math.ceil(max(0, options.max_items - earlier) / max(1, years_left))
 
 
 def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
@@ -1521,6 +1609,9 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
 
     windows = year_windows(options.since, options.until)
     total = len(state.sidecars)
+    # Reports already placed when a year's cap is set: those from outside
+    # the window now, then each finished year's count.
+    earlier = total - sum(state.by_year.get(year, 0) for year, _s, _e in windows)
     guard = FetchGuard(max_429=options.max_429, backoff_seconds=options.backoff_seconds)
     listing_failures: list[str] = []
     cap_met = False   # a year already full is done work, like an already-acquired skip
@@ -1541,15 +1632,16 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         if total >= options.max_items or guard.stopped:
             break
         year_count = state.by_year.get(year, 0)
-        per_year = year_cap(options, total, len(windows) - index, year_count)
+        per_year = year_cap(options, len(windows) - index, earlier)
         if year_count >= per_year:
             sys.stderr.write(f"  {year}: cap already met ({year_count})\n")
             cap_met = True
+            earlier += year_count
             continue
         acquired_before = summary.acquired
         for ref in iter_year_packages(options, fetcher, year, start, end,
                                       listing_error, guard):
-            if total >= options.max_items or year_count >= per_year or guard.stopped:
+            if guard.stopped:
                 break
             display = _package_content_url(ref.package_id, "summary")
             if ref.date and not (options.since <= ref.date <= options.until):
@@ -1596,6 +1688,10 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             emit_report(piece, report, clean, options, summary)
             total += 1
             year_count += 1
+            # Stop here: drawing the next package may fetch another page.
+            if total >= options.max_items or year_count >= per_year:
+                break
+        earlier += year_count
         sys.stderr.write(
             f"  {year}: +{summary.acquired - acquired_before} "
             f"(year total {year_count}/{per_year}, overall {total}/{options.max_items})\n"

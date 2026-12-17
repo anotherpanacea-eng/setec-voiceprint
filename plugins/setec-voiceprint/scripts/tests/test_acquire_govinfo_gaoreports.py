@@ -476,6 +476,41 @@ def test_agency_comment_letters_are_dropped():
     assert ruled.text.endswith("report it to the Congress.")
 
 
+def test_long_agency_letter_is_dropped_wherever_it_starts():
+    """Review: the 2000s recognizer read only the last 60% of lines. With the
+    2005 fixture's agency letter grown to 160 lines, its heading fell in the
+    first 40% and all 160 lines survived."""
+    heading = "Appendix II: Comments from the Social Security Administration"
+    letter = [f"SSA agrees with recommendation {k} and will report on it." for k in range(160)]
+    raw = _fixture("GAOREPORTS-GAO-05-248.trimmed.txt").replace(
+        heading, "\n".join([heading, "", *letter]))
+    result = gao.clean_gao_text(raw, ["GAO-05-248"])
+    assert "SSA agrees" not in result.text
+    assert result.text.endswith("assessments of its program's performance.")
+
+
+@pytest.mark.parametrize("heading,next_heading", [
+    # Review: a heading wrapped right after "Comments from" was not seen.
+    (["Appendix I: Comments from", "the Department of Widgets"],
+     "Appendix II: Objectives, Scope, and Methodology"),
+    # Review: a capitalised GAO appendix heading did not end the letter, so
+    # the GAO prose under it went too.
+    (["Appendix I: Comments from the Department of Widgets"],
+     "APPENDIX II: OBJECTIVES, SCOPE, AND METHODOLOGY"),
+])
+def test_agency_letter_bounds_survive_wraps_and_capitals(heading, next_heading):
+    agency = textwrap.wrap(
+        "Thank you for the opportunity to review the draft report. The "
+        "Department concurs with the recommendation.", 66)
+    body = textwrap.wrap(" ".join(_paragraphs("widget", 4)), 66)
+    result = gao.clean_gao_text("\n".join([
+        *body, "", *heading, "", *agency, "", next_heading, "",
+        "We reviewed widget grant files in four regions.",
+    ]), ["GAO-06-77"])
+    assert "Thank you for the opportunity" not in result.text
+    assert result.text.endswith("We reviewed widget grant files in four regions.")
+
+
 def test_contents_copyright_and_back_matter_removed():
     body = textwrap.wrap(" ".join(_paragraphs("sprocket", 5)), 66)
     raw = "\n".join([
@@ -529,6 +564,52 @@ def test_structured_html_keeps_one_paragraph_per_block():
     text, wrapped = gao.rendition_text(html)
     assert wrapped is False
     assert gao.clean_gao_text(text, [], wrapped=wrapped).text.split("\n\n") == blocks
+
+
+def test_structured_html_keeps_inline_numbers():
+    """Review: each inline element came out as a line of its own, so "60"
+    and the "2" of "CO2" were dropped as page numbers ("The agency reported
+    that states and CO mattered.")."""
+    html = ("<html><body><p>The agency reported that <b>60</b> states and "
+            "CO<sub>2</sub> mattered.</p></body></html>")
+    text, wrapped = gao.rendition_text(html)
+    assert gao.clean_gao_text(text, [], wrapped=wrapped).text == (
+        "The agency reported that 60 states and CO2 mattered.")
+
+
+def test_abbreviation_list_ends_at_its_first_non_entry():
+    """Review: in PDF text, which has no blank lines, every short line under
+    "Abbreviations" counted as an entry, so the letter's first page went with
+    the list. Only lines that open with an abbreviation are entries."""
+    first_page = ["Abbreviations", "SSA Social Security Administration", "Letter",
+                  "The agency reviews each application against a formula and",
+                  "reports the result to headquarters. Officials told us that the",
+                  "regional data are incomplete."]
+    second_page = textwrap.wrap(" ".join(_paragraphs("widget", 2)), 80)
+    result = gao.clean_gao_text("\n".join(first_page) + "\f" + "\n".join(second_page), [])
+    assert result.stats["abbreviation_lines_dropped"] == 1
+    assert "Social Security Administration" not in result.text
+    assert result.text.startswith("Letter\n\nThe agency reviews each application")
+
+
+def test_footnote_above_a_page_footer_is_dropped():
+    """Review: "1 See the source for estimates." sat just above a page footer
+    and survived. A footnote goes only when the page above it cites its
+    number, so a body line that opens with a number stays."""
+    raw = "\n".join([
+        *textwrap.wrap("The agency did not publish the estimates it used.1 Officials "
+                       "said the regional offices collect the data each quarter.", 66),
+        "", "1 See the source for estimates.", "",
+        "Page 3                          GAO-05-1234 Widget Grants",
+        "\fGAO-05-1234 Widget Grants", "",
+        "The offices report to headquarters only when asked.", "",
+        "12 States reported their outcomes late.", "",
+        "Page 4                          GAO-05-1234 Widget Grants",
+    ])
+    result = gao.clean_gao_text(raw, ["GAO-05-1234"])
+    assert "See the source" not in result.text
+    assert result.stats["footnote_lines_dropped"] == 1
+    assert result.text.split("\n\n")[-1] == "12 States reported their outcomes late."
 
 
 # ------------------- URLs and key handling ------------------------
@@ -665,17 +746,38 @@ def test_rerun_of_a_finished_per_year_pull_exits_0(tmp_path):
     assert fetcher.fetched_urls == []
 
 
-def test_lost_manifest_row_is_repaired_without_refetch(tmp_path):
+def test_torn_manifest_row_is_repaired_without_refetch(tmp_path):
+    """Review: a kill mid-append left the second row cut off, and the repair
+    appended the rebuilt row onto its bytes: one readable row, a validation
+    error, exit 0. The cut-off row is dropped before anything is appended."""
     out = private_dir(tmp_path)
     assert run_into(out, max_items=2) == 0
     manifest = out / "draft_manifest.jsonl"
-    rows = manifest.read_text(encoding="utf-8").splitlines()
-    manifest.write_text(rows[0] + "\n", encoding="utf-8")   # simulate a kill
+    first, second = manifest.read_bytes().splitlines(keepends=True)
+    manifest.write_bytes(first + second[:40])   # killed mid-append
     fetcher = make_fetcher()
     assert run_into(out, fetcher=fetcher, max_items=2) == 0
-    assert len(read_manifest(manifest)) == 2
+    rows = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()]
+    assert sorted(r["source_id"] for r in rows) == [
+        "GAOREPORTS-GAO-03-101", "GAOREPORTS-GAO-04-201"]
     assert not any(u.endswith(("/htm", "/pdf")) or "/htm?" in u or "/pdf?" in u
                    for u in fetcher.fetched_urls)
+
+
+def test_rerun_retries_a_failed_year_instead_of_refilling_another(tmp_path):
+    """Review: with --max-items 2, 2003 took its one report and the 2004
+    listing answered 503 (exit 1). The identical rerun took a second 2003
+    report, met the target, never read 2004 again and exited 0."""
+    mapping = fixture_url_map()
+    p2004 = gao._keyed(gao._published_url("2004-01-01", "2004-12-31"), KEY)
+    mapping[p2004] = _status(p2004, 503)
+    out = private_dir(tmp_path)
+    assert run_into(out, fetcher=make_fetcher(mapping), max_items=2) == 1
+    fetcher = make_fetcher()
+    assert run_into(out, fetcher=fetcher, max_items=2) == 0
+    years = sorted(e["date_written"][:4] for e in read_manifest(out / "draft_manifest.jsonl"))
+    assert years == ["2003", "2004"]
+    assert p2004 in fetcher.fetched_urls
 
 
 def test_text_orphaned_by_an_interrupted_write_is_replaced(tmp_path):
@@ -749,12 +851,17 @@ def test_listing_429_backs_off_then_stops_with_exit_1(tmp_path, sleeps, capsys):
     assert KEY not in err
 
 
-def test_failed_next_page_makes_the_run_incomplete(tmp_path, sleeps):
+@pytest.mark.parametrize("answer,reason", [
+    (lambda url: _status(url, 503), "listing-fetch-failed:503"),
+    # Review: a 200 page without a packages list read as the listing's end.
+    (lambda url: _json(url, {"error": "listing failed"}), "listing-parse-failed"),
+])
+def test_failed_next_page_makes_the_run_incomplete(tmp_path, sleeps, answer, reason):
     """Review: a failed nextPage exited 0. One upstream error is not a stop,
     so the next year is still read, but the run exits 1."""
     mapping = fixture_url_map()
     nxt = gao._keyed(NEXT_2003, KEY)
-    mapping[nxt] = _status(nxt, 503)
+    mapping[nxt] = answer(nxt)
     out = private_dir(tmp_path)
     report = out / "summary.json"
     assert run_into(out, fetcher=make_fetcher(mapping), out=str(report)) == 1
@@ -762,7 +869,68 @@ def test_failed_next_page_makes_the_run_incomplete(tmp_path, sleeps):
     ids = sorted(e["source_id"] for e in read_manifest(out / "draft_manifest.jsonl"))
     assert ids == ["GAOREPORTS-GAO-03-101", "GAOREPORTS-GAO-04-201", "GAOREPORTS-GAO-04-202"]
     skips = json.loads(report.read_text(encoding="utf-8"))["skip_log"]
-    assert any(s["reason"] == "listing-fetch-failed:503" for s in skips)
+    assert any(s["reason"] == reason for s in skips)
+
+
+def test_reaching_the_cap_fetches_no_further_page(tmp_path):
+    """Review: the cap was checked only when the next package was drawn, so
+    after its last report the run fetched the next listing page and exited 1
+    when that request failed."""
+    mapping = fixture_url_map()
+    p2003 = gao._keyed(gao._published_url("2003-01-01", "2003-12-31"), KEY)
+    mapping[p2003] = _json(p2003, {"packages": [
+        _pkg("GAO-03-101", "2003-03-14", "Widget Grants: Agency Should Measure Outcomes"),
+    ], "nextPage": NEXT_2003})
+    nxt = gao._keyed(NEXT_2003, KEY)
+    mapping[nxt] = _status(nxt, 503)
+    fetcher = make_fetcher(mapping)
+    assert run_into(private_dir(tmp_path), fetcher=fetcher, max_items=1) == 0
+    assert nxt not in fetcher.fetched_urls
+
+
+@pytest.mark.parametrize("body", [
+    "<html><body>Service error</body></html>",
+    json.dumps({"error": "summary failed"}),
+])
+def test_unusable_summary_refuses_the_package(tmp_path, body):
+    """Review: a 200 summary that was not JSON became an empty summary, so
+    GAO-03-105, which only its summary title marks as testimony, was admitted
+    as a report. Only a missing summary (404) takes the granule route."""
+    mapping = fixture_url_map()
+    pid = "GAOREPORTS-GAO-03-105"
+    url = gao._keyed(gao._summary_url(pid), KEY)
+    mapping[url] = _text(url, body)
+    url = gao._keyed(f"{API}/packages/{pid}/htm", KEY)
+    mapping[url] = _text(url, _pre_html(_wrapped_report("GAO-03-105", "Widget Oversight",
+                                                        "oversight", 6)))
+    out = private_dir(tmp_path)
+    report = out / "summary.json"
+    assert run_into(out, fetcher=make_fetcher(mapping), out=str(report)) == 0
+    assert pid not in {e["source_id"] for e in read_manifest(out / "draft_manifest.jsonl")}
+    skips = json.loads(report.read_text(encoding="utf-8"))["skip_log"]
+    assert any(pid in s["url"] and s["detail"] == "summary-invalid:200" for s in skips)
+
+
+def test_packages_outside_gaoreports_are_never_fetched(tmp_path):
+    """Review cut: --collection let a CHRG hearing through as persona gao. The
+    collection is fixed, and a listed package without the GAOREPORTS- prefix
+    is not fetched."""
+    mapping = fixture_url_map()
+    p2003 = gao._keyed(gao._published_url("2003-01-01", "2003-12-31"), KEY)
+    page = json.loads(mapping[p2003].text)
+    pid = "CHRG-108hhrg90001"
+    page["packages"].insert(0, {"packageId": pid, "dateIssued": "2003-02-01",
+                                "title": "Widget Grants: Hearing"})
+    mapping[p2003] = _json(p2003, page)
+    url = gao._keyed(gao._summary_url(pid), KEY)
+    mapping[url] = _json(url, {"title": "Widget Grants: Hearing", "download": _links(pid)})
+    url = gao._keyed(f"{API}/packages/{pid}/htm", KEY)
+    mapping[url] = _text(url, _pre_html(_wrapped_report("108-1", "Widget Hearing", "hearing", 6)))
+    fetcher = make_fetcher(mapping)
+    out = private_dir(tmp_path)
+    assert run_into(out, fetcher=fetcher) == 0
+    assert not any(pid in u for u in fetcher.fetched_urls)
+    assert pid not in {e["source_id"] for e in read_manifest(out / "draft_manifest.jsonl")}
 
 
 def test_rate_limited_packages_stop_without_fallback_requests(tmp_path, sleeps):

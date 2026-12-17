@@ -660,8 +660,9 @@ class FixtureFetcher(Fetcher):
 _QUERY_IN_TEXT_RE = re.compile(r"\?[^\s'\"<>)\]]*")
 
 
-def _url_without_query(url: str) -> str:
-    """``url`` with its query string and fragment dropped, for log lines.
+def url_without_query(url: str) -> str:
+    """``url`` with its query string and fragment dropped, for log lines and
+    stored locators.
 
     Keyed APIs (CORE, OpenAlex, GovInfo) carry the key as a query parameter,
     so a printed query string would put the key in the operator's terminal.
@@ -680,7 +681,7 @@ def _network_error_line(url: str, exc: BaseException) -> str:
     message is scrubbed as well as the URL.
     """
     message = _QUERY_IN_TEXT_RE.sub("?[query removed]", str(exc))
-    return f"  network error: {_url_without_query(url)}: {type(exc).__name__}: {message}\n"
+    return f"  network error: {url_without_query(url)}: {type(exc).__name__}: {message}\n"
 
 
 def make_requests_fetcher(
@@ -1131,12 +1132,13 @@ def _manifest_lists(manifest_path: Path, content_hash: str) -> bool:
     return False
 
 
-def _end_manifest_on_newline(manifest_path: Path) -> None:
+def end_manifest_on_newline(manifest_path: Path) -> None:
     """Make the manifest end on a newline before an append.
 
     Only an unterminated final line can be an interrupted append: it is
     dropped unless it parses, when it only lacked its newline. A complete
-    malformed line is left for the manifest validator to report.
+    malformed line is left for the manifest validator to report. A resumable
+    acquirer that appends its own entries calls this once before the first.
     """
     try:
         data = manifest_path.read_bytes()
@@ -1212,7 +1214,7 @@ def restore_manifest_entry(
         manifest_relative_to=manifest_path.parent,
         language_status=language_status,
     )
-    _end_manifest_on_newline(manifest_path)
+    end_manifest_on_newline(manifest_path)
     append_manifest_entry(manifest_path, entry)
     return True
 

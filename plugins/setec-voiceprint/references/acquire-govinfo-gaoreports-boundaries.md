@@ -29,6 +29,10 @@ PDFs.
 
 ## Selection
 
+The collection is fixed, because the cleaner, the author names and the
+register defaults are GAO's. There is no `--collection` flag, and a listed
+package whose id does not start `GAOREPORTS-` is never fetched.
+
 Products are classified from the report number taken from the package id
 (and from any `reportNumber` / `documentNumber` / `productNumber` summary
 field), then from any product-type field, then from the title. Only reports
@@ -53,11 +57,15 @@ cleaning. Special publications (`SP`) and other suffixes are admitted.
 The window is walked one calendar year at a time. `--max-items` and
 `--per-year` count reports already in the output directory.
 
-- **Default.** Each year's cap is its count already on disk plus the
-  remaining target divided by the remaining years, this one included,
-  rounded up. A year with too few eligible reports moves its shortfall to
-  the later years. The early 1990s are thin (the review counted 271
-  packages for 1990 to 1993, against 1,169 in 2005).
+- **Default.** Each year's cap is the target left after the window's
+  earlier years, divided by the remaining years, this one included, and
+  rounded up. Reports from years outside the window count as already
+  placed. A year with too few eligible reports moves its shortfall to the
+  later years. The early 1990s are thin (the review counted 271 packages
+  for 1990 to 1993, against 1,169 in 2005).
+- The counts come from the output directory, so a rerun allocates as one
+  uninterrupted run would. A year whose listing failed gets its share back
+  on the rerun; an earlier year does not take it.
 - **`--per-year N`.** A fixed cap. The shortfall of a thin year is not moved.
 - The last years can still leave the total below `--max-items` when they
   run out too.
@@ -74,6 +82,11 @@ The window is walked one calendar year at a time. `--max-items` and
 - When a package summary is rate-limited, refused or fails upstream, its
   granule, HTM and PDF fallbacks are not tried. The package is skipped as
   `no-usable-rendition` and retried on the next run.
+- A listing page that answers without a `packages` list (a 200 error
+  object, say) is a failed listing (`listing-parse-failed`), not the end
+  of the listing.
+- Once the run or the year reaches its cap, no further package is drawn,
+  so no further listing page is fetched.
 - The PDF fetch reports no status, so it does not count toward the 429
   stop.
 
@@ -81,8 +94,8 @@ Exit codes:
 
 - **2:** a refused key (401/403).
 - **1:** a stopped run, or a run in which any listing page failed (skip
-  reason `listing-fetch-failed:<status>`), even if it acquired reports.
-  The window was not exhausted, and a rerun resumes.
+  reason `listing-fetch-failed:<status>` or `listing-parse-failed`), even if
+  it acquired reports. The window was not exhausted, and a rerun resumes.
 - **1:** a run that acquired nothing, unless it was a rerun that only found
   done work, or `--allow-empty` was passed.
 - **0:** otherwise.
@@ -90,13 +103,20 @@ Exit codes:
 ## Rendition
 
 The tool takes the summary's `txtLink` or `htmLink`. Without either, it
-uses the first granule's HTM, then `/packages/{id}/htm`. A `<pre>`
-rendition is read as hard-wrapped text. Other HTML goes through the shared
-extractor and is treated as one paragraph per line. If no text rendition gives at least 200
-characters, the PDF text layer is used via pypdf. The sidecar records
-`rendition` (`htm`, `txt` or `pdf`) and `rendition_fallback_reason`.
-Image-only PDFs have no text layer and are refused (`no-usable-rendition`).
-OCR is out of scope.
+uses the first granule's HTM, then `/packages/{id}/htm`. A missing summary
+(404) takes the same route. A summary that answers but is not a JSON object
+with a title refuses the package (`no-usable-rendition`, detail
+`summary-invalid:<status>`): without it, testimony or correspondence that
+only the summary marks would pass as a report. The next run tries again.
+
+A `<pre>` rendition is read as hard-wrapped text. Other HTML goes through
+the shared extractor and is treated as one paragraph per line. Inline
+elements (`<b>`, `<sub>`, `<a>` …) are unwrapped first, so a number inside
+one ("<b>60</b> states", "CO<sub>2</sub>") stays in its sentence. If no text
+rendition gives at least 200 characters, the PDF text layer is used via
+pypdf. The sidecar records `rendition` (`htm`, `txt` or `pdf`) and
+`rendition_fallback_reason`. Image-only PDFs have no text layer and are
+refused (`no-usable-rendition`). OCR is out of scope.
 
 ## Cleaning
 
@@ -127,7 +147,15 @@ object records what each one did.
    lines that *starts with* "GAO's Mission", "Obtaining Copies of", "Order
    by Mail" / "Order by Phone", "Ordering Information" or "To Report Fraud,"
    (case-sensitive), to the end.
-3. **Sections** (`sections_dropped`): the cover, abbreviations, agency
+3. **Contents** (`contents_status`, `cover_lines_dropped`): a "Contents"
+   line in the first 40% of the text, through the abbreviations heading, the
+   letterhead or a bare "Letter" line, whichever comes first. Without one of
+   those closes the contents are kept. When step 1 cut the box, and the
+   contents start within 120 lines of it, the cover page before them goes
+   too. A Highlights page between the box and the contents goes with the
+   cover; a Highlights page anywhere else is kept. The contents list the
+   appendices, so they go before step 4 looks for appendix headings.
+4. **Sections** (`sections_dropped`): the cover, abbreviations, agency
    comment letters, GAO contacts and staff acknowledgments, major
    contributors, bibliography and related GAO products.
    - 1990s format: a section runs from its heading block (up to four lines
@@ -135,23 +163,22 @@ object records what each one did.
      level. A cover or abbreviations section with no later heading is kept.
      A comment letter's heading starts "COMMENTS FROM" ("COMMENTS FROM THE
      DEPARTMENT OF HEALTH AND HUMAN SERVICES").
-   - 2000s format: a whole-line back-matter heading ("Appendix III: GAO
-     Contacts and Staff Acknowledgments", "Appendix II: Comments from the
-     Social Security Administration") in the last 60% runs to the next
-     `Appendix N:` or back-matter heading, else to the end. A comment letter
-     counts only with its `Appendix N:` prefix, so a body line that opens
-     with "Comments from" is not taken for a heading.
+   - 2000s format: a back-matter heading ("Appendix III: GAO Contacts and
+     Staff Acknowledgments", "Appendix II: Comments from the Social Security
+     Administration") anywhere in the text runs to the next `Appendix N:`
+     (or `APPENDIX N:`) heading or back-matter heading, else to the end. The
+     heading is a whole line, or two lines when it wraps ("Appendix II:
+     Comments from" / "the Social Security Administration"). A comment
+     letter counts only with its `Appendix N:` prefix, so a body line that
+     opens with "Comments from" is not taken for a heading.
    - A comment letter is written and signed by the audited agency, so it is
      not GAO prose. GAO's replies printed after the letter go with it.
-4. **Contents** (`contents_status`, `cover_lines_dropped`): a "Contents"
-   line in the first 40% of the text, through the abbreviations heading, the
-   letterhead or a bare "Letter" line, whichever comes first. Without one of
-   those closes the contents are kept. When step 1 cut the box, and the
-   contents start within 120 lines of it, the cover page before them goes
-   too. A Highlights page between the box and the contents goes with the
-   cover; a Highlights page anywhere else is kept.
 5. **Abbreviations** (`abbreviation_lines_dropped`): the "Abbreviations"
-   heading and the block of short lines under it.
+   heading and the entries under it. An entry opens with an abbreviation, a
+   token with at least two capitals ("SSA", "DoD", "U.S.C."), and goes on in
+   mixed case. The list ends at its first other line, so "Letter", a
+   letterhead or a letter that follows with no blank line between (PDF
+   text) stays.
 6. **Staff contacts** (`contact_paragraphs_dropped`,
    `contact_lines_dropped`, `signature_lines_dropped`):
    - A paragraph goes when it holds a phone number or an email address, or
@@ -163,7 +190,17 @@ object records what each one did.
      the signature block that follows it.
    - A signature block is one to four short lines, none ending a sentence,
      not all capitals and not an `Appendix N:` heading.
-7. **Furniture** (`furniture_lines_dropped`, `running_head_lines_dropped`):
+7. **Furniture** (`furniture_lines_dropped`, `running_head_lines_dropped`,
+   `footnote_lines_dropped`):
+   - Footnotes just above a folio footer: walking up from the footer, lines
+     that open with a number and a capital ("1 See the source …") and count
+     down ("2 …" above "1 …"), with up to eight wrapped or blank lines
+     between two. The cut starts at the earliest one whose number the page
+     above cites as a glued reference: the number right after punctuation
+     that follows a letter, a closing quote or bracket, or a four-digit year
+     ("estimates.1", "September 2004.2"). So a body line that opens with a
+     number ("12 States …") stays unless the page cites 12. The walk is the
+     CRS legacy route's; GAO also accepts the year before the punctuation.
    - Every rule line of five or more `= _ - * ~` characters, together with
      its outline tag.
    - Notice-box lines (`** … **`) and "*** End of document. ***".
@@ -203,7 +240,13 @@ Known limits:
   unterminated.
 - A body paragraph of up to 12 lines that quotes a phone number or email
   address (a hotline, say) is dropped with the contact paragraphs.
-- Abbreviation lists broken by blank lines lose only their first block.
+- Abbreviation lists broken by blank lines lose only their first block, and
+  an entry whose expansion wraps onto a second line ends the cut there.
+- Footnotes go only above a folio footer and only when the page cites them.
+  A footnote the page does not cite, or one above a running head alone,
+  stays. The reference itself stays in the text ("2004.2" in the 2005
+  fixture, whose footnote 2 the trimmed copy omits), as in CRS: without its
+  footnote it cannot be told from a decimal or a citation.
 - In PDF text, a paragraph whose last line is nearly full width merges with
   the next one, because pypdf does not preserve blank lines. A large
   `paragraph_qc.longest_paragraph_words` shows it. The notice box belongs to
@@ -223,7 +266,9 @@ manifest row is appended with fsync. On a rerun:
 
 - Packages with a sidecar are skipped without a fetch.
 - A sidecar without a manifest row gets its row rebuilt from the sidecar and
-  the current options.
+  the current options. A final row cut off by a kill mid-append is dropped
+  first (the shared `acquisition_core.end_manifest_on_newline`), so the
+  rebuilt row starts on a line of its own.
 - Nothing else is remembered. A package refused for its content (below the
   floor, empty, excluded at the summary stage) or lost to a network failure
   is fetched and evaluated again.
@@ -236,10 +281,11 @@ manifest row is appended with fsync. On a rerun:
 
 The key comes only from `$GOVINFO_API_KEY`; without it the tool uses
 `DEMO_KEY`. It is added only to `https://api.govinfo.gov` request URLs. An
-`api_key` echoed into a `nextPage` URL is removed, and off-host pages or
+`api_key` echoed into a `nextPage` URL is replaced, and off-host pages or
 links are never fetched with the key. Printed and stored URLs have no query
-string, and the shared requests fetcher strips the query string from its
-network-error lines as well.
+string (the shared `acquisition_core.url_without_query`), and the shared
+requests fetcher strips the query string from its network-error lines as
+well.
 
 ## Rights and review
 

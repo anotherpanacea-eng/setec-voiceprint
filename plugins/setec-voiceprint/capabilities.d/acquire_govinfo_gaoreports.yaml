@@ -9,7 +9,8 @@ entries:
   purpose: stage GAO reports from the GovInfo GAOREPORTS archive as a labelled
     policy-analysis impostor source (persona gao), with testimony, correspondence,
     briefing reports, fact sheets and legal decisions excluded, front and back
-    matter, staff contacts and page furniture dropped, and hard wraps reflowed.
+    matter, staff contacts, cited footnotes and page furniture dropped, and hard
+    wraps reflowed.
   use_when:
   - adding GAO reports (about 1990 to September 2008) as the second labelled source
     in a private policy-analysis impostor pool alongside CRS
@@ -17,8 +18,8 @@ entries:
   - the source is not the GovInfo GAOREPORTS collection
   - cleaned text would be treated as reviewed for completeness or third-party rights
   inputs:
-    target: GovInfo published service (collection GAOREPORTS) via the api.data.gov
-      API; key from GOVINFO_API_KEY
+    target: GovInfo published service (collection fixed to GAOREPORTS) via the
+      api.data.gov API; key from GOVINFO_API_KEY
   outputs:
     schema_version: '1.0'
     artifacts:
