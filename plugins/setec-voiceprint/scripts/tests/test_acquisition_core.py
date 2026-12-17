@@ -533,6 +533,48 @@ def test_over_cleaning_refuses_only_beyond_the_documented_share():
     assert ac.over_cleaning("", "") is None
 
 
+def _paragraph(tag: str) -> str:
+    return " ".join(f"{tag}{i}" for i in range(50)) + "."
+
+
+def test_over_cleaning_refuses_when_the_report_body_disappears():
+    """Confirmation review: a document can keep a long appendix while losing
+    its whole main body, which a share of words cannot show. Given the body
+    (the text before the back matter), the guard also refuses when no
+    substantive paragraph of it survives, though under 40% was removed."""
+    body = _paragraph("letter") + "\n\n" + _paragraph("finding")
+    appendix = "\n\n".join(_paragraph(f"method{n}x") for n in range(4))
+    extracted = body + "\n\n" + appendix
+    assert ac.over_cleaning(extracted, appendix, body=body, removed={
+        "back_matter": 100, "footnotes": 0,
+    }) == (
+        "cleaning removed 100 of 300 extracted words (back_matter 100) "
+        "and left no substantive paragraph of the report body"
+    )
+    assert ac.over_cleaning(extracted, appendix) is None  # the share alone passes it
+    kept = _paragraph("finding") + "\n\n" + appendix
+    assert ac.over_cleaning(extracted, kept, body=body) is None
+    # A body of headings and short lines has no substantive paragraph to lose.
+    short = "Contents\n\nIntroduction\n\nSee the appendix."
+    assert ac.over_cleaning(short + "\n\n" + appendix, appendix, body=short) is None
+
+
+def test_the_scripts_shim_serves_the_shared_manifest_and_url_helpers(tmp_path):
+    """Confirmation review: the GAO acquirer stacked on this branch calls
+    end_manifest_on_newline and url_without_query; the scripts-level
+    acquisition_core shim must serve them under those names."""
+    assert ac.url_without_query("https://api.test/v1/works?api_key=K#top") == (
+        "https://api.test/v1/works"
+    )
+    manifest = tmp_path / "m.jsonl"
+    manifest.write_bytes(b'{"id": "a"}\n{"id": "b')
+    ac.end_manifest_on_newline(manifest)
+    assert manifest.read_bytes() == b'{"id": "a"}\n'
+    manifest.write_bytes(b'{"id": "a"}')
+    ac.end_manifest_on_newline(manifest)
+    assert manifest.read_bytes() == b'{"id": "a"}\n'
+
+
 def test_source_url_already_present_needs_the_paired_text(tmp_path):
     """#902 review, P1: an empty text file beside its sidecar counted as
     acquired. The text must still hash to the sidecar's own content_hash."""

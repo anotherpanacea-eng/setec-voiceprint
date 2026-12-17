@@ -815,23 +815,33 @@ def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
     assert qc["paragraphs"] >= 2 and qc["without_terminal_punctuation"] == 1
 
 
-def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path):
+@pytest.mark.parametrize("guarded", [True, False], ids=["guarded", "before-the-guard"])
+def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path, guarded):
     output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
     output_dir.mkdir(parents=True)
     older = "An older cleaning of the same comment letter. " * 10 + "\n"
     (output_dir / "old.txt").write_bytes(older.encode("utf-8"))
     older_hash = ac.compute_content_hash(older)
-    (output_dir / "old.meta.json").write_text(
-        json.dumps({"source_url": _key("letter"), "scraper_version": "1.2",
-                    "content_hash": older_hash}),
-        encoding="utf-8",
-    )
+    sidecar = {"source_url": _key("letter"), "scraper_version": "1.2",
+               "content_hash": older_hash}
+    if guarded:
+        sidecar["cleaning"] = {"policy": ac.CLEANING_POLICY}
+    (output_dir / "old.meta.json").write_text(json.dumps(sidecar), encoding="utf-8")
     store = mr.FixtureObjectStore({_key("letter"): _LETTER_WITH_REFERENCES.encode()})
     out = tmp_path / "rerun.json"
     args = make_args(output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
                      out=str(out), min_words=50)
     assert mr.run(args, store=store) == 0
     summary = json.loads(out.read_text(encoding="utf-8"))
+    if not guarded:
+        # Confirmation review: a copy acquired before the over-cleaning guard
+        # was skipped unread, so the guard never checked it. It is read and
+        # checked again, and the checked copy is the one listed.
+        assert store.got_keys == [_key("letter")]
+        assert summary["acquired"] == 1
+        [row] = read_manifest(output_dir / "d.jsonl")
+        assert row["source"] == _key("letter") and row["content_hash"] != older_hash
+        return
     assert [s["reason"] for s in summary["skip_log"]] == ["duplicate-source"]
     assert summary["skipped_duplicate"] == 1
     # Third review, cut 6: the skip needs only the key, so the object is
@@ -923,6 +933,25 @@ def test_an_over_cleaned_comment_is_refused_and_the_run_exits_1(tmp_path, text, 
     assert [e["source"] for e in read_manifest(output_dir / "d.jsonl")] == [_key("letter")]
 
 
+def test_a_refused_comment_is_named_with_its_loss_without_a_summary_file(tmp_path, capsys):
+    """Confirmation review: without --out the run printed only a count of
+    refused comments and pointed to a skip log it had not written. Each
+    refused comment is now named on stderr with its loss by category."""
+    text = _C1 + "\n" + "".join(f"{n}\n" for n in range(1, 301))
+    output_dir = tmp_path / "ai-prose-baselines-private" / "no-out"
+    args = make_args(output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+                     min_words=50)
+    assert mr.run(args, store=mr.FixtureObjectStore({_key("paged"): text.encode()})) == 1
+    err = capsys.readouterr().err
+    words = len(text.split())
+    assert (
+        "1 comment(s) refused as over-cleaned:\n"
+        f"  {_key('paged')}: cleaning removed 300 of {words} extracted words "
+        "(furniture 300), more than 40%\n"
+    ) in err
+    assert "skip log" not in err
+
+
 def test_pdfminer_hard_wraps_are_reflowed(tmp_path):
     """Smoke: pdfminer text is hard-wrapped, with blank lines mid-sentence."""
     wrapped = (
@@ -948,6 +977,14 @@ def test_pdfminer_hard_wraps_are_reflowed(tmp_path):
     ) in text
     assert "\n\nWe urge the agency to recompute the baseline using the current " \
         "inventory and to publish the revised figures for comment." in text
+    # The brief: the sidecar records the words each cleaner removed, by
+    # category; the reflow's dropped page numbers are furniture.
+    meta = json.loads(next(output_dir.glob("*.meta.json")).read_text(encoding="utf-8"))
+    words = len(wrapped.split())
+    assert meta["cleaning"] == {
+        "policy": ac.CLEANING_POLICY, "extracted_words": words,
+        "cleaned_words": words - 3, "removed_words": {"furniture": 3},
+    }
 
 
 def test_reused_item_clears_receipt_on_failed_text_or_metadata_fetch(tmp_path):

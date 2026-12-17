@@ -24,9 +24,9 @@ entries:
     artifacts:
     - impostor .txt + .meta.json under ai-prose-baselines-private/impostors/<register>/<persona>/
     - draft_manifest.jsonl (corpus_role impostor)
-    - sidecar paragraph_qc counts for the reflowed pdfminer text
+    - sidecar paragraph_qc counts for the reflowed pdfminer text, and cleaning (guard policy, words before and after the reflow, words it removed as furniture)
     - optional private sidecar source_metadata receipt with separate source-reported dates and fetched object hashes, plus date_written_basis in standard mode
-    cleaning_guard: a comment whose reflow removes more than 40% of its extracted words, or all of them, is refused (over-cleaned) and the run exits 1
+    cleaning_guard: a comment whose reflow removes more than 40% of its extracted words, all of them, or every substantive paragraph is refused (over-cleaned), named with its loss on stderr, and the run exits 1; a copy acquired before the guard is read and checked again
   compute:
     tier: acquisition
     cost_note: network-bound; S3 list_objects_v2 pagination and one text get per key; standard metadata mode adds one bounded comment-JSON get per supported key
