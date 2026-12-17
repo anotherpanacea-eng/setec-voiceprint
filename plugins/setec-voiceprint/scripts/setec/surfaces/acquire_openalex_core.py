@@ -34,8 +34,11 @@ exponential backoff (``CORE_BACKOFF_SECONDS``, doubling); after
 CORE (``core-auth-failed``) stops the run with exit 2. A network error or
 HTTP 5xx is ``core-unavailable``, and ``CORE_UNAVAILABLE_STOP`` of them in a
 row stop the run with exit 1. If an OpenAlex page fails (for example HTTP
-429 once the keyless daily budget is spent), discovery stops and the run
-exits 1 so the window is not mistaken for exhausted. The discipline filter is OpenAlex's — a wrong filter
+429 once the keyless daily budget is spent) or answers without a
+``results`` list, discovery stops and the run exits 1 so the window is not
+mistaken for exhausted; a run that reaches ``--max-items`` requests no
+further page. An unparseable ``--since`` or ``--until`` stops the run
+before any request (exit 2). The discipline filter is OpenAlex's — a wrong filter
 ingests STEM, so the operator owns ``--openalex-filter`` and should verify
 hit counts and CORE coverage with ``--dry-run`` before a bulk pull
 (see references/acquire-corpus-pattern.md).
@@ -337,9 +340,9 @@ def _iter_openalex(
     """Yield OpenAlex works, following cursor pagination, bounded by MAX_PAGES.
 
     A non-empty ``api_key`` is added as the ``api_key`` query parameter at
-    the fetch boundary only. A failed or unparseable page raises
-    ``DiscoveryStopped``, so a caller cannot take it for the end of the
-    window.
+    the fetch boundary only. A failed or unparseable page, or one without a
+    ``results`` list (a 200 error object), raises ``DiscoveryStopped``, so a
+    caller cannot take it for the end of the window.
     """
     cursor: str | None = "*"
     pages = 0
@@ -360,7 +363,9 @@ def _iter_openalex(
             raise DiscoveryStopped(
                 f"OpenAlex page {pages + 1} was not valid JSON"
             ) from None
-        results = data.get("results") or []
+        results = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(results, list):
+            raise DiscoveryStopped(f"OpenAlex page {pages + 1} had no results list")
         for work in results:
             yield work
         # Stop on an empty page even if a cursor is echoed, to avoid loops.
@@ -828,6 +833,18 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         paths_to_check, allow_public=args.allow_public_output, tool=TOOL_NAME,
     )
 
+    # An unparseable date would fall back to the default window, silently
+    # widening it.
+    for flag, given, parsed in (
+        ("since", args.since, options.since), ("until", args.until, options.until),
+    ):
+        if given and parsed is None:
+            sys.stderr.write(
+                f"error: --{flag} {given} is not a valid date (YYYY-MM-DD). "
+                "Stopping before any request.\n"
+            )
+            return 2
+
     if not options.core_api_key:
         sys.stderr.write(
             "error: no CORE api key (--api-key or $CORE_API_KEY). CORE "
@@ -858,7 +875,6 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         f"Persona: {options.persona} (impostor_for: {options.impostor_for})\n"
     )
 
-    consecutive_429 = 0
     consecutive_placeholder = 0
     consecutive_unavailable = 0
     stop_reason = ""
@@ -869,8 +885,9 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
 
         Returns None (after logging the skip) when the item is skipped.
         """
-        nonlocal consecutive_429, consecutive_placeholder, consecutive_unavailable
+        nonlocal consecutive_placeholder, consecutive_unavailable
         nonlocal stop_reason, stop_code
+        consecutive_429 = 0  # for this DOI: any other answer ends its retries
         while True:
             try:
                 extracted = extract_one(item, options, fetcher)
@@ -886,7 +903,6 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                     stop_code = 2
                     return None
                 if skip.reason == "core-unavailable":
-                    consecutive_429 = 0
                     consecutive_unavailable += 1
                     summary.skipped_network_error += 1
                     summary.log_skip(reason=skip.reason, url=item.locator)
@@ -917,7 +933,6 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                     )
                     time.sleep(delay)
                     continue
-                consecutive_429 = 0
                 consecutive_unavailable = 0
                 consecutive_placeholder += 1
                 summary.skipped_filtered += 1
@@ -930,13 +945,14 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                     )
                 return None
             except Exception as exc:
+                # The class only: the message can quote the keyed CORE URL,
+                # and the skip log is saved with the summary.
                 summary.skipped_parse_error += 1
                 summary.log_skip(
                     reason="extract-error", url=item.locator,
-                    detail=f"{type(exc).__name__}: {exc}",
+                    detail=type(exc).__name__,
                 )
                 return None
-            consecutive_429 = 0
             consecutive_unavailable = 0
             if extracted[0]:
                 # Only real full text shows the key works; a no-record
@@ -944,9 +960,13 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 consecutive_placeholder = 0
             return extracted
 
+    items = iter(discover_items(options, fetcher))
     try:
-        for item in discover_items(options, fetcher):
-            if summary.acquired >= options.max_items or stop_reason:
+        # Check the cap and the stop before drawing the next item: drawing
+        # it can fetch another OpenAlex page, which a finished run must not.
+        while summary.acquired < options.max_items and not stop_reason:
+            item = next(items, None)
+            if item is None:
                 break
             extracted = fetch_with_backoff(item)
             if extracted is None:

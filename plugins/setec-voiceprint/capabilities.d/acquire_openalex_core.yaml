@@ -28,7 +28,7 @@ entries:
     - impostor .txt + .meta.json under ai-prose-baselines-private/impostors/<register>/<persona>/
     - sidecar openalex_selection (the exact filter sent, screen mode)
     - draft_manifest.jsonl (corpus_role impostor)
-    exit_codes: 0 complete; 1 incomplete (CORE 429 or outage stop, placeholder stop, failed OpenAlex page) or nothing matched; 2 missing or refused CORE key
+    exit_codes: 0 complete; 1 incomplete (CORE 429 or outage stop, placeholder stop, failed OpenAlex page or one without a results list) or nothing matched; 2 missing or refused CORE key, or an unparseable --since/--until
   compute:
     tier: acquisition
     cost_note: network-bound; OpenAlex cursor pagination plus one CORE fetch per candidate DOI

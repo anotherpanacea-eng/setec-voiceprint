@@ -789,10 +789,14 @@ def test_content_filters_review_cases(tmp_path):
 
 
 def test_email_wrapper_needs_sent_or_addresses_on_from_and_to():
-    both = "From: a@x.example\nTo: docket@agency.example\nSubject: Rule\n\nBody."
+    """#902 review, P2: the From/To rule also demanded a third header, so a
+    wrapper with only addressed From: and To: lines was acquired."""
+    both = "From: a@x.example\nTo: docket@agency.example\n\nBody."
     sender_only = "From: a@x.example\nTo: Docket\nSubject: Rule\n\nBody."
-    assert mr.email_wrapper_headers(both) == ["From", "Subject", "To"]
+    sent_alone = "From: Pat Example\nSent: Monday, June 2, 2014\n\nBody."
+    assert mr.email_wrapper_headers(both) == ["From", "To"]
     assert mr.email_wrapper_headers(sender_only) == []
+    assert mr.email_wrapper_headers(sent_alone) == []
 
 
 def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
@@ -814,9 +818,11 @@ def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
 def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path):
     output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
     output_dir.mkdir(parents=True)
-    (output_dir / "old.txt").write_text("older cleaning\n", encoding="utf-8")
+    (output_dir / "old.txt").write_bytes(b"older cleaning\n")
+    older_hash = ac.compute_content_hash("older cleaning\n")
     (output_dir / "old.meta.json").write_text(
-        json.dumps({"source_url": _key("letter"), "scraper_version": "1.2"}),
+        json.dumps({"source_url": _key("letter"), "scraper_version": "1.2",
+                    "content_hash": older_hash}),
         encoding="utf-8",
     )
     store = mr.FixtureObjectStore({_key("letter"): _LETTER_WITH_REFERENCES.encode()})
@@ -830,6 +836,11 @@ def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path):
     # Third review, cut 6: the skip needs only the key, so the object is
     # not read.
     assert store.got_keys == []
+    # #902 review, P1: the directory has no manifest, so the skip first
+    # writes the stored comment's entry back.
+    assert [(e["source"], e["content_hash"]) for e in read_manifest(output_dir / "d.jsonl")] == [
+        (_key("letter"), older_hash),
+    ]
 
 
 def test_pdfminer_hard_wraps_are_reflowed(tmp_path):

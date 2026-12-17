@@ -18,24 +18,34 @@ URL's query string and scrubs query strings from the exception message, so
 a key sent as a query parameter cannot reach the terminal.
 `source_url_already_present` lets an acquirer skip, before fetching it, a
 document an earlier scraper version already wrote; the run summary's
-"Skipped (duplicate)" line counts these with the duplicate-hash skips.
+"Skipped (duplicate)" line counts these with the duplicate-hash skips. It
+counts a document only while its text still hashes to its sidecar's
+`content_hash`, so an emptied or edited text is fetched again, and
+`restore_manifest_entry` writes back a manifest entry lost to a kill before
+the append, a torn final line or a deleted manifest before the document is
+skipped, so a rerun no longer reports such output as complete.
 
 `acquire_everycrsreport` (legacy route): In Focus, Insight and Legal Sidebar
 products are skipped by report number (`report-type-excluded`) before their
 HTML is fetched; `--include-report-type` admits them again. A reports.csv
 without a report-number column turns this filter off with a warning. Data
 tables are removed before text extraction (layout tables stay), so the text
-and its `--min-words` floor hold prose only. Footnote-reference links are
-removed and inline elements unwrapped before text extraction, so
-"CO<sub>2</sub>", bold numbers and linked text are kept and footnoted
-paragraphs stay whole. PDF-derived page furniture is dropped: "link to page
-N" runs, "Congressional Research Service" footers and page numbers, the
-footnote block above each footer and the running title below it. A footnote
-block is dropped only when the body above it on the same page carries a
+and its `--min-words` floor hold prose only. Footnote-reference links
+(numbered links to a fragment of the same page) are removed and inline
+elements unwrapped before text extraction, so "CO<sub>2</sub>", bold
+numbers, linked text and a numbered link to another document ("section
+123") are kept and footnoted paragraphs stay whole. PDF-derived page
+furniture is dropped: "link to page N" runs, "Congressional Research
+Service" footers and page numbers, the footnote block above each footer and
+the running title below it. A footnote block is dropped from its first
+footnote whose number the body above it on the same page cites, with a
 glued reference marker (a letter or closing quote, punctuation, then the
-number), so a decimal ("2.5"), a dollar amount, "FY10" or a wrapped line
-that starts with a number cited on an earlier page no longer takes a
-numbered body line and the rest of its page with it. The text is then
+number) or a linked reference the HTML pass removed. So a decimal ("2.5"),
+a dollar amount, "FY10", a wrapped line that starts with a number cited on
+an earlier page, or one that starts with the number just below a cited
+footnote's ("12 States" above footnote 13) no longer takes a numbered body
+line and the rest of its page with it, and a footnote cited by a linked
+superscript no longer stays in the text. The text is then
 reflowed, and the sidecar records `paragraph_qc` and
 `footnote_lines_dropped`. `--spread-years` spreads a capped run across
 publication years instead of walking reports.csv newest-first. A report
@@ -51,7 +61,8 @@ A comment whose date falls in a later era than `--era` (received in 2023
 under the default `pre_chatgpt`) is skipped as `era-date-conflict`, so the
 manifest never pairs a 2023 date with a pre-ChatGPT era. Forwarded web-form
 emails (`email-wrapper`: an Outlook From/Sent header block, or From and To
-lines that both carry an address) and attached prior publications
+lines that both carry an address, with no other header needed) and attached
+prior publications
 (`likely-prior-publication`, with headings matched in any case, "DOI 10."
 accepted, and "To Whom It May Concern" read as a letter) are skipped and
 counted under the filter skips. `--flagged-content keep` keeps them and
@@ -70,6 +81,12 @@ network error or HTTP 5xx is `core-unavailable`, a network skip rather than
 available for public API users." placeholder is its own skip reason
 (`core-public-placeholder`); only real full text resets the placeholder
 stop. A failed OpenAlex page (for example HTTP 429 on the keyless daily
-budget) now ends the run with exit 1 instead of 0. An optional OpenAlex key
-is read from `$OPENALEX_API_KEY` and sent as the `api_key` parameter.
-Neither key is printed or written to the manifest or the run summary.
+budget), or one without a `results` list (a 200 error object), now ends the
+run with exit 1 instead of 0. A run that reaches `--max-items` stops before
+requesting another page, so a failure there no longer turns a finished run
+into exit 1. An unparseable `--since` or `--until` (such as 2012-02-31)
+stops the run with exit 2 before any request instead of widening the window
+to the default. An optional OpenAlex key is read from `$OPENALEX_API_KEY`
+and sent as the `api_key` parameter. Neither key is printed or written to
+the manifest or the run summary; an unexpected extraction error is logged
+with its exception class only, since its message can quote the keyed URL.

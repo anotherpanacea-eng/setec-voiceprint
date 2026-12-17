@@ -137,7 +137,8 @@ For non-network sources (file system, JSON dump, archive), you don't need a fetc
 | `RunSummary` | Acquisition-run aggregate. `acquired`, `skipped_paid`, `skipped_duplicate`, etc. with `render_stderr()` and `to_dict()`. |
 | `write_piece(piece, output_dir, scraper_version)` | Writes `.txt` + `.meta.json` sidecar. |
 | `content_hash_already_present(hash, output_dir)` | Within-output-dir dedupe scan. |
-| `source_url_already_present(source_url, output_dir)` | Sidecar in the output dir that already records this `source_url` (with its `.txt` present). Call it before fetching when one `source_url` names one document, so a rerun after a scraper-version change neither refetches nor rewrites the same document (`duplicate-source`). |
+| `source_url_already_present(source_url, output_dir)` | Sidecar in the output dir that already records this `source_url`, with a `.txt` that still hashes to the sidecar's `content_hash` (a missing, empty or edited text does not count). Call it before fetching when one `source_url` names one document, so a rerun after a scraper-version change neither refetches nor rewrites the same document (`duplicate-source`). |
+| `restore_manifest_entry(meta_file, manifest_path, persona=..., register=..., ...)` | Before skipping such a document, writes its manifest entry back if the manifest lacks one (a run killed before the append, a torn final line, a lost manifest), rebuilt from the sidecar and the run's impostor fields. |
 | `compose_manifest_entry(piece, text_path, manifest_relative_to)` | Impostor-schema-conforming dict. |
 | `append_manifest_entry(manifest_path, entry)` | JSONL append with stable key ordering. |
 
@@ -368,11 +369,11 @@ the run summary's `skip_log`. Dry-run first and read these before a bulk pull.
 |---|---|---|---|
 | `acquire_everycrsreport` (legacy) | `report-type-excluded` | filter | In Focus / Insight / Legal Sidebar number, skipped before fetch (`--include-report-type` admits it). |
 | | `below-min-words` | filter | Fewer than `--min-words` words; data tables are dropped from the text first, so the floor counts prose. |
-| | `duplicate-source` | duplicate | The report's URL is already in the output dir (e.g. from scraper 1.1); skipped before the HTML is fetched. |
+| | `duplicate-source` | duplicate | The report's URL is already in the output dir (e.g. from scraper 1.1) with text matching its sidecar's hash; skipped before the HTML is fetched, after a missing manifest entry is written back. |
 | `acquire_mirrulations` | `email-wrapper` | filter | Opens as a forwarded email: Outlook From/Sent headers, or From and To both with addresses. Detail names headers only. |
 | | `likely-prior-publication` | filter | Two or more publication signals and no comment-letter marker in the opening. Detail names signals only. |
 | | `era-date-conflict` | filter | Standard metadata mode: `date_written` falls in a later era than `--era` (a 2023 comment under `pre_chatgpt`). |
-| | `duplicate-source` | duplicate | The S3 key is already in the output dir (e.g. from scraper 1.2); skipped before the text is read. |
+| | `duplicate-source` | duplicate | The S3 key is already in the output dir (e.g. from scraper 1.2) with text matching its sidecar's hash; skipped before the text is read, after a missing manifest entry is written back. |
 | `acquire_openalex_core` | `no-fulltext` | filter | CORE has no record or an empty `fullText`. |
 | | `core-public-placeholder` | filter | CORE's keyless placeholder; `CORE_PLACEHOLDER_STOP` of them without real full text in between stop the run (exit 1). |
 | | `core-rate-limited` | network | `CORE_MAX_429` consecutive 429s after backoff (`CORE_BACKOFF_SECONDS`, doubling); the run stops (exit 1). |
@@ -381,8 +382,10 @@ the run summary's `skip_log`. Dry-run first and read these before a bulk pull.
 | | `empirical-shape` | filter | Methods/Results headings, or dense p-values and CIs backed by three test statistics (a z or r only beside a p-value; coefficients, standard errors and star legends count) or by both kinds; `--empirical-shape keep` turns it off. |
 
 `acquire_openalex_core` also exits 1 when an OpenAlex page fails (for
-example HTTP 429 once the keyless daily budget is spent), because the window
-was not exhausted. Its default `--openalex-filter` selects argument-shaped
+example HTTP 429 once the keyless daily budget is spent) or answers without
+a `results` list, because the window was not exhausted, and exits 2 before
+any request on an unparseable `--since` or `--until`. A run that reaches
+`--max-items` requests no further page. Its default `--openalex-filter` selects argument-shaped
 subfields, with `--until` 2022-10-31; the flag's help gives the earlier
 whole-domain filter, which with `--until 2021-12-31 --empirical-shape keep`
 reproduces the earlier pool. The sidecar's `openalex_selection` records the

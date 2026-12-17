@@ -884,6 +884,80 @@ def test_philosophy_paper_with_one_statistic_is_acquired(tmp_path):
     assert len(list(out_dir.glob("*.txt"))) == 2
 
 
+# ------------------- #902 review: dates, envelopes, keys, the cap ---------
+
+
+def _two_pages(second_page: "ac.FetchResult | None" = None, first_results=None):
+    """Fixture URL map whose first OpenAlex page points at a second one."""
+    first = oc._openalex_works_url(_filter_str(), cursor="*")
+    second = oc._openalex_works_url(_filter_str(), cursor="NEXT")
+    page_one = json.loads((FIXTURE_DIR / "openalex_works.json").read_text(encoding="utf-8"))
+    if first_results is not None:
+        page_one["results"] = page_one["results"][:first_results]
+    page_one["meta"]["next_cursor"] = "NEXT"
+    url_map = fixture_url_map()
+    url_map[first] = _status(first, 200, json.dumps(page_one))
+    url_map[second] = second_page or _status(second, 429)
+    return url_map, second
+
+
+@pytest.mark.parametrize("flag", ["since", "until"])
+def test_an_invalid_date_stops_the_run_before_any_request(tmp_path, capsys, flag):
+    """#902 review, P2: --until 2012-02-31 did not parse, so the window fell
+    back to the default and the filter sent ended 2022-10-31."""
+    fetcher = make_fetcher()
+    rc, summary, _ = _run(tmp_path, f"bad-{flag}", fetcher, **{flag: "2012-02-31"})
+    assert rc == 2
+    assert fetcher.fetched_urls == []
+    assert summary is None
+    assert f"--{flag} 2012-02-31" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("body", [{"error": "listing failed"}, ["not", "an", "object"]],
+                         ids=["error-object", "json-list"])
+def test_an_openalex_page_without_a_results_list_is_an_incomplete_run(tmp_path, capsys, body):
+    """#902 review, P2: a 200 answer with no results list ended discovery as
+    though the window were exhausted, and the run exited 0."""
+    second = oc._openalex_works_url(_filter_str(), cursor="NEXT")
+    url_map, _ = _two_pages(_status(second, 200, json.dumps(body)))
+    rc, summary, _ = _run(tmp_path, "envelope", make_fetcher(url_map))
+    assert rc == 1
+    assert summary["acquired"] == 2
+    assert "OpenAlex page 2 had no results list" in capsys.readouterr().err
+
+
+def test_an_extract_exception_stores_only_its_class(tmp_path):
+    """#902 review, P2: an exception whose message quoted the keyed CORE URL
+    put the key in the saved summary's skip_log detail."""
+
+    class RaisingFetcher(ac.FixtureFetcher):
+        def _do_fetch(self, url):
+            if "core.ac.uk" in url:
+                raise RuntimeError(f"transport failed for {url}")
+            return super()._do_fetch(url)
+
+    fetcher = RaisingFetcher(fixture_url_map(), fixture_dir=FIXTURE_DIR,
+                             rate_limit_seconds=0.0, respect_robots=False)
+    _rc, summary, _ = _run(tmp_path, "raising", fetcher)
+    assert [(s["reason"], s["detail"]) for s in summary["skip_log"]] == [
+        ("extract-error", "RuntimeError"),
+    ] * len(DOIS)
+    assert KEY not in json.dumps(summary)
+
+
+def test_reaching_the_cap_does_not_fetch_another_page(tmp_path):
+    """#902 review, shared pagination defect: the cap was checked only after
+    the next item was drawn, so a run that reached --max-items on a page's
+    last work fetched the next page, and its failure made the finished run
+    exit 1."""
+    url_map, second = _two_pages(first_results=2)   # d1 and d2 both acquire
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, "cap", fetcher, max_items=2)
+    assert rc == 0
+    assert summary["acquired"] == 2
+    assert second not in fetcher.fetched_urls
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")

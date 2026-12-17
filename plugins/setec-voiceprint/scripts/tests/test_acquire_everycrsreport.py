@@ -1290,6 +1290,49 @@ def test_a_footnote_cited_on_an_earlier_page_does_not_take_a_body_line():
     assert dropped == 1
 
 
+def test_a_numbered_body_line_above_a_cited_footnote_is_kept():
+    """#902 review, P1: the countdown took the wrapped body line "12 States"
+    for footnote 12 above footnote 13, and the marker for 13 then validated
+    the whole block, so both body lines below it were cut. The earliest cut
+    needs a marker for its own number."""
+    text = (
+        "The statute was adopted after a long debate over the model law.13 By 2019 a total of\n"
+        "12 States had adopted it in full while others adopted parts of it.\n"
+        "The next section turns to the enforcement record.\n"
+        "13 See the report.\n"
+        "Congressional Research Service\n7\n"
+        "Enforcement varied considerably across the States.\n"
+    )
+    body, dropped = ev._clean_report_text(text, "")
+    assert "a total of 12 States had adopted it in full" in body
+    assert "The next section turns to the enforcement record." in body
+    assert "See the report" not in body
+    assert dropped == 1
+
+
+def test_a_linked_reference_still_drops_its_footnote_and_cross_links_stay():
+    """#902 review, P1: the HTML pass removed a linked superscript reference
+    before the same-page marker check, so its footnote stayed in the text;
+    and an href merely containing "#" removed a numeric cross-document link."""
+    html = _report_html(
+        "<p>The committee weighed the statutory baseline, which the memorandum "
+        'concedes.<sup><a href="#fn13">13</a></sup> Under section '
+        '<a href="law.html#section123">123</a> the agency reports each year.</p>'
+        "<p>13 See the report.</p>"
+        "<p>Congressional Research Service</p><p>7</p>"
+        f"<p>{_prose('enforcement', 6)}</p>"
+    )
+    fetcher = _legacy_fetcher([("R42", "2020-01-01", "Linked")], {"R42": html})
+    item = ev.ItemMeta(locator=f"{BASE}/R42.html", title="Linked", number="R42")
+    body, *_ = ev.extract_one(item, ev.parse_options(make_args()), fetcher)
+    assert body.split("\n\n")[0] == (
+        "The committee weighed the statutory baseline, which the memorandum "
+        "concedes. Under section 123 the agency reports each year."
+    )
+    assert "See the report" not in body
+    assert item.footnote_lines_dropped == 1
+
+
 @pytest.mark.parametrize("above,numbered", [
     # Second review, finding 3: "2.5" read as a glued marker for 5.
     ("The fee rose by 2.5 percent in the second year of the program.",
@@ -1372,10 +1415,10 @@ def test_rerun_after_a_scraper_version_change_skips_the_same_source(tmp_path):
     )
     output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
     output_dir.mkdir(parents=True)
-    (output_dir / "2020-02-01_rerun.txt").write_text("older cleaning\n", encoding="utf-8")
+    (output_dir / "2020-02-01_rerun.txt").write_bytes(b"older cleaning\n")
     (output_dir / "2020-02-01_rerun.meta.json").write_text(
         json.dumps({"source_url": f"{BASE}/R30.html", "scraper_version": "1.1",
-                    "content_hash": "sha256:older"}),
+                    "content_hash": ac.compute_content_hash("older cleaning\n")}),
         encoding="utf-8",
     )
     rc, summary, out_dir = _summary(tmp_path, "rerun", fetcher, min_words=100)
@@ -1387,6 +1430,37 @@ def test_rerun_after_a_scraper_version_change_skips_the_same_source(tmp_path):
     # Third review, cut 6: the skip needs only the URL, so the report is
     # not fetched (a rerun of 400 reports made 400 rate-limited fetches).
     assert f"{BASE}/R30.html" not in fetcher.fetched_urls
+
+
+@pytest.mark.parametrize("damage", ["manifest-deleted", "manifest-torn", "text-emptied"])
+def test_rerun_does_not_skip_a_source_whose_output_is_incomplete(tmp_path, damage):
+    """#902 review, P1: a rerun skipped a report as duplicate-source when its
+    text file was empty or its manifest entry was gone, and exited 0. An
+    emptied text is fetched again; a lost or torn manifest entry is written
+    back from the sidecar before the skip."""
+    rows = [("R31", "2020-02-01", "Restore")]
+    pages = {"R31": _report_html(f"<p>{_prose('restore', 40)}</p>")}
+    rc, _first, out_dir = _summary(tmp_path, "restore", _legacy_fetcher(rows, pages),
+                                   min_words=100)
+    assert rc == 0
+    manifest = out_dir / "d.jsonl"
+    original = manifest.read_bytes()
+    if damage == "manifest-deleted":
+        manifest.unlink()
+    elif damage == "manifest-torn":
+        manifest.write_bytes(original[: len(original) // 2])
+    else:
+        next(out_dir.glob("*.txt")).write_bytes(b"")
+    fetcher = _legacy_fetcher(rows, pages)
+    rc, summary, _ = _summary(tmp_path, "restore", fetcher, min_words=100)
+    assert rc == 0
+    if damage == "text-emptied":
+        assert summary["acquired"] == 1
+        assert f"{BASE}/R31.html" in fetcher.fetched_urls
+    else:
+        assert [s["reason"] for s in summary["skip_log"]] == ["duplicate-source"]
+        assert f"{BASE}/R31.html" not in fetcher.fetched_urls
+        assert manifest.read_bytes() == original
 
 
 def test_spread_years_shares_cap_across_years(tmp_path):

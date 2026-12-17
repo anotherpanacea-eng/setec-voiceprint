@@ -31,7 +31,9 @@ so it is reflowed into blank-line paragraphs before preprocessing
 (``acquisition_core.reflow_hard_wraps``); the sidecar records
 ``paragraph_qc`` counts. An object whose key is already the ``source_url``
 of a sidecar in the output directory (for example from an earlier scraper
-version) is skipped as ``duplicate-source`` before it is read.
+version), with text that still matches the sidecar's hash, is skipped as
+``duplicate-source`` before it is read; a missing manifest entry for it is
+written back first.
 
 Acquisition is: list the extracted-text keys for operator-chosen dockets ->
 read each ``.txt`` -> pipeline. No PDF parsing, no API key (anonymous public
@@ -629,9 +631,9 @@ def email_wrapper_headers(text: str) -> list[str]:
             names.add(name)
             if _EMAIL_ADDRESS_RE.search(ln):
                 addressed.add(name)
-    if "From" not in names or len(names) < 3:
+    if "From" not in names:
         return []
-    if "Sent" in names or {"From", "To"} <= addressed:
+    if ("Sent" in names and len(names) >= 3) or {"From", "To"} <= addressed:
         return sorted(names)
     return []
 
@@ -1174,12 +1176,24 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
         if summary.acquired >= options.max_items:
             break
         # The same object written by an earlier scraper version hashes
-        # differently; it is still the same comment, so skip it unread.
+        # differently; it is still the same comment, so skip it unread,
+        # once its manifest entry is there too.
         existing = ac.source_url_already_present(item.locator, options.output_dir)
         if existing is not None:
+            restored = not options.dry_run and ac.restore_manifest_entry(
+                existing, options.manifest_path,
+                persona=options.persona, register=options.register,
+                consent_status=options.consent_status, era=options.era,
+                register_match=options.register_match, topic_match=options.topic_match,
+                impostor_for=options.impostor_for, acquired_via=options.acquired_via,
+                language_status=options.language_status,
+            )
+            if restored:
+                sys.stderr.write(f"  restored manifest entry for {existing.name}\n")
             summary.skipped_duplicate += 1
             summary.log_skip(
-                reason="duplicate-source", url=item.locator, detail=str(existing),
+                reason="duplicate-source", url=item.locator,
+                detail=str(existing) + ("; manifest entry restored" if restored else ""),
             )
             continue
         try:

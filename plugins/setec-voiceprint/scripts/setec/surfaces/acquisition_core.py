@@ -51,6 +51,7 @@ from setec.core.acquisition_core import (  # noqa: F401 -- re-exported for exist
     PRIVATE_DIR_NAME,
     reflow_hard_wraps,
     resolve_baselines_dir,
+    restore_manifest_entry,
     RunSummary,
     slugify,
     source_url_already_present,

@@ -524,10 +524,16 @@ def test_requests_fetcher_network_error_prints_no_query_string(monkeypatch, caps
 
 
 def test_source_url_already_present_needs_the_paired_text(tmp_path):
+    """#902 review, P1: an empty text file beside its sidecar counted as
+    acquired. The text must still hash to the sidecar's own content_hash."""
     meta = tmp_path / "a.meta.json"
-    meta.write_text(json.dumps({"source_url": "https://x.test/r1"}), encoding="utf-8")
+    meta.write_text(json.dumps({"source_url": "https://x.test/r1",
+                                "content_hash": ac.compute_content_hash("text\n")}),
+                    encoding="utf-8")
     assert ac.source_url_already_present("https://x.test/r1", tmp_path) is None
-    (tmp_path / "a.txt").write_text("text\n", encoding="utf-8")
+    (tmp_path / "a.txt").write_bytes(b"")
+    assert ac.source_url_already_present("https://x.test/r1", tmp_path) is None
+    (tmp_path / "a.txt").write_bytes(b"text\n")
     assert ac.source_url_already_present("https://x.test/r1", tmp_path) == meta
     assert ac.source_url_already_present("https://x.test/r2", tmp_path) is None
     assert ac.source_url_already_present("", tmp_path) is None
