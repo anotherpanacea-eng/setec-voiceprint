@@ -67,7 +67,6 @@ if pytest is not None:
 def make_args(**overrides) -> argparse.Namespace:
     base = dict(
         api_key=KEY,
-        preset="argumentative",
         openalex_filter=oc.DEFAULT_OPENALEX_FILTER,
         empirical_shape="skip",
         persona="scholar",
@@ -325,7 +324,8 @@ def test_core_key_added_at_fetch_only():
     key never appears in a stored locator."""
     options = oc.parse_options(make_args(api_key="SECRET"))
     fetcher = make_fetcher({})  # empty map → 404s, but record URLs
-    list(oc.discover_items(options, fetcher))  # OpenAlex only
+    with pytest.raises(oc.DiscoveryStopped):  # OpenAlex only; the 404 stops it
+        list(oc.discover_items(options, fetcher))
     assert fetcher.fetched_urls
     assert all("api_key" not in u for u in fetcher.fetched_urls), \
         "OpenAlex discovery is keyless"
@@ -381,7 +381,7 @@ def test_cli_help_lists_flags():
         "--api-key", "--openalex-filter", "--persona", "--impostor-for",
         "--register", "--consent-status", "--since", "--until",
         "--max-items", "--min-words", "--dry-run", "--allow-public-output",
-        "--preset", "--empirical-shape",
+        "--empirical-shape",
     ):
         assert flag in help_text, f"--help missing {flag}"
 
@@ -425,21 +425,14 @@ def _core_url(doi: str, key: str = KEY) -> str:
 
 
 class _SequenceFetcher(ac.FixtureFetcher):
-    """FixtureFetcher that serves queued responses for a URL first, and
-    echoes the URL on a simulated network error the way the production
-    fetcher does."""
+    """FixtureFetcher that serves queued responses for a URL first."""
 
-    def __init__(self, url_map, sequences=None, network_error_urls=()):
+    def __init__(self, url_map, sequences=None):
         super().__init__(url_map, fixture_dir=FIXTURE_DIR,
                          rate_limit_seconds=0.0, respect_robots=False)
         self.sequences = {k: list(v) for k, v in (sequences or {}).items()}
-        self.network_error_urls = set(network_error_urls)
 
     def _do_fetch(self, url):
-        if url in self.network_error_urls:
-            self.fetched_urls.append(url)
-            sys.stderr.write(f"  network error: {url}: simulated\n")
-            return ac.FetchResult(url=url, status=0, text="", final_url=url)
         if self.sequences.get(url):
             self.fetched_urls.append(url)
             return self.sequences[url].pop(0)
@@ -483,9 +476,9 @@ def test_core_429_backs_off_on_same_doi_then_stops(tmp_path, monkeypatch):
     fetcher = _SequenceFetcher(url_map)
     sleeps = []
     monkeypatch.setattr(oc.time, "sleep", sleeps.append)
-    rc, summary, out_dir = _run(
-        tmp_path, "429", fetcher, core_backoff_seconds=1.5, core_max_429=3,
-    )
+    monkeypatch.setattr(oc, "CORE_BACKOFF_SECONDS", 1.5)
+    monkeypatch.setattr(oc, "CORE_MAX_429", 3)
+    rc, summary, out_dir = _run(tmp_path, "429", fetcher)
     assert rc == 1
     assert sleeps == [1.5, 3.0]
     core_calls = [u for u in fetcher.fetched_urls if "core.ac.uk" in u]
@@ -503,9 +496,9 @@ def test_core_429_retry_succeeds_and_resets_backoff(tmp_path, monkeypatch):
     })
     sleeps = []
     monkeypatch.setattr(oc.time, "sleep", sleeps.append)
-    rc, summary, out_dir = _run(
-        tmp_path, "retry", fetcher, core_backoff_seconds=2.0, core_max_429=2,
-    )
+    monkeypatch.setattr(oc, "CORE_BACKOFF_SECONDS", 2.0)
+    monkeypatch.setattr(oc, "CORE_MAX_429", 2)
+    rc, summary, out_dir = _run(tmp_path, "retry", fetcher)
     assert rc == 0
     assert sleeps == [2.0, 2.0]  # the success in between reset the count
     assert len(list(out_dir.glob("*.txt"))) == 2
@@ -548,14 +541,13 @@ def test_openalex_key_from_env_sent_at_fetch_and_never_printed(
     url_map = {page: "openalex_works.json"}
     for doi in DOIS:
         url_map[_core_url(doi, core_key)] = f"core_{doi.split('/')[-1]}.json"
-    fetcher = _SequenceFetcher(
-        url_map, network_error_urls=[_core_url(DOIS[2], core_key)],
-    )
+    failed = _core_url(DOIS[2], core_key)
+    url_map[failed] = _status(failed, 0)
+    fetcher = make_fetcher(url_map)
     rc, summary, out_dir = _run(tmp_path, "oakey", fetcher, api_key=core_key)
     assert rc == 0
-    assert page in fetcher.fetched_urls
+    assert page in fetcher.fetched_urls and failed in fetcher.fetched_urls
     err = capsys.readouterr().err
-    assert "network error" in err  # the simulated fetcher message was printed
     for secret in (oa_key, core_key):
         assert secret not in err
         assert secret not in json.dumps(summary)
@@ -566,18 +558,16 @@ def test_openalex_key_from_env_sent_at_fetch_and_never_printed(
 def test_openalex_key_not_printed_when_the_keyed_page_fails(
     tmp_path, monkeypatch, capsys,
 ):
-    """The simulated network error echoes the keyed OpenAlex URL itself, so
-    the OpenAlex-key assertion can fail if redaction does not cover it."""
+    """The stop line names the failed page, never the keyed URL."""
     oa_key = "OA-SECRET-789"
     monkeypatch.setenv("OPENALEX_API_KEY", oa_key)
     page = oc._add_query(
         oc._openalex_works_url(_filter_str(), cursor="*"), api_key=oa_key,
     )
-    fetcher = _SequenceFetcher({}, network_error_urls=[page])
+    fetcher = make_fetcher({page: _status(page, 0)})
     rc, summary, _ = _run(tmp_path, "oapage", fetcher)
     assert fetcher.fetched_urls == [page]
     err = capsys.readouterr().err
-    assert "network error" in err and "[REDACTED]" in err
     assert oa_key not in err
     assert oa_key not in json.dumps(summary)
     # Discovery ended on a failed page: an incomplete run, not an empty one.
@@ -653,25 +643,13 @@ def test_sidecar_records_the_openalex_selection(tmp_path):
     for meta in sidecars:
         assert meta["scraper_version"] == oc.SCRAPER_VERSION
         assert meta["openalex_selection"] == {
-            "preset": "argumentative",
-            "filter_overridden": False,
             "filter": _filter_str(),
             "empirical_shape": "skip",
         }
         assert KEY not in json.dumps(meta)
 
 
-def test_sidecar_marks_a_replaced_filter():
-    options = _cli_options("--preset", "social-sciences-domain",
-                           "--openalex-filter", "primary_topic.subfield.id:1211")
-    record = oc.selection_record(options)
-    assert record["preset"] == "social-sciences-domain"
-    assert record["filter_overridden"] is True
-    assert record["filter"].startswith("primary_topic.subfield.id:1211,from_publication_date:")
-    assert record["filter"].endswith(",to_publication_date:2021-12-31")
-
-
-# ------------------- VP-ARC2 pass 2: argumentative preset + screen --------
+# ------------------- VP-ARC2 pass 2: argumentative filter + screen --------
 
 REQUIRED_ARGV = [
     "--impostor-for", "argscope_scholarly_article",
@@ -696,12 +674,13 @@ def _filter_terms(filter_str: str) -> dict:
 def _sent_filter(options) -> dict:
     """The filter the first OpenAlex request actually carries."""
     fetcher = make_fetcher({})
-    list(oc.discover_items(options, fetcher))
+    with pytest.raises(oc.DiscoveryStopped):  # the empty map 404s page 1
+        list(oc.discover_items(options, fetcher))
     query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(fetcher.fetched_urls[0]).query))
     return _filter_terms(query["filter"])
 
 
-def test_default_preset_sends_the_argumentative_filter():
+def test_default_filter_is_the_argumentative_one():
     terms = _sent_filter(_cli_options())
     assert terms.pop("primary_topic.subfield.id") == {
         "1202", "1205", "1207", "1208", "1211", "1212",
@@ -719,22 +698,12 @@ def test_default_preset_sends_the_argumentative_filter():
     }
 
 
-def test_argumentative_preset_dates_default_to_the_human_text_cutoff():
-    options = _cli_options()
-    assert options.preset == "argumentative"
-    assert options.until == dt.date(2022, 10, 31)
+def test_until_defaults_to_the_human_text_cutoff():
+    assert _cli_options().until == dt.date(2022, 10, 31)
     assert _cli_options("--until", "2019-06-30").until == dt.date(2019, 6, 30)
 
 
-def test_legacy_preset_restores_the_old_filter_and_date():
-    options = _cli_options("--preset", "social-sciences-domain")
-    terms = _sent_filter(options)
-    assert terms["primary_topic.domain.id"] == {"2"}
-    assert "primary_topic.subfield.id" not in terms and "language" not in terms
-    assert terms["to_publication_date"] == {"2021-12-31"}
-
-
-def test_explicit_filter_replaces_the_preset_filter_but_keeps_its_date():
+def test_explicit_filter_replaces_the_default_but_keeps_its_date():
     terms = _sent_filter(_cli_options("--openalex-filter", "primary_topic.subfield.id:1211"))
     assert terms == {
         "primary_topic.subfield.id": {"1211"},

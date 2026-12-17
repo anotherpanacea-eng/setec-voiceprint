@@ -454,6 +454,28 @@ def test_reflow_treats_unwrapped_lines_as_paragraphs():
     ]
 
 
+@pytest.mark.parametrize("where", ["after", "between"])
+@pytest.mark.parametrize("short_lines", [
+    [f"Program line {i} funding" for i in range(60)],
+    [f"Item {i} covers the reporting requirement" for i in range(60)],
+], ids=["table-cells", "list-items"])
+def test_reflow_keeps_html_paragraphs_apart_beside_many_short_lines(where, short_lines):
+    """Third review, finding 1: one HTML block per line plus a long table or
+    list. The short lines pulled the wrap-width estimate down, so every
+    paragraph read as a wrapped line and all ten were joined into one."""
+    paragraphs = [
+        " ".join(f"Block {i} sentence {k} weighs the statutory baseline against "
+                 "the options before Congress." for k in range(10))
+        for i in range(10)
+    ]
+    if where == "after":
+        lines = paragraphs + short_lines
+    else:
+        lines = paragraphs[:5] + short_lines + paragraphs[5:]
+    reflowed = ac.reflow_hard_wraps("\n".join(lines)).split("\n\n")
+    assert [p for p in paragraphs if p in reflowed] == paragraphs
+
+
 def test_paragraph_qc_separates_headings_and_list_items():
     text = (
         "Background\n\nThe program began in 1998.\n\n• first item\n\n"

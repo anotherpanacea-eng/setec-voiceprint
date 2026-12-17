@@ -113,7 +113,7 @@ For non-network sources (file system, JSON dump, archive), you don't need a fetc
 
 | Helper | Purpose |
 |---|---|
-| `reflow_hard_wraps(text)` | Joins hard-wrapped lines into one-line paragraphs separated by blank lines. A blank line stays a break unless the sentence plainly runs on (no sentence end before it and a lowercase line after, or a lowercase function word before it). Punctuation followed by a glued 1–3 digit footnote marker ("concedes.12") counts as a sentence end. Headings (also wrapped over two lines) and list items keep their own paragraphs; page-number lines are dropped. Text that is not hard-wrapped is treated as one paragraph per line. Used by the EveryCRSReport legacy route and Mirrulations. |
+| `reflow_hard_wraps(text)` | Joins hard-wrapped lines into one-line paragraphs separated by blank lines. A blank line stays a break unless the sentence plainly runs on (no sentence end before it and a lowercase line after, or a lowercase function word before it). Punctuation followed by a glued 1–3 digit footnote marker ("concedes.12") counts as a sentence end. Headings (also wrapped over two lines) and list items keep their own paragraphs; page-number lines are dropped. A sentence end breaks the paragraph when its line is visibly short of the wrap width or far longer than it. Text that is not hard-wrapped is treated as one paragraph per line, and so is a line over 160 characters (an HTML paragraph among many short table or list lines). Used by the EveryCRSReport legacy route and Mirrulations. |
 | `paragraph_qc(text)` | Sidecar counts for the reflow QC: `paragraphs`, `headings`, `list_items`, `without_terminal_punctuation` (body paragraphs that stop mid-sentence; headings and list items excluded) and `longest_paragraph_words` (a very long paragraph suggests merged paragraphs). |
 
 ### Preprocessing pipe-through
@@ -137,7 +137,7 @@ For non-network sources (file system, JSON dump, archive), you don't need a fetc
 | `RunSummary` | Acquisition-run aggregate. `acquired`, `skipped_paid`, `skipped_duplicate`, etc. with `render_stderr()` and `to_dict()`. |
 | `write_piece(piece, output_dir, scraper_version)` | Writes `.txt` + `.meta.json` sidecar. |
 | `content_hash_already_present(hash, output_dir)` | Within-output-dir dedupe scan. |
-| `source_url_already_present(source_url, output_dir)` | Sidecar in the output dir that already records this `source_url` (with its `.txt` present). Call it after the hash gate when one `source_url` names one document, so a rerun after a scraper-version change does not write the same document twice (`duplicate-source`). |
+| `source_url_already_present(source_url, output_dir)` | Sidecar in the output dir that already records this `source_url` (with its `.txt` present). Call it before fetching when one `source_url` names one document, so a rerun after a scraper-version change neither refetches nor rewrites the same document (`duplicate-source`). |
 | `compose_manifest_entry(piece, text_path, manifest_relative_to)` | Impostor-schema-conforming dict. |
 | `append_manifest_entry(manifest_path, entry)` | JSONL append with stable key ordering. |
 
@@ -367,24 +367,26 @@ the run summary's `skip_log`. Dry-run first and read these before a bulk pull.
 | Acquirer | Reason | Counted under | Meaning |
 |---|---|---|---|
 | `acquire_everycrsreport` (legacy) | `report-type-excluded` | filter | In Focus / Insight / Legal Sidebar number, skipped before fetch (`--include-report-type` admits it). |
-| | `below-min-words` | filter | Detail gives `prose_words`, `words` and `table_words`; the floor counts the body re-cleaned without its data tables. |
-| | `duplicate-source` | duplicate | The report's URL is already in the output dir (e.g. from scraper 1.1). |
+| | `below-min-words` | filter | Fewer than `--min-words` words; data tables are dropped from the text first, so the floor counts prose. |
+| | `duplicate-source` | duplicate | The report's URL is already in the output dir (e.g. from scraper 1.1); skipped before the HTML is fetched. |
 | `acquire_mirrulations` | `email-wrapper` | filter | Opens as a forwarded email: Outlook From/Sent headers, or From and To both with addresses. Detail names headers only. |
 | | `likely-prior-publication` | filter | Two or more publication signals and no comment-letter marker in the opening. Detail names signals only. |
-| | `duplicate-source` | duplicate | The S3 key is already in the output dir (e.g. from scraper 1.2). |
+| | `era-date-conflict` | filter | Standard metadata mode: `date_written` falls in a later era than `--era` (a 2023 comment under `pre_chatgpt`). |
+| | `duplicate-source` | duplicate | The S3 key is already in the output dir (e.g. from scraper 1.2); skipped before the text is read. |
 | `acquire_openalex_core` | `no-fulltext` | filter | CORE has no record or an empty `fullText`. |
 | | `core-public-placeholder` | filter | CORE's keyless placeholder; `CORE_PLACEHOLDER_STOP` of them without real full text in between stop the run (exit 1). |
-| | `core-rate-limited` | network | `--core-max-429` consecutive 429s after backoff; the run stops (exit 1). |
+| | `core-rate-limited` | network | `CORE_MAX_429` consecutive 429s after backoff (`CORE_BACKOFF_SECONDS`, doubling); the run stops (exit 1). |
 | | `core-unavailable` | network | Network error or HTTP 5xx; `CORE_UNAVAILABLE_STOP` in a row stop the run (exit 1). |
 | | `core-auth-failed` | network | HTTP 401/403: bad key or robots refusal; the run stops (exit 2). |
 | | `empirical-shape` | filter | Methods/Results headings, or dense p-values and CIs backed by three test statistics (a z or r only beside a p-value; coefficients, standard errors and star legends count) or by both kinds; `--empirical-shape keep` turns it off. |
 
 `acquire_openalex_core` also exits 1 when an OpenAlex page fails (for
 example HTTP 429 once the keyless daily budget is spent), because the window
-was not exhausted. Its default `--preset argumentative` selects argument-
-shaped subfields with `--until` 2022-10-31; `--preset social-sciences-domain
---empirical-shape keep` reproduces the earlier pool. The sidecar's
-`openalex_selection` records the preset and the exact filter sent.
+was not exhausted. Its default `--openalex-filter` selects argument-shaped
+subfields, with `--until` 2022-10-31; the flag's help gives the earlier
+whole-domain filter, which with `--until 2021-12-31 --empirical-shape keep`
+reproduces the earlier pool. The sidecar's `openalex_selection` records the
+exact filter sent and the screen mode.
 
 ## Examples of what fits this pattern
 

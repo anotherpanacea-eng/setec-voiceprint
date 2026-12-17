@@ -31,7 +31,7 @@ so it is reflowed into blank-line paragraphs before preprocessing
 (``acquisition_core.reflow_hard_wraps``); the sidecar records
 ``paragraph_qc`` counts. An object whose key is already the ``source_url``
 of a sidecar in the output directory (for example from an earlier scraper
-version) is skipped as ``duplicate-source``.
+version) is skipped as ``duplicate-source`` before it is read.
 
 Acquisition is: list the extracted-text keys for operator-chosen dockets ->
 read each ``.txt`` -> pipeline. No PDF parsing, no API key (anonymous public
@@ -62,7 +62,10 @@ only and ``none`` keeps it absent. The calendar day is taken in the
 timestamp's own UTC offset. The sidecar's ``date_written_basis`` names the
 field used. This is the latest date by which the comment existed, not a
 proven composition date (the receipt keeps ``authored_date_proven: false``).
-Off mode has no metadata and leaves ``date_written`` absent. See
+A date in a later era than ``--era`` (a 2023 receipt on an old docket under
+the default ``pre_chatgpt``) would contradict the manifest's era, so that
+comment is skipped as ``era-date-conflict``. Off mode has no metadata and
+leaves ``date_written`` absent; it refuses ``--date-written-from``. See
 references/mirrulations-metadata-provenance.md.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/<register>/
@@ -118,6 +121,9 @@ DEFAULT_REGION = "us-east-1"
 # verifies / tunes against the live bucket with --dry-run.
 DEFAULT_TEXT_KEY_PATTERN = r"extracted.*\.txt$"
 DEFAULT_AUTHOR = "Regulatory Commenter"
+# The manifest's AI-era bands in time order (acquisition_core.era_from_date).
+# "undated" makes no era claim, so no date can contradict it.
+_ERA_ORDER = ("pre_chatgpt", "pre_ai_widespread", "post_ai_widespread")
 
 
 # ---- Object store (the S3 analogue of Fetcher/FixtureFetcher) -----
@@ -781,6 +787,20 @@ def process_one_item(
         else:
             item.metadata_receipt = None
 
+        # date_written is the latest date the comment existed. One in a later
+        # era than --era contradicts the manifest's era (and its default
+        # pre_ai_human status), so the comment is skipped, not written.
+        if date is not None and options.era in _ERA_ORDER:
+            date_era = ac.era_from_date(date)
+            if _ERA_ORDER.index(date_era) > _ERA_ORDER.index(options.era):
+                summary.skipped_filtered += 1
+                summary.log_skip(
+                    reason="era-date-conflict", url=item.locator,
+                    detail=f"date_written={date.isoformat()} is {date_era}, "
+                           f"after --era {options.era}",
+                )
+                return None
+
         if not body_text or len(body_text.strip()) < 200:
             summary.skipped_filtered += 1
             summary.log_skip(
@@ -855,15 +875,6 @@ def process_one_item(
             sys.stderr.write(
                 f"  duplicate hash; skipping {item.locator} "
                 f"(matches {existing.name})\n"
-            )
-            return None
-        # The same object written by an earlier scraper version hashes
-        # differently; it is still the same comment.
-        existing = ac.source_url_already_present(item.locator, options.output_dir)
-        if existing is not None:
-            summary.skipped_duplicate += 1
-            summary.log_skip(
-                reason="duplicate-source", url=item.locator, detail=str(existing),
             )
             return None
 
@@ -966,11 +977,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--date-written-from", choices=["received", "posted", "none"],
-        default="received",
-        help=("Standard metadata mode only: which source date becomes the "
-              "manifest date_written. received (default) uses the agency "
-              "receiveDate and falls back to postedDate; posted uses "
-              "postedDate only; none leaves date_written absent."),
+        default=None,
+        help=("Standard metadata mode only (off mode refuses it): which "
+              "source date becomes the manifest date_written. received "
+              "(default) uses the agency receiveDate and falls back to "
+              "postedDate; posted uses postedDate only; none leaves "
+              "date_written absent."),
     )
     p.add_argument(
         "--flagged-content", choices=["skip", "keep"], default="skip",
@@ -1101,9 +1113,15 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         strip_aggressive=args.strip_aggressive,
         acquired_via=acquired_via,
         language_status=getattr(args, "language_status", "unknown"),
-        date_written_from=getattr(args, "date_written_from", "received"),
+        date_written_from=getattr(args, "date_written_from", None) or "received",
         flagged_content=getattr(args, "flagged_content", "skip"),
     )
+
+
+_DATE_WRITTEN_FROM_OFF = (
+    "--date-written-from needs --metadata-mode standard (off mode reads no "
+    "source dates)"
+)
 
 
 def _record_metadata_skip(
@@ -1125,6 +1143,8 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
         raise ValueError("unknown metadata mode")
     if options.metadata_mode == "standard" and options.bucket != DEFAULT_BUCKET:
         raise ValueError("standard metadata mode requires the mirrulations bucket")
+    if options.metadata_mode == "off" and getattr(args, "date_written_from", None):
+        raise ValueError(_DATE_WRITTEN_FROM_OFF)
 
     paths_to_check = [options.output_dir, options.manifest_path]
     if args.out:
@@ -1153,6 +1173,15 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
     for item in discover_items(options, store):
         if summary.acquired >= options.max_items:
             break
+        # The same object written by an earlier scraper version hashes
+        # differently; it is still the same comment, so skip it unread.
+        existing = ac.source_url_already_present(item.locator, options.output_dir)
+        if existing is not None:
+            summary.skipped_duplicate += 1
+            summary.log_skip(
+                reason="duplicate-source", url=item.locator, detail=str(existing),
+            )
+            continue
         try:
             try:
                 body_text, title, author, date = extract_one(item, options, store)
@@ -1206,6 +1235,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.metadata_mode == "standard" and args.bucket != DEFAULT_BUCKET:
         parser.error("standard metadata mode requires the mirrulations bucket")
+    if args.metadata_mode == "off" and args.date_written_from:
+        parser.error(_DATE_WRITTEN_FROM_OFF)
     return run(args)
 
 

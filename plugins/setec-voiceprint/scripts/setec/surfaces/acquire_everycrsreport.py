@@ -22,10 +22,10 @@ Source shape (https://www.everycrsreport.com/download.html):
 By default this script fetches the latest HTML per report (preferred over PDF —
 clean text, no OCR), extracts the body, drops the CRS masthead / cover
 metadata / "Author Information" / "Contacts" trailer, and admits reports
-at or above ``--min-words`` (default 1500). The word floor counts prose
-only: the body is cleaned a second time with its data tables removed and
-that text is counted, so a table cannot carry a two-pager over the floor.
-(A layout table, whose cells hold running prose, is not removed.)
+at or above ``--min-words`` (default 1500). Data tables are removed before
+text extraction, so the text and its word floor hold prose only and a
+table cannot carry a two-pager over the floor. (A layout table, whose
+cells hold running prose, is kept.)
 
 Short-form products are excluded by report type before any HTML fetch:
 In Focus (``IF``), Insight (``IN``) and Legal Sidebar (``LSB``) report
@@ -40,12 +40,13 @@ legacy route drops footnote-reference links and unwraps inline elements
 (so "CO<sub>2</sub>" stays "CO2"); after it, it drops that page furniture
 and reflows hard-wrapped text so each paragraph is one block separated by
 a blank line (``acquisition_core.reflow_hard_wraps``). A footnote block is
-dropped only when the body above it carries a glued reference marker (a
-letter or closing quote, punctuation, then the number: "concedes.13"). The
-sidecar records ``paragraph_qc`` counts (``acquisition_core.paragraph_qc``)
-and ``footnote_lines_dropped``, the lines removed as footnotes. A report
-whose ``source_url`` is already in the output directory (for example from
-an earlier scraper version) is skipped as ``duplicate-source``.
+dropped only when the body above it on the same page carries a glued
+reference marker (a letter or closing quote, punctuation, then the number:
+"concedes.13"). The sidecar records ``paragraph_qc`` counts
+(``acquisition_core.paragraph_qc``) and ``footnote_lines_dropped``, the
+lines removed as footnotes. A report whose ``source_url`` is already in the
+output directory (for example from an earlier scraper version) is skipped
+as ``duplicate-source`` before its HTML is fetched.
 
 ``reports.csv`` lists reports newest-first, so a capped run clusters in the
 last year of the window. ``--spread-years`` instead takes candidates from
@@ -110,8 +111,8 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_everycrsreport"
-# 1.2: legacy text is boilerplate-stripped and reflowed (content hashes differ
-# from 1.1 output for the same report).
+# 1.2: legacy text is boilerplate-stripped, loses its data tables and is
+# reflowed (content hashes differ from 1.1 output for the same report).
 SCRAPER_VERSION = "1.2"
 
 # The public bulk index. Positional ``reports_csv_url`` defaults to this.
@@ -148,10 +149,11 @@ DEFAULT_STRIP_SELECTORS = (
 
 # Trailer headings that mark the end of substantive argument in a CRS
 # report (contact block / author block). Trimmed only when they appear
-# in the last fifth of the text so a substantive appendix is preserved.
+# in the last fifth of the text so a substantive appendix is preserved. The
+# heading can be the last line once the author table under it is dropped.
 _TRAILER_HEADING_RE = re.compile(
     r"\n\s*(?:Author Information|Author Contact Information|Contacts?|"
-    r"Acknowledgments?)\s*\n",
+    r"Acknowledgments?)\s*(?:\n|$)",
     re.IGNORECASE,
 )
 
@@ -181,10 +183,6 @@ class ItemMeta:
     title: str = ""
     date: _dt.date | None = None
     number: str = ""
-    # The body text extracted with the report's data tables removed; set by
-    # extract_one and used for the prose-only word floor. None = no tables
-    # were considered (the whole body counts).
-    prose_text: str | None = None
     # Lines the page-furniture pass removed as footnote blocks; set by
     # extract_one and recorded in the sidecar.
     footnote_lines_dropped: int = 0
@@ -278,6 +276,14 @@ def discover_items(
             f"Found headers: {fieldnames}. Expected a title column in "
             f"{CSV_TITLE_COLS} and an HTML column in {CSV_HTML_COLS}."
         )
+    if not number_col and options.excluded_report_types:
+        # The type filter reads the report number; without it every row
+        # looks like a full report.
+        sys.stderr.write(
+            "  warning: reports.csv has no report-number column (expected one "
+            f"of {CSV_NUMBER_COLS}), so report-type filtering is off: In Focus, "
+            "Insight and Legal Sidebar products are not excluded.\n"
+        )
 
     for row in reader:
         html_value = (row.get(html_col) or "").strip()
@@ -331,8 +337,6 @@ _PAGE_NUMBER_LINE_RE = re.compile(r"^\d{1,4}$")
 _FOOTNOTE_START_RE = re.compile(r"^(\d{1,3})\s+[A-Z\"“'(]")
 # Continuation lines allowed between two footnote starts (a wrapped footnote).
 _FOOTNOTE_MAX_CONTINUATION = 8
-# Lines above a footer searched for the body's footnote-reference markers.
-_FOOTNOTE_MARKER_LOOKBACK = 200
 # A glued footnote-reference marker: a letter or closing quote, then at least
 # one punctuation mark, then the number ("concedes.13", 'deadline."14',
 # "Act),15"). A digit before the punctuation ("2.5", "$1.50") or a number glued
@@ -344,23 +348,25 @@ def _norm_line(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _pop_footnote_block(out: list[str]) -> int:
+def _pop_footnote_block(out: list[str], page_start: int) -> int:
     """Remove the numbered footnote block at the end of ``out`` (a PDF page).
 
-    Walking up from the footer, footnote starts must count down by one
-    ("14 ...", above it "13 ..."); up to ``_FOOTNOTE_MAX_CONTINUATION``
-    wrapped lines may sit between two starts. The block is removed only when
-    the body above it carries a glued reference marker ("concedes.13") for
-    one of its numbers (``_FOOTNOTE_MARKER_TEMPLATE``), so a body line that
-    happens to open with a number is kept. Returns the number of lines
-    removed.
+    ``out[page_start:]`` is the current page. Walking up from the footer,
+    footnote starts must count down by one ("14 ...", above it "13 ...");
+    up to ``_FOOTNOTE_MAX_CONTINUATION`` wrapped lines may sit between two
+    starts. The block is removed only when the page's body above it carries
+    a glued reference marker ("concedes.13") for one of its numbers
+    (``_FOOTNOTE_MARKER_TEMPLATE``), so a body line that happens to open
+    with a number is kept. Neither the walk nor the marker search leaves the
+    page, so a footnote cited on an earlier page cannot take a numbered body
+    line on this one. Returns the number of lines removed.
     """
     cut: int | None = None
     expected: int | None = None
     numbers: list[int] = []
     pending = 0
     i = len(out)
-    while i > 0 and pending <= _FOOTNOTE_MAX_CONTINUATION:
+    while i > page_start and pending <= _FOOTNOTE_MAX_CONTINUATION:
         i -= 1
         m = _FOOTNOTE_START_RE.match(out[i])
         if m and (expected is None or int(m.group(1)) == expected):
@@ -373,7 +379,7 @@ def _pop_footnote_block(out: list[str]) -> int:
         pending += 1
     if cut is None:
         return 0
-    above = "\n".join(out[max(0, cut - _FOOTNOTE_MARKER_LOOKBACK):cut])
+    above = "\n".join(out[page_start:cut])
     if any(
         re.search(_FOOTNOTE_MARKER_TEMPLATE.format(n=n), above) for n in numbers
     ):
@@ -383,9 +389,7 @@ def _pop_footnote_block(out: list[str]) -> int:
     return 0
 
 
-def strip_crs_page_furniture(
-    text: str, title: str = "", stats: dict[str, int] | None = None,
-) -> str:
+def strip_crs_page_furniture(text: str, title: str = "") -> tuple[str, int]:
     """Drop the PDF page furniture the legacy HTML carries.
 
     Removes "link to page N" runs (anywhere in a line), whole-line
@@ -398,12 +402,12 @@ def strip_crs_page_furniture(
     outright rather than left blank. A page break becomes exactly one blank
     line, which the reflow bridges only when the sentence plainly runs on.
 
-    When ``stats`` is given, ``stats["footnote_lines_dropped"]`` is set to the
-    number of lines removed as footnote blocks, so an operator can audit the
-    one removal here that could take body text.
+    Returns the text and the number of lines removed as footnote blocks, so
+    an operator can audit the one removal here that could take body text.
     """
     footnote_lines = 0
     out: list[str] = []
+    page_start = 0  # where the current page begins in ``out``
     after_footer = False
     title_norm = _norm_line(title)
     title_rest = ""
@@ -419,9 +423,10 @@ def strip_crs_page_furniture(
                 out.pop()
             if out and _PAGE_NUMBER_LINE_RE.match(out[-1]):
                 out.pop()
-            footnote_lines += _pop_footnote_block(out)
+            footnote_lines += _pop_footnote_block(out, page_start)
             while out and not out[-1]:
                 out.pop()
+            page_start = len(out)
             after_footer = True
             title_rest = ""
             continue
@@ -444,9 +449,7 @@ def strip_crs_page_furniture(
             if out and out[-1]:
                 out.append("")
         out.append(line)
-    if stats is not None:
-        stats["footnote_lines_dropped"] = footnote_lines
-    return "\n".join(out).strip()
+    return "\n".join(out).strip(), footnote_lines
 
 
 # Inline elements unwrapped before text extraction. ``html_to_text`` puts
@@ -472,16 +475,14 @@ def _is_layout_table(table: Any) -> bool:
     return words / len(cells) >= _LAYOUT_TABLE_WORDS_PER_CELL
 
 
-def _prepare_report_html(
-    html: str, protected_selectors: Iterable[str], *, drop_tables: bool = False,
-) -> str:
+def _prepare_report_html(html: str, protected_selectors: Iterable[str]) -> str:
     """Return report HTML ready for ``html_to_text``.
 
     Drops "link to page N" anchors, footnote-reference anchors (an in-page
-    link whose text is a 1-3 digit number) and bare superscript numbers right
-    after punctuation; with ``drop_tables``, drops data tables (not layout
-    tables, whose cells hold running prose). Then unwraps inline elements so
-    each paragraph comes out as one line. Chrome is removed first so an
+    link whose text is a 1-3 digit number), bare superscript numbers right
+    after punctuation, and data tables (not layout tables, whose cells hold
+    running prose): table cells are not prose in a voice corpus. Then
+    unwraps inline elements so each paragraph comes out as one line. Chrome is removed first so an
     inline chrome element cannot survive by losing its class. Elements
     matched by ``protected_selectors`` (the content selectors) are kept.
     """
@@ -515,24 +516,22 @@ def _prepare_report_html(
             and re.search(r"[.,;:!?\"'”’)\]]$", str(prev))
         ):
             sup.decompose()
-    if drop_tables:
-        for table in soup.find_all("table"):
-            if not _is_layout_table(table):
-                table.decompose()
+    for table in soup.find_all("table"):
+        if not _is_layout_table(table):
+            table.decompose()
     for tag in soup.find_all(_INLINE_TAGS):
         if id(tag) not in protected:
             tag.unwrap()
     return str(soup)
 
 
-def _clean_report_text(
-    text: str, title: str, stats: dict[str, int] | None = None,
-) -> str:
+def _clean_report_text(text: str, title: str) -> tuple[str, int]:
     """Furniture first (it would otherwise be joined into prose), then the
-    trailer while headings are still on their own lines, then reflow."""
-    text = strip_crs_page_furniture(text, title, stats)
+    trailer while headings are still on their own lines, then reflow.
+    Returns the text and the lines removed as footnote blocks."""
+    text, footnote_lines = strip_crs_page_furniture(text, title)
     text = _trim_crs_trailer(text)
-    return ac.reflow_hard_wraps(text)
+    return ac.reflow_hard_wraps(text), footnote_lines
 
 
 def extract_one(
@@ -563,7 +562,6 @@ def extract_one(
 
     body_text = ""
     html_title = None
-    used_selector: str | None = None
     for sel in selectors:
         text, title_candidate = ac.html_to_text(
             prepared,
@@ -574,23 +572,10 @@ def extract_one(
             html_title = title_candidate
         if text and len(text) > 200:
             body_text = text
-            used_selector = sel
             break
 
     running_title = item.title or html_title or ""
-    furniture_stats: dict[str, int] = {}
-    body_text = _clean_report_text(body_text, running_title, furniture_stats)
-    item.footnote_lines_dropped = furniture_stats.get("footnote_lines_dropped", 0)
-    item.prose_text = None
-    if body_text:
-        # The word floor counts prose only: the same pipeline, run on the
-        # same container with its data tables removed.
-        prose_html = _prepare_report_html(result.text, named, drop_tables=True)
-        prose_text, _ = ac.html_to_text(
-            prose_html, content_selector=used_selector,
-            strip_selectors=DEFAULT_STRIP_SELECTORS,
-        )
-        item.prose_text = _clean_report_text(prose_text, running_title)
+    body_text, item.footnote_lines_dropped = _clean_report_text(body_text, running_title)
     title = item.title or html_title or "untitled"
     return body_text, title, options.author or CRS_AUTHOR, item.date
 
@@ -635,26 +620,13 @@ def process_one_item(
         return None
 
     # CRS-specific length gate: drop snapshots below the argument-depth
-    # floor. Table words do not count toward it: the prose count runs the
-    # same cleaning on the body with its data tables removed.
+    # floor. Data tables were removed before extraction, so it counts prose.
     word_count = len(re.findall(r"\S+", cleaned))
-    prose_words = word_count
-    if item.prose_text is not None:
-        prose_clean, _ = ac.preprocess_text(
-            item.prose_text,
-            rules=options.strip_rules,
-            allow_non_prose=options.allow_non_prose,
-            strip_aggressive=options.strip_aggressive,
-        )
-        prose_words = min(word_count, len(re.findall(r"\S+", prose_clean or "")))
-    if prose_words < options.min_words:
+    if word_count < options.min_words:
         summary.skipped_filtered += 1
         summary.log_skip(
             reason="below-min-words", url=item.locator,
-            detail=(
-                f"prose_words={prose_words} < {options.min_words} "
-                f"(words={word_count}, table_words={word_count - prose_words})"
-            ),
+            detail=f"words={word_count} < {options.min_words}",
         )
         return None
 
@@ -687,15 +659,6 @@ def process_one_item(
         sys.stderr.write(
             f"  duplicate hash; skipping {item.locator} "
             f"(matches {existing.name})\n"
-        )
-        return None
-    # The same report written by an earlier scraper version hashes
-    # differently; it is still the same document.
-    existing = ac.source_url_already_present(item.locator, options.output_dir)
-    if existing is not None:
-        summary.skipped_duplicate += 1
-        summary.log_skip(
-            reason="duplicate-source", url=item.locator, detail=str(existing),
         )
         return None
 
@@ -1621,6 +1584,15 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         """Acquire one admissible item; None once the cap is reached."""
         if summary.acquired >= options.max_items:
             return None
+        # The same report written by an earlier scraper version hashes
+        # differently; it is still the same document, so skip it unfetched.
+        existing = ac.source_url_already_present(item.locator, options.output_dir)
+        if existing is not None:
+            summary.skipped_duplicate += 1
+            summary.log_skip(
+                reason="duplicate-source", url=item.locator, detail=str(existing),
+            )
+            return False
         try:
             body_text, title, author, date = extract_one(
                 item, options, fetcher,

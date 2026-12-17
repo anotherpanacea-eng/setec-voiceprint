@@ -877,7 +877,7 @@ class RunSummary:
         lines = [
             f"Acquired: {self.acquired} files",
             f"Skipped (paid-only): {self.skipped_paid}",
-            f"Skipped (duplicate hash): {self.skipped_duplicate}",
+            f"Skipped (duplicate): {self.skipped_duplicate}",
             f"Skipped (parse error): {self.skipped_parse_error}",
             f"Skipped (network error): {self.skipped_network_error}",
             f"Skipped (filter): {self.skipped_filtered}",
@@ -1094,8 +1094,9 @@ def source_url_already_present(
     The content-hash gate cannot see a document acquired by an earlier
     scraper version whose cleaning differs: the same source hashes
     differently, so a rerun into the same directory would write it twice.
-    Acquirers whose ``source_url`` names one document call this after the
-    hash gate. A sidecar whose paired ``.txt`` is missing does not count.
+    Acquirers whose ``source_url`` names one document call this before
+    fetching it, so a rerun neither refetches nor rewrites the document. A
+    sidecar whose paired ``.txt`` is missing does not count.
     """
     if not source_url or not output_dir.exists():
         return None
@@ -1523,15 +1524,19 @@ def reflow_hard_wraps(text: str) -> str:
     trailing comma or function word, or a hyphen. A break is kept before a
     list item that follows a sentence end (or a list), before a heading-like
     line (short, capitalised, no terminal punctuation), and after a heading,
-    including a heading wrapped over two lines. A sentence end breaks only
+    including a heading wrapped over two lines. A sentence end breaks
     when its line is visibly short of the wrap width (a paragraph's last
-    line). Punctuation followed by a 1-3 digit footnote marker counts as a
+    line) or far longer than it (a line that was never wrapped).
+    Punctuation followed by a 1-3 digit footnote marker counts as a
     sentence end.
 
     Text that is not hard-wrapped (80th-percentile line length above
     ``_UNWRAPPED_LINE_CHARS``) already has one paragraph per line, so every
-    newline is treated as a blank line. Lines holding only a page number or
-    footnote marker are dropped.
+    newline is treated as a blank line. So is a newline on either side of a
+    single line longer than ``_UNWRAPPED_LINE_CHARS`` (an HTML block beside
+    many short table cells or list items, which pull the wrap-width
+    estimate down). Lines holding only a page number or footnote marker
+    are dropped.
     """
     entries: list[tuple[str, bool]] = []
     gap = False
@@ -1573,13 +1578,17 @@ def reflow_hard_wraps(text: str) -> str:
             return False
         if not _TERMINAL_END_RE.search(prev):
             return True
-        return len(prev) >= 0.7 * wrap_width
+        return 0.7 * wrap_width <= len(prev) <= 1.5 * wrap_width
 
     paragraphs: list[str] = []
     current: list[str] = []
     for i, (line, gap_before) in enumerate(entries):
         nxt = entries[i + 1][0] if i + 1 < len(entries) else None
-        if current and continues(current, line, nxt, gap_before or not hard_wrapped):
+        if current and continues(
+            current, line, nxt,
+            gap_before or not hard_wrapped
+            or max(len(current[-1]), len(line)) > _UNWRAPPED_LINE_CHARS,
+        ):
             prev = current[-1]
             if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
                 current[-1] = prev + line

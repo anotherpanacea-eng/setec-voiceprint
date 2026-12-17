@@ -6,27 +6,27 @@ entries:
   handoff: none
   consumers: []
   family: acquisition
-  purpose: acquire academic scholarly articles via OpenAlex (a named discipline/OA
-    preset, default argumentative) + CORE (full text) into the scholarly_article
-    impostor pool (the population baseline argmove_profile profiles), skipping
-    texts shaped like empirical reports.
+  purpose: acquire academic scholarly articles via OpenAlex (a discipline/OA
+    filter, argumentative subfields by default) + CORE (full text) into the
+    scholarly_article impostor pool (the population baseline argmove_profile
+    profiles), skipping texts shaped like empirical reports.
   use_when:
   - building the scholarly_article population baseline from open-access
     argumentative-discipline articles
   do_not_use_when:
   - no CORE api key is available (the run stops with exit 2 before any request)
-  - the preset's subfields do not fit the target role (pick another --preset or
-    replace it with --openalex-filter, and check hit counts with --dry-run)
+  - the default subfields do not fit the target role (replace them with
+    --openalex-filter, and check hit counts with --dry-run)
   inputs:
     target: OpenAlex works API (keyless) + CORE v3 search API (keyed)
-    keys: CORE key required (--api-key or $CORE_API_KEY; without one the run stops before any request); optional OpenAlex key from $OPENALEX_API_KEY only, sent as the api_key parameter; both kept out of stored URLs and redacted from stderr
-    preset: argumentative by default (primary subfield in philosophy, law, political science, public administration, history, history and philosophy of science, literature, classics, religious studies or cultural studies; English CC-licensed articles with a repository copy; --until defaults to 2022-10-31); social-sciences-domain restores the earlier whole-domain filter (until 2021-12-31)
-    empirical_shape: skip by default (two or more Methods/Results-type headings, or dense p-values and confidence intervals backed by three test statistics or by both kinds); keep turns the screen off under either preset
+    keys: CORE key required (--api-key or $CORE_API_KEY; without one the run stops before any request); optional OpenAlex key from $OPENALEX_API_KEY only, sent as the api_key parameter; both kept out of stored URLs and never printed
+    openalex_filter: argumentative by default (primary subfield in philosophy, law, political science, public administration, history, history and philosophy of science, literature, classics, religious studies or cultural studies; English CC-licensed articles with a repository copy; --until defaults to 2022-10-31); --openalex-filter replaces it, and its help gives the earlier whole-domain filter
+    empirical_shape: skip by default (two or more Methods/Results-type headings, or dense p-values and confidence intervals backed by three test statistics or by both kinds); keep turns the screen off, whichever filter is used
   outputs:
     schema_version: '1.0'
     artifacts:
     - impostor .txt + .meta.json under ai-prose-baselines-private/impostors/<register>/<persona>/
-    - sidecar openalex_selection (preset, whether --openalex-filter replaced it, the exact filter sent, screen mode)
+    - sidecar openalex_selection (the exact filter sent, screen mode)
     - draft_manifest.jsonl (corpus_role impostor)
     exit_codes: 0 complete; 1 incomplete (CORE 429 or outage stop, placeholder stop, failed OpenAlex page) or nothing matched; 2 missing or refused CORE key
   compute:

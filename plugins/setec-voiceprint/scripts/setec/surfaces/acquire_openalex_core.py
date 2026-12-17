@@ -9,28 +9,27 @@ not argument-shaped. So:
   Stage 1 (OpenAlex, keyless): the precise filter — discipline (primary
     topic subfield), open-access, publication-date window, not-retracted,
     type article, language — yielding candidate works with DOIs. The
-    filter comes from a named ``--preset`` (default ``argumentative``, the
-    argscope_scholarly_article pool; ``social-sciences-domain`` is the
-    pre-VP-ARC2 filter) unless ``--openalex-filter`` replaces it.
+    default filter selects argument-shaped subfields for the
+    argscope_scholarly_article pool; ``--openalex-filter`` replaces it (its
+    help shows the pre-VP-ARC2 whole-Social-Sciences filter).
   Stage 2 (CORE, keyed): deliver the extracted ``fullText`` by DOI. CORE
     fullText is plain text, so there is no PDF/OCR and no HTML parsing.
   Screen: a fetched text whose shape is an empirical report (two or more
     Methods/Results-type headings, or a dense run of p-values and
     confidence intervals backed by three test statistics or by both kinds) is
     skipped as ``empirical-shape`` with its counts; ``--empirical-shape
-    keep`` turns the screen off. The screen applies under either preset.
+    keep`` turns the screen off, whichever filter is used.
 
-The sidecar's ``openalex_selection`` records the preset, whether
-``--openalex-filter`` replaced it, the exact filter sent (with the date
-window) and the screen mode.
+The sidecar's ``openalex_selection`` records the exact filter sent (with the
+date window) and the screen mode.
 
 Works that OpenAlex surfaces but CORE has no full text for are skipped
 (``no-fulltext``). CORE's keyless placeholder text ("Not available for
 public API users.") is skipped as ``core-public-placeholder``, and the run
 stops after ``CORE_PLACEHOLDER_STOP`` of them without real full text in
 between. An HTTP 429 from CORE is retried for the same DOI after an
-exponential backoff (``--core-backoff-seconds``, doubling); after
-``--core-max-429`` consecutive 429s the DOI is skipped as
+exponential backoff (``CORE_BACKOFF_SECONDS``, doubling); after
+``CORE_MAX_429`` consecutive 429s the DOI is skipped as
 ``core-rate-limited`` and the run stops with exit 1. HTTP 401/403 from
 CORE (``core-auth-failed``) stops the run with exit 2. A network error or
 HTTP 5xx is ``core-unavailable``, and ``CORE_UNAVAILABLE_STOP`` of them in a
@@ -47,8 +46,9 @@ could be acquired. OpenAlex takes an optional key from
 ``$OPENALEX_API_KEY`` only (no flag, so it stays out of shell history),
 sent as the documented ``api_key`` query parameter. Both keys are added
 only at the fetch boundary; the stored ``source_url`` is the clean DOI
-URL, so a credential never lands in the corpus manifest, and both are
-redacted from anything this run writes to stderr or the summary.
+URL, so a credential never lands in the corpus manifest. Neither key is
+printed: the shared fetcher's error lines carry no query string, and this
+script never prints a keyed URL.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/
 <register>/<persona>/`` and the privacy guard refuses paths outside any
@@ -63,12 +63,11 @@ Usage:
         --register scholarly_article \\
         --consent-status cc_licensed \\
         --era pre_chatgpt \\
-        --preset argumentative \\
         --since 2010-01-01 \\
         --min-words 3000 --max-items 500
 
-(``--until`` defaults to the preset's cutoff: 2022-11-30 for
-``argumentative``.)
+(``--until`` defaults to 2022-10-31, the last day of the ``pre_chatgpt``
+era.)
 
 See ``internal/SPEC_acquire_openalex_core.md`` for design context.
 """
@@ -79,7 +78,6 @@ import argparse
 import datetime as _dt
 import json
 import os
-import contextlib
 import re
 import sys
 import time
@@ -93,7 +91,7 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_openalex_core"
-# 1.1: the sidecar records the OpenAlex selection (preset, filter, screen).
+# 1.1: the sidecar records the OpenAlex selection (filter, screen).
 # The emitted text is unchanged from 1.0.
 SCRAPER_VERSION = "1.1"
 
@@ -105,12 +103,13 @@ DEFAULT_SINCE = "2000-01-01"
 # on 2022-11-30. OpenAlex stores a year-only date as January 1, so a 2022
 # work with no month can still fall inside the window.
 DEFAULT_UNTIL = "2022-10-31"
-LEGACY_UNTIL = "2021-12-31"
 PAGE_SIZE = 100
 MAX_PAGES = 10000
 OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
-DEFAULT_CORE_BACKOFF_SECONDS = 30.0
-DEFAULT_CORE_MAX_429 = 3
+# First wait after a CORE HTTP 429, doubled on each consecutive 429; after
+# CORE_MAX_429 in a row the run stops.
+CORE_BACKOFF_SECONDS = 30.0
+CORE_MAX_429 = 3
 # Consecutive keyless-placeholder responses before the run stops: the key in
 # use evidently does not unlock full text, so nothing will be acquired. Only
 # real full text resets the count (a no-record answer does not).
@@ -149,12 +148,13 @@ ARGUMENTATIVE_SUBFIELDS: dict[int, str] = {
     3321: "Public Administration",
 }
 
-# ``argumentative``: English-language journal articles (``type:article``
-# excludes the separate review, editorial, letter, erratum, paratext and
-# dataset types) whose primary topic is in an argumentative subfield, that
-# are OA under a CC license, and that have an OA copy in a repository, the
-# copies CORE harvests and serves as fullText.
-ARGUMENTATIVE_FILTER = ",".join([
+# The default, for the argscope_scholarly_article impostor role this acquirer
+# builds: English-language journal articles (``type:article`` excludes the
+# separate review, editorial, letter, erratum, paratext and dataset types)
+# whose primary topic is in an argumentative subfield, that are OA under a CC
+# license, and that have an OA copy in a repository, the copies CORE
+# harvests and serves as fullText.
+DEFAULT_OPENALEX_FILTER = ",".join([
     "primary_topic.subfield.id:" + "|".join(str(i) for i in ARGUMENTATIVE_SUBFIELDS),
     "type:article",
     "language:en",
@@ -164,30 +164,14 @@ ARGUMENTATIVE_FILTER = ",".join([
     "is_retracted:false",
 ])
 
-# ``social-sciences-domain``: the filter used before VP-ARC2 (the whole Social
-# Sciences domain, id 2, which includes empirical psychology, business and
-# economics).
+# The filter used before VP-ARC2 (the whole Social Sciences domain, id 2,
+# which includes empirical psychology, business and economics). The
+# --openalex-filter help shows it, so the earlier pool can be reproduced.
 LEGACY_OPENALEX_FILTER = (
     "primary_topic.domain.id:2,is_oa:true,"
     f"{_CC_LICENSE_TERM},"
     "type:article,is_retracted:false"
 )
-
-
-@dataclass(frozen=True)
-class Preset:
-    openalex_filter: str
-    until: str
-
-
-PRESETS: dict[str, Preset] = {
-    "argumentative": Preset(ARGUMENTATIVE_FILTER, DEFAULT_UNTIL),
-    "social-sciences-domain": Preset(LEGACY_OPENALEX_FILTER, LEGACY_UNTIL),
-}
-# The default serves the argscope_scholarly_article impostor role, the pool
-# this acquirer builds.
-DEFAULT_PRESET = "argumentative"
-DEFAULT_OPENALEX_FILTER = PRESETS[DEFAULT_PRESET].openalex_filter
 
 # ---- Empirical-shape screen ----------------------------------------
 #
@@ -277,12 +261,7 @@ class ProcessOptions:
     strip_aggressive: bool
     acquired_via: str
     openalex_api_key: str = ""
-    core_backoff_seconds: float = DEFAULT_CORE_BACKOFF_SECONDS
-    core_max_429: int = DEFAULT_CORE_MAX_429
-    preset: str = DEFAULT_PRESET
     empirical_shape: str = "skip"   # "skip" | "keep"
-    # True when --openalex-filter replaced the preset's filter.
-    filter_overridden: bool = False
 
 
 class CoreSkip(Exception):
@@ -293,43 +272,9 @@ class CoreSkip(Exception):
         super().__init__(reason)
 
 
-# ---- Secret redaction ---------------------------------------------
-
-
-def _redact(text: str, secrets: Iterable[str]) -> str:
-    for secret in secrets:
-        if secret:
-            for form in {secret, urllib.parse.quote_plus(secret), urllib.parse.quote(secret, safe="")}:
-                text = text.replace(form, "[REDACTED]")
-    return text
-
-
-class _RedactingStream:
-    """Stream proxy that masks secrets in everything written through it.
-
-    The shared fetcher prints the full request URL on a network error, and
-    the URL carries the api_key query parameter.
-    """
-
-    def __init__(self, stream: Any, secrets: list[str]) -> None:
-        self._stream = stream
-        self._secrets = secrets
-
-    def write(self, text: str) -> int:
-        return self._stream.write(_redact(text, self._secrets))
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._stream, name)
-
-
-@contextlib.contextmanager
-def _stderr_redacting(secrets: list[str]) -> Iterator[None]:
-    original = sys.stderr
-    sys.stderr = _RedactingStream(original, [s for s in secrets if s])
-    try:
-        yield
-    finally:
-        sys.stderr = original
+class DiscoveryStopped(Exception):
+    """An OpenAlex page failed, so discovery did not reach the end of the
+    window; the message says which page and why."""
 
 
 # ---- URL + parse helpers ------------------------------------------
@@ -386,21 +331,15 @@ def _core_doi_search_url(doi: str) -> str:
 # ---- Stage 1: OpenAlex discovery ----------------------------------
 
 
-@dataclass
-class DiscoveryStatus:
-    """Why OpenAlex discovery ended early; empty when it ran to the end."""
-    stopped: str = ""
-
-
 def _iter_openalex(
     filter_str: str, fetcher: ac.Fetcher, api_key: str = "",
-    status: DiscoveryStatus | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Yield OpenAlex works, following cursor pagination, bounded by MAX_PAGES.
 
     A non-empty ``api_key`` is added as the ``api_key`` query parameter at
-    the fetch boundary only. A failed or unparseable page ends discovery and
-    is recorded in ``status`` so the caller can report an incomplete run.
+    the fetch boundary only. A failed or unparseable page raises
+    ``DiscoveryStopped``, so a caller cannot take it for the end of the
+    window.
     """
     cursor: str | None = "*"
     pages = 0
@@ -410,21 +349,17 @@ def _iter_openalex(
             url = _add_query(url, api_key=api_key)
         result = fetcher.fetch(url)
         if not result.ok or not result.text:
-            # Say why discovery ended (e.g. 429 once the keyless daily budget
-            # is spent); the URL is not printed because it may carry the key.
-            reason = f"OpenAlex returned HTTP {result.status} on page {pages + 1}"
-            sys.stderr.write(f"  {reason}; discovery stopped.\n")
-            if status is not None:
-                status.stopped = reason
-            return
+            # For example 429 once the keyless daily budget is spent. The URL
+            # is not in the message because it may carry the key.
+            raise DiscoveryStopped(
+                f"OpenAlex returned HTTP {result.status} on page {pages + 1}"
+            )
         try:
             data = json.loads(result.text)
         except json.JSONDecodeError:
-            reason = f"OpenAlex page {pages + 1} was not valid JSON"
-            sys.stderr.write(f"  {reason}; discovery stopped.\n")
-            if status is not None:
-                status.stopped = reason
-            return
+            raise DiscoveryStopped(
+                f"OpenAlex page {pages + 1} was not valid JSON"
+            ) from None
         results = data.get("results") or []
         for work in results:
             yield work
@@ -438,7 +373,7 @@ def _iter_openalex(
 def windowed_filter(options: ProcessOptions) -> str:
     """The exact OpenAlex filter sent: the selection plus the date window."""
     since = options.since or ac.parse_iso_date(DEFAULT_SINCE)
-    until = options.until or ac.parse_iso_date(PRESETS[options.preset].until)
+    until = options.until or ac.parse_iso_date(DEFAULT_UNTIL)
     return (
         f"{options.openalex_filter}"
         f",from_publication_date:{since.isoformat()}"
@@ -448,14 +383,12 @@ def windowed_filter(options: ProcessOptions) -> str:
 
 def discover_items(
     options: ProcessOptions, fetcher: ac.Fetcher,
-    status: DiscoveryStatus | None = None,
 ) -> Iterable[ItemMeta]:
     """Iterate OpenAlex works under the discipline/OA/year filter; yield the
-    ones that carry a DOI (required for the CORE full-text join)."""
+    ones that carry a DOI (required for the CORE full-text join). Raises
+    ``DiscoveryStopped`` if a page fails."""
     filter_str = windowed_filter(options)
-    for work in _iter_openalex(
-        filter_str, fetcher, options.openalex_api_key, status,
-    ):
+    for work in _iter_openalex(filter_str, fetcher, options.openalex_api_key):
         doi = _bare_doi(work.get("doi") or "")
         if not doi:
             continue  # no DOI → can't join to CORE
@@ -691,8 +624,6 @@ def process_one_item(
 def selection_record(options: ProcessOptions) -> dict[str, Any]:
     """The OpenAlex selection behind a run, for the sidecar (no credentials)."""
     return {
-        "preset": options.preset,
-        "filter_overridden": options.filter_overridden,
         "filter": windowed_filter(options),
         "empirical_shape": options.empirical_shape,
     }
@@ -704,7 +635,7 @@ def emit_piece(
     """Write piece + sidecar + manifest entry. No-op for dry-run.
 
     The sidecar's ``openalex_selection`` records how the work was chosen, so
-    pools built under different presets or filters can be told apart.
+    pools built under different filters can be told apart.
     """
     if options.dry_run:
         sys.stderr.write(
@@ -747,30 +678,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         "Required: without a key the run stops before any "
                         "request. The optional OpenAlex key is read from "
                         f"${OPENALEX_KEY_ENV} only.")
-    p.add_argument("--core-backoff-seconds", type=float,
-                   default=DEFAULT_CORE_BACKOFF_SECONDS,
-                   help="First wait after a CORE HTTP 429, doubled on each "
-                        "consecutive 429 (default: "
-                        f"{DEFAULT_CORE_BACKOFF_SECONDS:g}).")
-    p.add_argument("--core-max-429", type=int, default=DEFAULT_CORE_MAX_429,
-                   help="Stop the run after this many consecutive CORE HTTP "
-                        f"429 responses (default: {DEFAULT_CORE_MAX_429}).")
-    p.add_argument("--preset", choices=sorted(PRESETS), default=DEFAULT_PRESET,
-                   help="Named OpenAlex discovery filter and --until default "
-                        f"(default: {DEFAULT_PRESET}). 'argumentative': "
-                        "English CC-licensed articles in philosophy, law, "
-                        "political science, public administration, history "
-                        "and humanities subfields, with a repository full-text "
-                        f"copy, until {DEFAULT_UNTIL}. 'social-sciences-domain': "
-                        "the earlier whole-Social-Sciences-domain filter, "
-                        f"until {LEGACY_UNTIL}. The empirical-shape screen "
-                        "applies under either preset; add --empirical-shape "
-                        "keep to reproduce a pre-VP-ARC2 pool exactly. The "
-                        "sidecar records the preset and filter used.")
-    p.add_argument("--openalex-filter", default=None,
-                   help="OpenAlex filter string that replaces the preset's "
-                        "(the date window is still appended from "
-                        "--since/--until). Verify hit counts with --dry-run.")
+    p.add_argument("--openalex-filter", default=DEFAULT_OPENALEX_FILTER,
+                   help="OpenAlex filter string (the date window is appended "
+                        "from --since/--until; verify hit counts with "
+                        "--dry-run). The default keeps English CC-licensed "
+                        "articles in philosophy, law, political science, "
+                        "public administration, history and humanities "
+                        "subfields, with a repository full-text copy. The "
+                        "pre-VP-ARC2 pool used "
+                        f"'{LEGACY_OPENALEX_FILTER}' with --until 2021-12-31 "
+                        "and --empirical-shape keep. The sidecar records the "
+                        "filter sent.")
     p.add_argument("--empirical-shape", choices=["skip", "keep"],
                    default="skip",
                    help="'skip' (default) drops a fetched text shaped like an "
@@ -814,9 +732,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     # Date window + caps.
     p.add_argument("--since", default=DEFAULT_SINCE,
                    help=f"Inclusive lower-bound date (default: {DEFAULT_SINCE}).")
-    p.add_argument("--until", default=None,
-                   help="Inclusive upper-bound date (default: the preset's; "
-                        f"{DEFAULT_UNTIL} for {DEFAULT_PRESET}).")
+    p.add_argument("--until", default=DEFAULT_UNTIL,
+                   help=f"Inclusive upper-bound date (default: {DEFAULT_UNTIL}, "
+                        "the last day of the pre_chatgpt era).")
     p.add_argument("--max-items", type=int, default=500,
                    help="Maximum articles to acquire (default: 500).")
     p.add_argument("--min-words", type=int, default=3000,
@@ -858,8 +776,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def parse_options(args: argparse.Namespace) -> ProcessOptions:
     core_api_key = args.api_key or os.environ.get("CORE_API_KEY") or ""
-    preset = PRESETS[args.preset]
-    until = args.until or preset.until
 
     if args.output_dir:
         output_dir = Path(args.output_dir).expanduser()
@@ -884,8 +800,8 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         consent_status=args.consent_status,
         era=args.era,
         since=ac.parse_iso_date(args.since) if args.since else None,
-        until=ac.parse_iso_date(until),
-        openalex_filter=args.openalex_filter or preset.openalex_filter,
+        until=ac.parse_iso_date(args.until) if args.until else None,
+        openalex_filter=args.openalex_filter or DEFAULT_OPENALEX_FILTER,
         core_api_key=core_api_key,
         output_dir=output_dir,
         manifest_path=manifest_path,
@@ -897,14 +813,7 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         strip_aggressive=args.strip_aggressive,
         acquired_via=acquired_via,
         openalex_api_key=os.environ.get(OPENALEX_KEY_ENV, "").strip(),
-        core_backoff_seconds=max(0.0, float(getattr(
-            args, "core_backoff_seconds", DEFAULT_CORE_BACKOFF_SECONDS,
-        ))),
-        core_max_429=max(1, int(getattr(args, "core_max_429", DEFAULT_CORE_MAX_429))),
-        preset=args.preset,
         empirical_shape=args.empirical_shape,
-        filter_overridden=bool(args.openalex_filter)
-        and args.openalex_filter != preset.openalex_filter,
     )
 
 
@@ -938,13 +847,10 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         draft_manifest_path=str(options.manifest_path) if not args.dry_run else None,
         output_dir=str(options.output_dir),
     )
-    secrets = [options.core_api_key, options.openalex_api_key]
 
     sys.stderr.write(
         f"Acquiring scholarly articles ({options.since}..{options.until}) "
         f"into {options.output_dir}\n"
-        f"OpenAlex preset: {options.preset}"
-        f"{' (filter replaced by --openalex-filter)' if options.filter_overridden else ''}\n"
         f"OpenAlex filter: {options.openalex_filter}\n"
         f"Empirical-shape screen: {options.empirical_shape}\n"
         f"OpenAlex api key: {'set' if options.openalex_api_key else 'not set'}"
@@ -957,7 +863,6 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
     consecutive_unavailable = 0
     stop_reason = ""
     stop_code = 1
-    discovery = DiscoveryStatus()
 
     def fetch_with_backoff(item: ItemMeta) -> tuple[str, str, str, _dt.date | None] | None:
         """extract_one, retrying the same DOI after a backoff on HTTP 429.
@@ -994,7 +899,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 if skip.reason == "core-rate-limited":
                     consecutive_unavailable = 0
                     consecutive_429 += 1
-                    if consecutive_429 >= options.core_max_429:
+                    if consecutive_429 >= CORE_MAX_429:
                         summary.skipped_network_error += 1
                         summary.log_skip(
                             reason=skip.reason, url=item.locator,
@@ -1005,7 +910,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                             "in a row"
                         )
                         return None
-                    delay = options.core_backoff_seconds * 2 ** (consecutive_429 - 1)
+                    delay = CORE_BACKOFF_SECONDS * 2 ** (consecutive_429 - 1)
                     sys.stderr.write(
                         f"  CORE rate limited (HTTP 429); backing off "
                         f"{delay:g}s before retrying {item.locator}\n"
@@ -1028,7 +933,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 summary.skipped_parse_error += 1
                 summary.log_skip(
                     reason="extract-error", url=item.locator,
-                    detail=_redact(f"{type(exc).__name__}: {exc}", secrets),
+                    detail=f"{type(exc).__name__}: {exc}",
                 )
                 return None
             consecutive_429 = 0
@@ -1039,8 +944,8 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
                 consecutive_placeholder = 0
             return extracted
 
-    with _stderr_redacting(secrets):
-        for item in discover_items(options, fetcher, discovery):
+    try:
+        for item in discover_items(options, fetcher):
             if summary.acquired >= options.max_items or stop_reason:
                 break
             extracted = fetch_with_backoff(item)
@@ -1053,10 +958,11 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             )
             if piece is not None:
                 emit_piece(piece, options=options, summary=summary)
-
-    if not stop_reason and discovery.stopped:
-        # Discovery ended on a failed page, so the window is not exhausted.
-        stop_reason = f"{discovery.stopped}; discovery did not reach the end"
+    except DiscoveryStopped as stopped:
+        # A failed page, so the window is not exhausted. A CORE stop that
+        # came first keeps its reason and exit code.
+        if not stop_reason:
+            stop_reason = f"{stopped}; discovery did not reach the end"
     if stop_reason:
         sys.stderr.write(f"Stopped early: {stop_reason}.\n")
     sys.stderr.write("\n" + summary.render_stderr())
