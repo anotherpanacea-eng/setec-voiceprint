@@ -32,6 +32,7 @@
       "candidate impostor .txt + .meta.json per report under ai-prose-baselines-private/impostors/<register>/<persona>/",
       "draft reference-pool manifest JSONL (corpus_role impostor; register policy_analysis; persona gao; source = rendition URL; source_id = GovInfo package id)"
     ],
+    "cleaning_guard": "a report whose cleaning removes more than 40% of its extracted words, or all of them, is refused (over-cleaned) and the run exits 1",
     "schema_version": "1.0"
   },
   "purpose": "stage GAO reports from the GovInfo GAOREPORTS archive as a labelled policy-analysis impostor source (persona gao), with testimony, correspondence, briefing reports, fact sheets and legal decisions excluded, front and back matter, staff contacts, cited footnotes and page furniture dropped, and hard wraps reflowed.",

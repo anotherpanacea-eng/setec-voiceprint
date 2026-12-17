@@ -26,6 +26,7 @@ entries:
     - candidate impostor .txt + .meta.json per report under ai-prose-baselines-private/impostors/<register>/<persona>/
     - draft reference-pool manifest JSONL (corpus_role impostor; register policy_analysis;
       persona gao; source = rendition URL; source_id = GovInfo package id)
+    cleaning_guard: a report whose cleaning removes more than 40% of its extracted words, or all of them, is refused (over-cleaned) and the run exits 1
   compute:
     tier: acquisition
     cost_note: network-bound; one published listing per year in the window, then

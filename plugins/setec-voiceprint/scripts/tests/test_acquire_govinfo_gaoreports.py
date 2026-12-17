@@ -497,6 +497,9 @@ def test_long_agency_letter_is_dropped_wherever_it_starts():
     # the GAO prose under it went too.
     (["Appendix I: Comments from the Department of Widgets"],
      "APPENDIX II: OBJECTIVES, SCOPE, AND METHODOLOGY"),
+    # Confirmation review: nor did one wrapped right after its colon.
+    (["Appendix I: Comments from the Department of Widgets"],
+     "Appendix II:\nObjectives, Scope, and Methodology"),
 ])
 def test_agency_letter_bounds_survive_wraps_and_capitals(heading, next_heading):
     agency = textwrap.wrap(
@@ -533,6 +536,32 @@ def test_contents_copyright_and_back_matter_removed():
     assert result.text.startswith("Letter\n\nThe sprocket program")
 
 
+def test_kept_contents_page_cannot_erase_the_body():
+    """Confirmation review, P1: a contents page with no recognized end is
+    kept, and its "Appendix II: Comments from ... 32" entry opened a section
+    that ran over the whole letter to the next appendix heading (29 body
+    paragraphs in, none out, exit 0). While the contents page is kept, a
+    listed appendix cannot be told from the appendix itself."""
+    body = _paragraphs("widget", 6)
+    raw = "\n".join([
+        "Contents", "",
+        "Results in Brief                                              3",
+        "Appendix I: Objectives, Scope, and Methodology               30",
+        "Appendix II: Comments from the Department of Widgets         32", "",
+        "March 2, 2005", "",
+        *[line for para in body for line in textwrap.wrap(para, 66) + [""]],
+        "Appendix I: Objectives, Scope, and Methodology", "",
+        "We reviewed widget grant files in four regions.", "",
+        "Appendix II: Comments from the Department of Widgets", "",
+        "Thank you for the opportunity to review the draft report.",
+    ])
+    result = gao.clean_gao_text(raw, ["GAO-05-1234"])
+    assert result.stats["contents_status"] == "unbounded_retained"
+    paras = result.text.split("\n\n")
+    for para in body + ["We reviewed widget grant files in four regions."]:
+        assert para in paras
+
+
 def test_gao_o_bullets_stay_separate_list_items():
     """GAO's "o" bullets break like glyph bullets, even after a line ending
     in "and", and table rows are not glued onto the last item."""
@@ -566,15 +595,33 @@ def test_structured_html_keeps_one_paragraph_per_block():
     assert gao.clean_gao_text(text, [], wrapped=wrapped).text.split("\n\n") == blocks
 
 
-def test_structured_html_keeps_inline_numbers():
+@pytest.mark.parametrize("gap", [" ", "\n"])
+def test_structured_html_keeps_inline_numbers(gap):
     """Review: each inline element came out as a line of its own, so "60"
     and the "2" of "CO2" were dropped as page numbers ("The agency reported
-    that states and CO mattered.")."""
-    html = ("<html><body><p>The agency reported that <b>60</b> states and "
+    that states and CO mattered."). Confirmation review: source newlines
+    around "<b>60</b>" inside the paragraph still dropped the 60."""
+    html = (f"<html><body><p>The agency reported that{gap}<b>60</b>{gap}states and "
             "CO<sub>2</sub> mattered.</p></body></html>")
     text, wrapped = gao.rendition_text(html)
     assert gao.clean_gao_text(text, [], wrapped=wrapped).text == (
         "The agency reported that 60 states and CO2 mattered.")
+
+
+def test_structured_html_agency_heading_wrapped_with_br_is_dropped():
+    """Confirmation review: a heading wrapped with <br> reached the cleaner
+    as two paragraphs, so the agency letter under it was kept as GAO prose.
+    A <br> inside a block is a space."""
+    body = _paragraphs("widget", 3)
+    html = ("<html><body>" + "".join(f"<p>{p}</p>" for p in body)
+            + "<h2>Appendix II: Comments from<br>the Department of Widgets</h2>"
+            + "<p>Thank you for the opportunity to review the draft report.</p>"
+            + "<h2>Appendix III: Objectives, Scope, and Methodology</h2>"
+            + "<p>We reviewed widget grant files in four regions.</p></body></html>")
+    text, wrapped = gao.rendition_text(html)
+    assert gao.clean_gao_text(text, [], wrapped=wrapped).text.split("\n\n") == body + [
+        "Appendix III: Objectives, Scope, and Methodology",
+        "We reviewed widget grant files in four regions."]
 
 
 def test_abbreviation_list_ends_at_its_first_non_entry():
@@ -610,6 +657,28 @@ def test_footnote_above_a_page_footer_is_dropped():
     assert "See the source" not in result.text
     assert result.stats["footnote_lines_dropped"] == 1
     assert result.text.split("\n\n")[-1] == "12 States reported their outcomes late."
+
+
+@pytest.mark.parametrize("citing", [
+    "The audit results are in table II.12 and reflect current data.",
+    "The audit results in figure II.12 (GAO analysis) reflect current data.",
+    "The audit applied 29 C.F.R. 1910.12 to each of the records.",
+], ids=["table", "figure", "regulation"])
+def test_numbered_label_is_no_footnote_evidence(citing):
+    """Confirmation review, P1: "table II.12" read as the page citing
+    footnote 12, so every line from "12 States" down to the footer was cut.
+    A table, figure or appendix number (II.12) or a section number is not a
+    footnote reference: a reference follows a lowercase word, a closing quote
+    or bracket, or a year, and the next sentence follows it."""
+    lines = [citing,
+             "Of the jurisdictions submitting records,",
+             "12 States reported material discrepancies.",
+             "We found that the agency did not investigate these reports."]
+    result = gao.clean_gao_text(
+        "\n".join(lines + ["Page 4    GAO-05-1234 Widget Grants"]), ["GAO-05-1234"])
+    assert result.stats["footnote_lines_dropped"] == 0
+    for line in lines:
+        assert line in result.text
 
 
 # ------------------- URLs and key handling ------------------------
@@ -764,20 +833,24 @@ def test_torn_manifest_row_is_repaired_without_refetch(tmp_path):
                    for u in fetcher.fetched_urls)
 
 
-def test_rerun_retries_a_failed_year_instead_of_refilling_another(tmp_path):
+@pytest.mark.parametrize("failed", ["2004", "2003"])
+def test_rerun_retries_a_failed_year_instead_of_refilling_another(tmp_path, failed):
     """Review: with --max-items 2, 2003 took its one report and the 2004
     listing answered 503 (exit 1). The identical rerun took a second 2003
-    report, met the target, never read 2004 again and exited 0."""
+    report, met the target, never read 2004 again and exited 0.
+    Confirmation review: with the 2003 listing failing instead, 2004 took
+    both places in the first run, so the rerun made no request at all. A
+    failed year keeps its share."""
     mapping = fixture_url_map()
-    p2004 = gao._keyed(gao._published_url("2004-01-01", "2004-12-31"), KEY)
-    mapping[p2004] = _status(p2004, 503)
+    listing = gao._keyed(gao._published_url(f"{failed}-01-01", f"{failed}-12-31"), KEY)
+    mapping[listing] = _status(listing, 503)
     out = private_dir(tmp_path)
     assert run_into(out, fetcher=make_fetcher(mapping), max_items=2) == 1
     fetcher = make_fetcher()
     assert run_into(out, fetcher=fetcher, max_items=2) == 0
     years = sorted(e["date_written"][:4] for e in read_manifest(out / "draft_manifest.jsonl"))
     assert years == ["2003", "2004"]
-    assert p2004 in fetcher.fetched_urls
+    assert listing in fetcher.fetched_urls
 
 
 def test_text_orphaned_by_an_interrupted_write_is_replaced(tmp_path):
@@ -1007,6 +1080,33 @@ def test_zero_output_fails_unless_allowed(tmp_path):
     out = private_dir(tmp_path)
     assert run_into(out, min_words=100000) == 1
     assert run_into(out, min_words=100000, allow_empty=True) == 0
+
+
+@pytest.mark.parametrize("edit,detail", [
+    # A back-matter heading after the first page runs to the end of the text.
+    (lambda text: text.replace("\f", "\fRelated GAO Products\n\n", 1), "cleaning removed"),
+    (lambda text: "Bibliography\n\n" + text, "cleaning left no text"),
+], ids=["most-words-removed", "nothing-left"])
+def test_an_over_cleaned_report_is_refused_and_the_run_exits_1(tmp_path, edit, detail):
+    """Over-cleaning guard (the shared acquisition_core.over_cleaning): a
+    report whose cleaning removes more than 40% of its extracted words, or
+    all of them, has more likely lost body prose than shed that much
+    furniture. It is skipped as over-cleaned, the other reports are still
+    written, and the run exits 1."""
+    mapping = fixture_url_map()
+    pid = "GAOREPORTS-GAO-03-106"
+    url = gao._keyed(f"{API}/packages/{pid}/htm", KEY)
+    mapping[url] = _text(url, _pre_html(edit(
+        _wrapped_report("GAO-03-106", "Sprocket Loans", "sprocket", 6))))
+    out = private_dir(tmp_path)
+    report = out / "summary.json"
+    assert run_into(out, fetcher=make_fetcher(mapping), out=str(report)) == 1
+    [skip] = [s for s in json.loads(report.read_text(encoding="utf-8"))["skip_log"]
+              if pid in s["url"]]
+    assert skip["reason"] == "over-cleaned"
+    assert skip["detail"].startswith(detail)
+    assert sorted(e["source_id"] for e in read_manifest(out / "draft_manifest.jsonl")) == [
+        "GAOREPORTS-GAO-03-101", "GAOREPORTS-GAO-04-201", "GAOREPORTS-GAO-04-202"]
 
 
 def test_cli_defaults_and_required_flag():

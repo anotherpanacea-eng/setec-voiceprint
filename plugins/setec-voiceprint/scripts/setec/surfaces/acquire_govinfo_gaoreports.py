@@ -24,7 +24,8 @@ Selection:
 * The published-date window is walked **one calendar year at a time** with
   a per-year cap, so a capped pull spreads across the archive instead of
   exhausting the first year the API returns. The default cap carries a
-  thin year's shortfall forward to the later years.
+  thin year's shortfall forward to the later years; a year whose listing
+  failed keeps its share.
 
 Extraction prefers the report's text/HTML rendition and falls back to the
 PDF text layer. Cleaning follows the rendition's real layout (trimmed live
@@ -36,8 +37,13 @@ paragraphs and the signature; footnotes the page cites, above a page
 footer; and rule lines with their outline tags, folios, running heads and
 markers. Hard wraps are then
 reflowed into paragraphs by the shared ``acquisition_core.reflow_hard_wraps``,
-and the sidecar records the shared ``paragraph_qc`` counts. The recognizers
-are documented in ``references/acquire-govinfo-gaoreports-boundaries.md``.
+and the sidecar records the shared ``paragraph_qc`` counts. The footnote,
+appendix and agency-letter recognizers remove text only on strong evidence
+and keep anything ambiguous. The recognizers are documented in
+``references/acquire-govinfo-gaoreports-boundaries.md``. A report whose
+cleaning removes more than 40% of its extracted words, or all of them (the
+shared ``acquisition_core.over_cleaning`` guard), is refused as
+``over-cleaned``.
 
 Rate limits and failures: an HTTP 429 is retried for the same URL after a
 backoff that doubles each time; after ``--max-429`` consecutive 429s the run
@@ -45,7 +51,7 @@ stops. Five consecutive network errors or 5xx answers also stop it, and an
 HTTP 401/403 stops it at once with exit 2. A stopped run, or one in which
 any year listing failed or answered without a ``packages`` list, exits 1
 even if it acquired reports: the window was not exhausted, and a rerun
-resumes.
+resumes. A run that refused a report as over-cleaned also exits 1.
 
 Source shape (GovInfo API, the same services the CHRG acquirer uses):
 
@@ -482,9 +488,11 @@ def rendition_text(payload: str) -> tuple[str, bool]:
 
     GovInfo text renditions wrap the report in ``<pre>``; that whitespace is
     preserved verbatim (column layout is evidence for table detection). Other
-    HTML goes through the shared extractor, with inline elements unwrapped
-    first, and is treated as already paragraph-per-line. Plain text is
-    returned as-is.
+    HTML goes through the shared extractor and is treated as already
+    paragraph-per-line. Inline elements are unwrapped first, and a ``<br>``
+    or a source newline becomes a space, so each block reaches the cleaner
+    as one line: a wrapped heading stays whole and "<b>60</b>" stays in its
+    sentence. Plain text is returned as-is.
     """
     if not _HTML_SNIFF_RE.search(payload[:8192]):
         return payload, True
@@ -502,7 +510,10 @@ def rendition_text(payload: str) -> tuple[str, bool]:
             tag.decompose()
     for tag in soup.find_all(_INLINE_TAGS):
         tag.unwrap()
-    text, _title = ac.html_to_text(str(soup))
+    for tag in soup.find_all("br"):
+        tag.replace_with(" ")
+    # Outside <pre>, HTML whitespace collapses: a newline is only a space.
+    text, _title = ac.html_to_text(re.sub(r"[ \t\r\n\f]+", " ", str(soup)))
     return text, False
 
 
@@ -598,7 +609,9 @@ _BACK_HEADING_RE = re.compile(
     r"(?i)^(?:(?:Appendix\s+[IVXLC]+:\s*)?" + _BACK_SECTION
     + r"|Appendix\s+[IVXLC]+:\s*" + _COMMENTS_SECTION + r")$"
 )
-_APPENDIX_HEADING_RE = re.compile(r"^(?:Appendix|APPENDIX)\s+[IVXLC]+:\s+\S")
+# It ends a dropped section and is never a signature, so it errs wide:
+# "Appendix III:" alone on its line (a heading wrapped after its colon) counts.
+_APPENDIX_HEADING_RE = re.compile(r"^(?:Appendix|APPENDIX)\s+[IVXLC]+:(?:\s|$)")
 _COPYRIGHT_RE = re.compile(
     r"(?i)^This\s+is\s+a\s+work\s+of\s+the\s+U\.\s?S\.\s+government\s+and\s+is\s+"
     r"not\s+subject\s+to\s+copyright"
@@ -621,10 +634,14 @@ _SIGNOFF_RE = re.compile(
 _GAO_BULLET_RE = re.compile(r"^\s*o\s+(?=\S)")
 # A footnote's first line at the foot of a page: "1 See the source ...".
 _FOOTNOTE_START_RE = re.compile(r"^(\d{1,3})\s+[A-Z\"“'(]")
-# The body's reference to a footnote: its number glued after punctuation
-# that follows a letter, a closing quote or bracket, or a four-digit year
-# ("estimates.1", "September 2004.2"). "2.5" or "$1.50" is not one.
-_FOOTNOTE_REF_LEAD = r"(?:[A-Za-z\"'”’)\]]|(?<!\d)\d{4})[.,;:!?\"'”’)\]]+"
+# The body's reference to a footnote: its number glued to punctuation that
+# follows a lowercase letter, a closing quote or bracket, or a four-digit
+# year, with the next sentence or the end of the page after it ("estimates.1
+# Officials", "September 2004.2"). A label such as "table II.12" or "figure
+# A.3", a decimal ("2.5", "$1.50"), or a number the sentence runs on past is
+# not one.
+_FOOTNOTE_REF_LEAD = r"(?:[a-z\"'”’)\]]|(?<!\d)\d{4})[.,;:!?\"'”’)\]]+"
+_FOOTNOTE_REF_TAIL = r"(?=\s+[^a-z\s]|\s*$)"
 
 FRONT_SEARCH_LINES = 600   # the notice box sits under the abstract and index terms
 BOX_MAX_LINES = 40
@@ -732,7 +749,7 @@ def _back_heading_lines(lines: list[str], i: int) -> int:
     return 0
 
 
-def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
+def _drop_sections(lines: list[str], *, contents_kept: bool) -> tuple[list[str], list[str]]:
     """Drop the cover, abbreviations and back-matter sections: agency comment
     letters, GAO contacts and staff acknowledgments, bibliography, related
     GAO products.
@@ -743,7 +760,9 @@ def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
     (no tagged rules): a back-matter heading anywhere in the text runs to the
     next ``Appendix N:`` (or ``APPENDIX N:``) or back-matter heading, else to
     the end. The contents page, which lists the appendices, is dropped
-    before this step.
+    before this step. When it was kept instead (``contents_kept``: no
+    recognized end), a listed appendix cannot be told from the appendix
+    itself, so the 2000s scan does not run and the back matter stays.
     """
     dropped: list[str] = []
     ranges: list[tuple[int, int]] = []
@@ -760,7 +779,7 @@ def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
                 end = len(lines)
             ranges.append((start, end))
             dropped.append(heading.lower())
-    else:
+    elif not contents_kept:
         i = 0
         while i < len(lines):
             size = _back_heading_lines(lines, i)
@@ -935,8 +954,10 @@ def _pop_footnotes(out: list[str], page_start: int) -> int:
     "1 ..."), with at most ``FOOTNOTE_MAX_CONTINUATION`` wrapped or blank
     lines between two. The cut begins at the earliest start whose number the
     page above it cites, so a body line that opens with a number stays
-    unless the page cites that number. The walk is the CRS legacy route's;
-    the citation may also follow a year ("2004.2").
+    unless the page cites that number. The walk is the CRS legacy route's.
+    The citation must have the reference's own shape (``_FOOTNOTE_REF_LEAD``,
+    ``_FOOTNOTE_REF_TAIL``), so a numbered label such as "table II.12" is no
+    evidence.
     """
     starts: list[tuple[int, int]] = []
     expected: int | None = None
@@ -952,7 +973,8 @@ def _pop_footnotes(out: list[str], page_start: int) -> int:
         else:
             pending += 1
     for cut, n in reversed(starts):
-        if re.search(_FOOTNOTE_REF_LEAD + str(n) + r"(?!\d)", " ".join(out[page_start:cut])):
+        if re.search(_FOOTNOTE_REF_LEAD + str(n) + _FOOTNOTE_REF_TAIL,
+                     " ".join(out[page_start:cut])):
             dropped = sum(1 for line in out[cut:] if not _blank(line))
             del out[cut:]
             return dropped
@@ -1033,7 +1055,8 @@ def clean_gao_text(raw: str, numbers: list[str], *, wrapped: bool = True) -> Cle
     lines, stats["trailer_trimmed"] = _trim_trailer(lines)
     lines, stats["contents_status"], stats["cover_lines_dropped"] = _drop_contents(
         lines, front_cut=stats["front_matter_status"] == "dropped_through_box")
-    lines, stats["sections_dropped"] = _drop_sections(lines)
+    lines, stats["sections_dropped"] = _drop_sections(
+        lines, contents_kept=stats["contents_status"] == "unbounded_retained")
     lines, stats["abbreviation_lines_dropped"] = _drop_abbreviations(lines)
     lines, contact = _drop_contacts(lines)
     stats.update(contact)
@@ -1331,12 +1354,18 @@ def gao_author(date: _dt.date | None) -> str:
 def process_report(
     report: FetchedReport, options: ProcessOptions, summary: ac.RunSummary,
 ) -> tuple[Optional[ac.AcquiredPiece], CleanResult]:
-    """Clean -> preprocess -> word floor -> dedupe. Returns (piece, clean);
-    the piece is ``None`` when the report is refused (logged as a skip)."""
+    """Clean -> over-cleaning guard -> preprocess -> word floor -> dedupe.
+    Returns (piece, clean); the piece is ``None`` when the report is refused
+    (logged as a skip)."""
     rendition = report.rendition
     assert rendition is not None
     locator = rendition.locator
     clean = clean_gao_text(rendition.text, list(report.numbers), wrapped=rendition.wrapped)
+    over_cleaned = ac.over_cleaning(rendition.text, clean.text)
+    if over_cleaned:
+        summary.skipped_parse_error += 1
+        summary.log_skip(reason="over-cleaned", url=locator, detail=over_cleaned)
+        return None, clean
     if len(clean.text) < MIN_RENDITION_CHARS:
         summary.skipped_parse_error += 1
         summary.log_skip(reason="empty-body", url=locator, detail=f"len={len(clean.text)}")
@@ -1569,9 +1598,11 @@ def year_cap(options: ProcessOptions, years_left: int, earlier: int) -> int:
     """Cap for the current year: ``--per-year`` when given, else the target
     left after ``earlier`` reports (the window's earlier years, plus any from
     outside the window) spread over the remaining years, this one included,
-    so a thin year's shortfall moves forward. The counts come from the
-    output directory, so a rerun allocates as one uninterrupted run would: a
-    year whose listing failed gets its share back, not an earlier year."""
+    so a thin year's shortfall moves forward. A year whose listing failed is
+    not thin: ``run`` counts its whole share as placed, so the later years
+    do not take it. The counts come from the output directory, so a rerun
+    allocates as one uninterrupted run would: the failed year gets its share
+    back, not an earlier or a later year."""
     if options.per_year:
         return options.per_year
     return math.ceil(max(0, options.max_items - earlier) / max(1, years_left))
@@ -1639,6 +1670,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             earlier += year_count
             continue
         acquired_before = summary.acquired
+        failures_before = len(listing_failures)
         for ref in iter_year_packages(options, fetcher, year, start, end,
                                       listing_error, guard):
             if guard.stopped:
@@ -1691,7 +1723,11 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             # Stop here: drawing the next package may fetch another page.
             if total >= options.max_items or year_count >= per_year:
                 break
-        earlier += year_count
+        # A failed listing keeps the year's whole share. Released to the
+        # later years, it would let them meet the target, and the rerun
+        # would never read this year again.
+        failed = len(listing_failures) > failures_before
+        earlier += max(year_count, per_year) if failed else year_count
         sys.stderr.write(
             f"  {year}: +{summary.acquired - acquired_before} "
             f"(year total {year_count}/{per_year}, overall {total}/{options.max_items})\n"
@@ -1705,6 +1741,13 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         )
     if stop_reason:
         sys.stderr.write(f"Stopped early: {stop_reason}. A rerun resumes.\n")
+    over_cleaned = sum(s.get("reason") == "over-cleaned" for s in summary.skip_log)
+    if over_cleaned:
+        sys.stderr.write(
+            f"{over_cleaned} report(s) refused as over-cleaned: cleaning removed "
+            f"more than {ac.MAX_CLEANING_LOSS:.0%} of the extracted words or left "
+            "none. See the skip log.\n"
+        )
     for entry in summary.skip_log:
         entry["detail"] = _redact(entry.get("detail", ""), options.api_key)
     sys.stderr.write("\n" + summary.render_stderr())
@@ -1721,6 +1764,8 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         # treat the window as exhausted. A refused key is a configuration
         # error (2).
         return guard.stop_code if guard.stopped else 1
+    if over_cleaned:
+        return 1
     resumed_only = cap_met or any(
         s.get("reason") in ("duplicate-hash", "already-acquired", "manifest-repaired")
         for s in summary.skip_log
