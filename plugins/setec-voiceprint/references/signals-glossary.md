@@ -1,6 +1,6 @@
 # SETEC Voiceprint: Stylometric Signals Glossary
 
-Terse reference for every analytical measurement SETEC computes on prose. 105 signals across 24 families.
+Terse reference for every analytical measurement SETEC computes on prose. 109 signals across 25 families.
 
 This document is the framework's authoritative index of names, signal paths, polarity, and calibration status. Long-form pedagogy — worked before/after examples, interpretive guidance, register-specific case studies, the rhetorical-bankruptcy framing for the AIC family — lives in the framework's external primer (in development; see the Glass-Box Stylometry Sequence for the maintained track). Operators wanting more than the metadata block should consult that.
 
@@ -45,6 +45,7 @@ Each entry block carries the signal's metadata on a single line:
 - [Stance / modality signals (7)](#stance-modality-signals)
 - [Bigram-KL signals (1)](#bigram-kl-signals)
 - [Repetition signals (2)](#repetition-signals)
+- [Book-scale token signals (4)](#book-scale-token-signals)
 - [Narrative-decision signals (33)](#narrative-decision-signals)
 - [Argument-decision signals (6)](#argument-decision-signals)
 - [AGD move-scan observations (1)](#agd-move-scan-observations)
@@ -569,6 +570,36 @@ Maximum occurrences of a word in any 300-token sliding window. Diagnostic for co
 
 ---
 
+## Book-scale token signals
+
+From `book_scale_coherence_audit.py` (Spec 84, M1 token lens), after Nhek, Biancolillo and Defenu, *Natural in form, artificial in meaning: AI writing at book scale* (arXiv 2612.06971). Length floor 750 words; the paper's validated range starts at about 75,000 words (100,000 cl100k tokens). Every value is read against same-length references (`--reference-dir`), never alone. The polarity arrows carry the paper's direction of difference (its table S4: one 7B generator at high temperature against Project Gutenberg books, offsets in natural-book IQRs) for orientation only; they are not calibrated here and may move with generator, decoding and editing. The same tool reports more token descriptors (type-token ratio, hapax shares, burstiness, conditional entropies S0 to S4) without a glossary polarity.
+
+### Heaps exponent
+
+`book_scale_coherence_audit:tokens.distribution.heaps_exponent.value` · book-scale-tokens · ↓ · **heuristic**
+
+Slope of log vocabulary against log prefix length over up to 32 prefixes from 1,000 tokens to the end. Lower = vocabulary grows more slowly. The paper's strongest separator (generated books -2.29 IQR). Flagged `short_range` under 10,000 tokens.
+
+### Vocabulary size
+
+`book_scale_coherence_audit:tokens.distribution.vocabulary_size.value` · book-scale-tokens · ↓ · **heuristic**
+
+Distinct tokens in the text. Length-dependent: compare only at matched length. Paper: generated books -1.19 IQR.
+
+### Zipf exponent
+
+`book_scale_coherence_audit:tokens.distribution.zipf_exponent.value` · book-scale-tokens · ↑ · **heuristic**
+
+Negated slope of log frequency on log rank over types seen at least twice. Higher = steeper rank-frequency curve, a narrower working inventory. Paper: generated books +1.29 IQR.
+
+### Median repeat gap (log2)
+
+`book_scale_coherence_audit:tokens.recurrence.median_log2_gap.value` · book-scale-tokens · ↑ · **heuristic**
+
+Median log2 distance from each repeated token to its previous occurrence. Higher = tokens come back after longer, more regular intervals. Paper: generated books +1.66 IQR, and less bursty.
+
+---
+
 ## Narrative-decision signals
 
 Discourse-level narrative-decision features from Russell et al. 2026 ("StoryScope", arXiv:2604.03136v4). Distinct from the texture-level AIC families above: these score *what* the story decides to do, not *how* the prose phrases it. Computed via an LLM judge (pluggable backend; default reads pre-computed values from a JSON manifest) over the whole document at once. Length floor 2000 tokens; degrades silently on shorter prose and on non-fiction registers. Polarity arrows below reflect the *paper's* reported direction on long-form fiction; the 2026-05-28 cross-corpus polarity check is the audit step that confirms or inverts each one on register-specific corpora.
@@ -722,11 +753,12 @@ Within-document register-discontinuity locator (`within_doc_segmentation`; NEW `
 | stance-modality | 7 |
 | bigram-kl | 1 |
 | repetition | 2 |
+| book-scale-tokens | 4 |
 | narrative-decision | 33 (+1 aggregate) |
 | argument-decision | 6 (+1 aggregate) |
 | agd-move-scan | 1 |
 | document-segmentation | 1 |
-| **TOTAL** | **105** |
+| **TOTAL** | **109** |
 
 ## Calibration-status distribution (v1.66.0 + ND v0.1.0 + AD v0.1.0 + DS v1.0)
 
@@ -735,9 +767,9 @@ Within-document register-discontinuity locator (`within_doc_segmentation`; NEW `
 | calibrated | 0 | Per Stylometry-to-the-people policy; no corpus-derived thresholds shipped as load-bearing defaults |
 | literature_anchored | 45 | 6 prior (mattr, shannon_entropy, surprisal_mean / sd / acf_lag1, pos_bigram_kl) + 34 from the narrative-decision family (33 per-signal + aggregate), anchored to Russell et al. 2026 + 5 from the argument-decision family (4 per-signal + aggregate), anchored to Kim et al. 2026 |
 | empirically_oriented | 8 | The six 2026-05-10 EditLens-measured variance signals + pos_bigram_entropy + Burrows Delta + per_feature_cosine |
-| heuristic | 50 | Everything else; the long tail of AIC + phraseology + punctuation + stance + diagnostic checkpoints + the 2 argument-decision B5 collapse-dynamics arc flags (disappearing-guard, discounting-straw-men) + the 2 lambdag_audit grammar-LR signals (lambda_g, lambda_g_per_token) + the 4 function_word_adjacency_audit band signals (low_global_transition_entropy, high_pagerank_concentration, low_per_node_entropy_mean, low_graph_density) + the 1 document-segmentation boundary band (boundaries[*].band) |
+| heuristic | 54 | Everything else; the long tail of AIC + phraseology + punctuation + stance + diagnostic checkpoints + the 2 argument-decision B5 collapse-dynamics arc flags (disappearing-guard, discounting-straw-men) + the 2 lambdag_audit grammar-LR signals (lambda_g, lambda_g_per_token) + the 4 function_word_adjacency_audit band signals (low_global_transition_entropy, high_pagerank_concentration, low_per_node_entropy_mean, low_graph_density) + the 1 document-segmentation boundary band (boundaries[*].band) + the 4 book-scale token signals (heaps_exponent, vocabulary_size, zipf_exponent, median_log2_gap) |
 | structural_only | 1 | function_word_ratio |
-| **TOTAL** | **105** |
+| **TOTAL** | **109** |
 
 ## Related references
 
