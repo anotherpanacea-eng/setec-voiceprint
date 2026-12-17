@@ -20,8 +20,9 @@ Descriptive figures only: a reference distribution for orientation, not a
 threshold. Values depend on the tokenizer, the embedder (model and revision)
 and the edition; see the claim license of book_scale_coherence_audit.
 
-Usage:
-    python3 build_book_scale_benchmark.py --manifest manifest.json --texts-dir DIR \
+Usage (from the plugin's scripts/ directory, so ``setec`` imports; or set
+PYTHONPATH to it):
+    python3 -m calibration.build_book_scale_benchmark --manifest manifest.json --texts-dir DIR \
         --out-dir OUT [--semantic --m2-scripts-dir DIR --revision REV --device cuda:0]
 """
 
@@ -39,8 +40,13 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-SCRIPTS = Path(__file__).resolve().parents[1]
-TOKEN_LENS = SCRIPTS / "book_scale_coherence_audit.py"
+try:
+    from setec.paths import scripts_dir
+except ImportError as exc:  # run as a bare script from calibration/
+    raise SystemExit("run from the plugin's scripts/ directory: "
+                     "python3 -m calibration.build_book_scale_benchmark ...") from exc
+
+TOKEN_LENS_NAME = "book_scale_coherence_audit.py"
 SEMANTIC_LENS_NAME = "book_scale_semantic_lens.py"
 DEFAULT_PREFIX_CHARS = 450_000
 SEMANTIC_SCALES = ["2048", "8000", "40000"]
@@ -133,7 +139,7 @@ def load_manifest(path: Path) -> dict[str, Any]:
 
 
 def measure(path: Path, semantic: list[str] | None) -> dict[str, Any]:
-    env = run_lens([str(TOKEN_LENS), str(path)])
+    env = run_lens([str(scripts_dir() / TOKEN_LENS_NAME), str(path)])
     tokens = {k: v for k, v in env["results"]["tokens"].items()
               if k in ("distribution", "recurrence", "predictability")}
     row: dict[str, Any] = {"words": env["results"]["word_count"],
@@ -176,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
 
     semantic: list[str] | None = None
     if args.semantic:
-        lens = Path(args.m2_scripts_dir or SCRIPTS) / SEMANTIC_LENS_NAME
+        lens = (Path(args.m2_scripts_dir) if args.m2_scripts_dir else scripts_dir()) / SEMANTIC_LENS_NAME
         if not lens.is_file():
             raise SystemExit(f"--semantic needs {SEMANTIC_LENS_NAME} (pass --m2-scripts-dir)")
         semantic = [str(lens)]
@@ -201,11 +207,11 @@ def main(argv: list[str] | None = None) -> int:
             for cond, text in (("whole", norm), ("prefix", norm[:prefix_chars])):
                 path = Path(tmp) / f"{cond}.txt"
                 path.write_text(text, encoding="utf-8")
-                row = measure(path, semantic)
-                row["chars"] = len(text)
-                if "embedder" in row:
-                    entry["embedder"] = row.pop("embedder")
-                entry[cond] = row
+                measured = measure(path, semantic)
+                measured["chars"] = len(text)
+                if "embedder" in measured:
+                    entry["embedder"] = measured.pop("embedder")
+                entry[cond] = measured
         books_out.append(entry)
         print(f"[{i}/{len(manifest['books'])}] {meta.get('title', meta['file'])}", file=sys.stderr, flush=True)
 
