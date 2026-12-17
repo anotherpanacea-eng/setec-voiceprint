@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import textwrap
 from pathlib import Path
 
@@ -345,20 +344,23 @@ def test_live_2000s_format_keeps_only_report_text():
     assert stats["cover_lines_dropped"] > 0
     assert stats["abbreviation_lines_dropped"] == 5
     assert stats["trailer_trimmed"] is True
-    assert stats["sections_dropped"] == ["appendix iii: gao contacts and staff acknowledgments"]
+    assert stats["sections_dropped"] == [
+        "appendix ii: comments from the social security administration",
+        "appendix iii: gao contacts and staff acknowledgments",
+    ]
     assert stats["copyright_notice_dropped"] == 1
     assert stats["contact_paragraphs_dropped"] == 1
     assert stats["signature_lines_dropped"] == 2
     for junk in _NOT_BODY + ("SOCIAL SECURITY", "Better Planning Could Make",
-                             "Copies of this report", "Income Security"):
+                             "Copies of this report", "Income Security",
+                             "Comments from"):
         assert junk not in result.text, junk
     paras = result.text.split("\n\n")
     assert paras[0] == "March 2, 2005"
-    assert paras[-4].startswith("The Social Security Administration (SSA) manages")
-    assert paras[-3] == "In summary, we found:"
-    assert paras[-2].startswith("• SSA has made progress")
-    assert paras[-2].endswith("assessments of its program's performance.")
-    assert paras[-1] == "Appendix II: Comments from the Social Security Administration"
+    assert paras[-3].startswith("The Social Security Administration (SSA) manages")
+    assert paras[-2] == "In summary, we found:"
+    assert paras[-1].startswith("• SSA has made progress")
+    assert paras[-1].endswith("assessments of its program's performance.")
 
 
 def test_body_paragraph_with_a_question_is_not_a_contact_block():
@@ -377,39 +379,101 @@ def test_body_paragraph_with_a_question_is_not_a_contact_block():
     assert "Results in Brief" in result.text.split("\n\n")
 
 
-def _highlights_doc(highlight_text: str, letter_text: str, end_heading: str = "Letter") -> str:
-    lines = ["Highlights of GAO-06-77, a report to the Chairman", "",
-             *textwrap.wrap(highlight_text, 66), ""]
-    if end_heading:
-        lines += [end_heading, ""]
-    lines += [*textwrap.wrap(letter_text, 66), ""]
-    lines += [*textwrap.wrap(" ".join(_paragraphs("widget", 4)), 66)]
-    return "\n".join(lines)
+def test_contact_close_in_pdf_text_drops_its_lines_not_the_page():
+    """Review: pypdf text has no blank lines, so the page holding the
+    letter's close was one "paragraph" and went whole (317 words in, 0 out).
+    The fixtures hold [PHONE], so no test had a real phone number."""
+    close = ("If you or your staff have any questions about this report, please "
+             "contact me at (202) 512-7215. Other contacts are listed in appendix II.")
+    lines = [line for para in _paragraphs("widget", 4) + [close]
+             for line in textwrap.wrap(para, 80)]
+    result = gao.clean_gao_text(gao.pdf_text(_make_pdf(lines)), ["GAO-05-1"])
+    assert "512-7215" not in result.text and "contact me" not in result.text
+    for k in range(4):
+        assert f"intended recipients in section {k}." in result.text
+    assert result.stats["contact_paragraphs_dropped"] == 0
+    assert result.stats["contact_lines_dropped"] == 2
 
 
-def test_highlights_page_dropped_only_when_it_duplicates_the_report():
-    summary_text = ("Why GAO Did This Study. The widget program has grown quickly "
-                    "and the agency has not measured whether grants reach rural "
-                    "recipients. What GAO Recommends. GAO recommends that the "
-                    "agency adopt a common outcome measure.")
-    letter = ("Results in Brief. The widget program has grown quickly and the agency "
-              "has not measured whether grants reach rural recipients. We recommend "
-              "that the agency adopt a common outcome measure.")
-    dup = gao.clean_gao_text(_highlights_doc(summary_text, letter), ["GAO-06-77"])
-    assert dup.stats["highlights_status"] == "dropped_duplicate"
-    assert "Why GAO Did This Study" not in dup.text
-    assert "Results in Brief" in dup.text
+def test_contact_paragraphs_in_structured_html_go_alone():
+    """Review: structured HTML reached the contact rule one paragraph per
+    line with no blank lines, so one hotline number emptied the whole report
+    (0 words, empty-body)."""
+    paras = _paragraphs("gadget", 6)
+    contacts = ["Fraud may be reported to the agency hotline at 1-800-424-5454.",
+                "Questions may be sent to oversight@example.org at any time."]
+    html = "<html><body>" + "".join(
+        f"<p>{p}</p>" for p in paras[:3] + contacts + paras[3:]) + "</body></html>"
+    text, wrapped = gao.rendition_text(html)
+    result = gao.clean_gao_text(text, [], wrapped=wrapped)
+    assert result.text.split("\n\n") == paras
+    assert result.stats["contact_paragraphs_dropped"] == 2
 
-    unrelated = ("Why GAO Did This Study. Ferry schedules on the northern route "
-                 "changed twice, and tolls for commercial vessels doubled.")
-    kept = gao.clean_gao_text(_highlights_doc(unrelated, letter), ["GAO-06-77"])
-    assert kept.stats["highlights_status"] == "retained_not_duplicate"
-    assert "Ferry schedules" in kept.text
 
-    unbounded = gao.clean_gao_text(_highlights_doc(summary_text, letter, end_heading=""),
-                                   ["GAO-06-77"])
-    assert unbounded.stats["highlights_status"] == "unbounded_retained"
-    assert "Why GAO Did This Study" in unbounded.text
+_NOTICE_BOX = [
+    "*" * 74,
+    "** This file contains an ASCII representation of the text of a  **",
+    "** GAO report.                                                  **",
+    "*" * 74, "",
+]
+
+
+def test_highlights_page_goes_only_with_the_cover():
+    """Review: the overlap gate recorded a Highlights page as retained while
+    the cover drop removed it. A Highlights page between the notice box and
+    "Contents" is cover matter and is counted with it. Anywhere else it is
+    kept, even when the letter repeats it."""
+    finding = ("The widget program has grown quickly and the agency has not "
+               "measured whether grants reach rural recipients.")
+    highlights = ["Highlights of GAO-06-77, a report to the Chairman", "",
+                  *textwrap.wrap("Why GAO Did This Study. " + finding, 66), ""]
+    letter = ["Letter", "", *textwrap.wrap("Results in Brief. " + finding, 66), "",
+              *textwrap.wrap(" ".join(_paragraphs("widget", 3)), 66)]
+    contents = ["Contents", "", "Letter                     1", ""]
+
+    cover = gao.clean_gao_text("\n".join(_NOTICE_BOX + highlights + contents + letter),
+                               ["GAO-06-77"])
+    assert cover.text.startswith("Letter\n\nResults in Brief.")
+    assert cover.stats["cover_lines_dropped"] == sum(1 for s in highlights if s)
+
+    kept = gao.clean_gao_text("\n".join(highlights + letter), ["GAO-06-77"])
+    assert kept.text.startswith("Highlights of GAO-06-77")
+    assert "Why GAO Did This Study" in kept.text
+
+
+def test_agency_comment_letters_are_dropped():
+    """Review: the "Comments from ..." appendix is a letter written and signed
+    by the audited agency, not GAO prose. A body line that opens with
+    "Comments from" is not a heading, and a later GAO appendix stays."""
+    agency = textwrap.wrap(
+        "Thank you for the opportunity to review the draft report. The "
+        "Department concurs with the recommendation and has begun work on a "
+        "common outcome measure.", 66)
+    body = textwrap.wrap(" ".join(_paragraphs("widget", 4)), 66)
+    modern = gao.clean_gao_text("\n".join([
+        *body, "",
+        "Comments from the regional offices are summarized in the letter.", "",
+        "Appendix I: Comments from the Department of Widgets", "", *agency, "",
+        "Appendix II: Objectives, Scope, and Methodology", "",
+        "We reviewed widget grant files in four regions.",
+    ]), ["GAO-06-77"])
+    assert modern.stats["sections_dropped"] == [
+        "appendix i: comments from the department of widgets"]
+    assert "Thank you for the opportunity" not in modern.text
+    paras = modern.text.split("\n\n")
+    assert "Comments from the regional offices are summarized in the letter." in paras
+    assert paras[-1] == "We reviewed widget grant files in four regions."
+
+    # 1990s: the heading block sits above a tagged rule; with no later
+    # heading the letter runs to the end of the text.
+    ruled = gao.clean_gao_text("\n".join([
+        "Letter", "=" * 63 + " LETTER", "", *body, "",
+        "COMMENTS FROM THE DEPARTMENT OF", "WIDGETS", "=" * 59 + " Appendix I", "",
+        *agency,
+    ]), ["HEHS-97-1"])
+    assert ruled.stats["sections_dropped"] == ["comments from the department of widgets"]
+    assert "Thank you for the opportunity" not in ruled.text
+    assert ruled.text.endswith("report it to the Congress.")
 
 
 def test_contents_copyright_and_back_matter_removed():
@@ -477,27 +541,19 @@ def test_published_url_is_date_only_and_key_free():
 
 
 def test_key_never_printed_stored_or_sent_off_host(tmp_path, capsys):
-    """The key reaches only api.govinfo.gov request URLs. It is masked even
-    when the fetch layer prints a full keyed URL (as the shared requests
-    fetcher does on a network error), and never lands in output files."""
-
-    class NoisyFetcher(ac.FixtureFetcher):
-        def _do_fetch(self, url):
-            sys.stderr.write(f"  network error: {url}: simulated\n")
-            return super()._do_fetch(url)
-
+    """The key reaches only api.govinfo.gov request URLs, and it never lands
+    in stderr or in an output file."""
     mapping = fixture_url_map()
     pid = "GAOREPORTS-GAO-03-106"
     off_host = "https://mirror.example.org/gao/GAO-03-106.htm"
     mapping[gao._keyed(gao._summary_url(pid), KEY)] = _json(
         "s", {"title": "Sprocket Loans", "download": {"txtLink": off_host}})
-    fetcher = make_fetcher(mapping, cls=NoisyFetcher)
+    fetcher = make_fetcher(mapping)
     out = private_dir(tmp_path)
     report = out / "summary.json"
     assert run_into(out, fetcher=fetcher, out=str(report)) == 0
 
     err = capsys.readouterr().err
-    assert "network error: https://api.govinfo.gov" in err
     assert KEY not in err and "ECHOED-KEY" not in err
     for url in fetcher.fetched_urls:
         assert url.startswith(API + "/")
@@ -581,7 +637,7 @@ def test_per_year_cap_spreads_selection_across_years(tmp_path):
     assert years == ["2003", "2004"]
 
 
-def test_resume_skips_done_and_ledgered_packages(tmp_path):
+def test_resume_skips_done_packages_and_rereads_refused_ones(tmp_path):
     out = private_dir(tmp_path)
     assert run_into(out, max_items=2) == 0          # one report per year
     second = make_fetcher()
@@ -592,14 +648,21 @@ def test_resume_skips_done_and_ledgered_packages(tmp_path):
     assert not any(f"GAOREPORTS-{p}/htm" in u or f"GAOREPORTS-{p}/pdf" in u
                    for p in first_ids for u in second.fetched_urls)
 
-    # The short report was refused under these parameters: a rerun does not
-    # refetch it, but a changed word floor does.
+    # Review: refusals were remembered, so a report the cleaner had wrongly
+    # emptied was never fetched again. The short report is read again.
     third = make_fetcher()
-    run_into(out, fetcher=third, max_items=10, allow_empty=True)
-    assert not any("GAOREPORTS-GAO-03-104/" in u for u in third.fetched_urls)
-    fourth = make_fetcher()
-    run_into(out, fetcher=fourth, max_items=10, min_words=20)
-    assert any("GAOREPORTS-GAO-03-104/htm" in u for u in fourth.fetched_urls)
+    assert run_into(out, fetcher=third, max_items=10) == 0
+    assert any("GAOREPORTS-GAO-03-104/htm" in u for u in third.fetched_urls)
+
+
+def test_rerun_of_a_finished_per_year_pull_exits_0(tmp_path):
+    """Review: a year whose cap is met is skipped before its listing is
+    read, so the identical rerun found no done work and exited 1."""
+    out = private_dir(tmp_path)
+    assert run_into(out, per_year=1) == 0
+    fetcher = make_fetcher()
+    assert run_into(out, fetcher=fetcher, per_year=1) == 0
+    assert fetcher.fetched_urls == []
 
 
 def test_lost_manifest_row_is_repaired_without_refetch(tmp_path):

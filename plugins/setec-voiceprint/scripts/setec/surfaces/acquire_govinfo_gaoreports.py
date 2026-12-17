@@ -27,11 +27,11 @@ Selection:
 Extraction prefers the report's text/HTML rendition and falls back to the
 PDF text layer. Cleaning follows the rendition's real layout (trimmed live
 samples are the test fixtures): it cuts the abstract, "Indexing Terms" block
-and notice box; the cover, abbreviations and contents pages; the
-contacts-and-staff, bibliography and related-products sections; the
-"GAO's Mission" trailer; staff contact paragraphs and the signature; the
-"Highlights" page when it duplicates the report body; and rule lines with
-their outline tags, folios, running heads and markers. Hard wraps are then
+and notice box; the cover, abbreviations and contents pages; the agency
+comment letters and the contacts-and-staff, bibliography and
+related-products sections; the "GAO's Mission" trailer; staff contact
+paragraphs and the signature; and rule lines with their outline tags,
+folios, running heads and markers. Hard wraps are then
 reflowed into paragraphs by the shared ``acquisition_core.reflow_hard_wraps``,
 and the sidecar records the shared ``paragraph_qc`` counts. The recognizers
 are documented in ``references/acquire-govinfo-gaoreports-boundaries.md``.
@@ -56,15 +56,13 @@ Key handling: the api.data.gov key is read from ``$GOVINFO_API_KEY`` only
 (else the rate-limited public ``DEMO_KEY``); there is no command-line key
 flag, so the key never lands in shell history. It is added to a request URL
 only at the fetch boundary and only for ``https://api.govinfo.gov`` URLs.
-Stored locators are key-free, every URL this tool prints has its query
-string stripped, and stderr is filtered for the key value for the duration
-of a run (the shared fetcher prints the full URL on a network error).
+Stored locators are key-free, and every URL this tool prints has its query
+string stripped, as does the shared fetcher's network-error line.
 
 Resume: output is per report and atomic. A rerun skips packages that
 already have a sidecar in the output directory (repairing a missing
-manifest row from the sidecar), honors a private resume ledger of
-content-dependent refusals made under the same processing parameters, and
-treats ``--max-items`` / ``--per-year`` as totals for the output directory.
+manifest row from the sidecar) and treats ``--max-items`` / ``--per-year``
+as totals for the output directory. A refused package is evaluated again.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/
 <register>/<persona>/`` and the shared privacy guard refuses paths outside
@@ -100,7 +98,7 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_govinfo_gaoreports"
-SCRAPER_VERSION = "1.1"
+SCRAPER_VERSION = "1.2"
 
 GOVINFO_API_BASE = "https://api.govinfo.gov"
 GOVINFO_API_HOST = "api.govinfo.gov"
@@ -121,10 +119,6 @@ GAO_RENAME_DATE = _dt.date(2004, 7, 7)
 AUTHOR_BEFORE_RENAME = "U.S. General Accounting Office"
 AUTHOR_AFTER_RENAME = "U.S. Government Accountability Office"
 
-LEDGER_NAME = "gao_resume_ledger.jsonl"
-LEDGER_SCHEMA = "gaoreports-resume-ledger/v1"
-DEFAULT_HIGHLIGHTS_OVERLAP = 0.4
-HIGHLIGHTS_SHINGLE = 4
 MIN_RENDITION_CHARS = 200
 
 # Summary keys read tolerantly; their presence varies by collection.
@@ -136,16 +130,6 @@ TYPE_FIELD_KEYS = ("docClass", "documentType", "subType", "productType")
 DEFAULT_STRIP_SELECTORS = (
     "nav", "header", "footer", ".site-header", ".site-footer",
 )
-
-# Dispositions recorded in the resume ledger: deterministic given the
-# fetched content and the processing fingerprint. Network failures are
-# deliberately absent so a rerun retries them.
-LEDGERED_REASONS = frozenset({
-    "below-min-words", "empty-body", "empty-after-preprocess",
-    "excluded-testimony", "excluded-correspondence",
-    "excluded-legal_decision", "excluded-briefing_report",
-    "excluded-fact_sheet",
-})
 
 
 # ---- Data ---------------------------------------------------------
@@ -209,9 +193,7 @@ class ProcessOptions:
     max_items: int
     per_year: int | None
     min_words: int
-    highlights_overlap: float
     dry_run: bool
-    resume: bool
     allow_non_prose: bool
     strip_rules: str | None
     strip_aggressive: bool
@@ -258,22 +240,6 @@ def _keyed(url: str, key: str) -> str | None:
     if not _is_govinfo_api_url(url):
         return None
     return _add_query(_strip_key(url), api_key=key)
-
-
-class _RedactingStream:
-    """Text-stream proxy that masks secret values before writing."""
-
-    def __init__(self, inner: Any, secrets: list[str]) -> None:
-        self._inner = inner
-        self._secrets = [s for s in secrets if s]
-
-    def write(self, text: str) -> int:
-        for secret in self._secrets:
-            text = text.replace(secret, "[REDACTED]")
-        return self._inner.write(text)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
 
 
 def _redact(text: str, key: str) -> str:
@@ -596,9 +562,6 @@ _LETTERHEAD_RE = re.compile(
     r"Washington,?\s+D\.?\s?C\.?\s+20548|"
     r"Accountability\s*\*\s*Integrity\s*\*\s*Reliability)$"
 )
-_HIGHLIGHTS_RE = re.compile(
-    r"(?i)^(?:GAO\s+)?Highlights(?:\s+of\s+GAO[-/]\S+.*)?$"
-)
 _CONTENTS_RE = re.compile(r"(?i)^(?:Table\s+of\s+)?Contents$")
 _LETTER_RE = re.compile(r"(?i)^Letter$")
 _ABBREVIATIONS_RE = re.compile(r"(?i)^(?:Abbreviations(?:\s+and\s+Acronyms)?|Acronyms)$")
@@ -614,10 +577,21 @@ _BACK_SECTION = (
     r"Staff\s+Acknowledge?ments?|Major\s+Contributors\s+to\s+This\s+"
     r"(?:Report|Testimony|Briefing)|Related\s+GAO\s+Products|Bibliography)"
 )
+# The audited agency's letter on the draft, reprinted as an appendix: another
+# author's prose. 1990s: "COMMENTS FROM THE DEPARTMENT OF ..." above a tagged
+# rule; 2000s: "Appendix II: Comments from the Social Security Administration".
+_COMMENTS_SECTION = r"Comments\s+from\s+\S.*"
 # Sections dropped in the 1990s format: the heading block above a tagged rule.
-_RULED_DROP_RE = re.compile(r"(?i)^(?:Cover|Abbreviations|" + _BACK_SECTION + r")$")
-# Back-matter section headings in either format (whole line).
-_BACK_HEADING_RE = re.compile(r"(?i)^(?:Appendix\s+[IVXLC]+:\s*)?" + _BACK_SECTION + r"$")
+_RULED_DROP_RE = re.compile(
+    r"(?i)^(?:Cover|Abbreviations|" + _BACK_SECTION + r"|" + _COMMENTS_SECTION + r")$"
+)
+# Back-matter section headings in the 2000s format (whole line). A comment
+# letter counts only with its "Appendix N:" prefix, so a body line that opens
+# with "Comments from" is not taken for a heading.
+_BACK_HEADING_RE = re.compile(
+    r"(?i)^(?:(?:Appendix\s+[IVXLC]+:\s*)?" + _BACK_SECTION
+    + r"|Appendix\s+[IVXLC]+:\s*" + _COMMENTS_SECTION + r")$"
+)
 _APPENDIX_HEADING_RE = re.compile(r"^Appendix\s+[IVXLC]+:\s+\S")
 _COPYRIGHT_RE = re.compile(
     r"(?i)^This\s+is\s+a\s+work\s+of\s+the\s+U\.\s?S\.\s+government\s+and\s+is\s+"
@@ -646,6 +620,9 @@ COVER_MAX_LINES = 120      # cover page between the notice box and "Contents"
 ABBREV_MAX_LINE = 90
 ABBREV_MAX_ENTRIES = 150
 SIGNATURE_MAX_LINES = 4
+# A run of lines this long or shorter is a paragraph. A longer run is a PDF
+# page (pypdf keeps no blank lines), so it loses only the lines that match.
+CONTACT_BLOCK_MAX_LINES = 12
 
 
 def _blank(line: str) -> bool:
@@ -730,8 +707,9 @@ def _ruled_headings(lines: list[str]) -> list[tuple[int, str, str]]:
 
 
 def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
-    """Drop the cover, abbreviations and back-matter sections: GAO contacts
-    and staff acknowledgments, bibliography, related GAO products.
+    """Drop the cover, abbreviations and back-matter sections: agency comment
+    letters, GAO contacts and staff acknowledgments, bibliography, related
+    GAO products.
 
     1990s format: a section runs from its heading to the next heading of the
     same or a higher level. A cover or abbreviations section with no later
@@ -749,7 +727,7 @@ def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
             end = next((s for s, lvl, _h in heads[idx + 1:]
                         if level == "-" or lvl == "="), None)
             if end is None:
-                if not _BACK_HEADING_RE.match(heading):
+                if heading.lower() in ("cover", "abbreviations"):
                     continue
                 end = len(lines)
             ranges.append((start, end))
@@ -772,42 +750,11 @@ def _drop_sections(lines: list[str]) -> tuple[list[str], list[str]]:
     return _replace_ranges(lines, ranges), dropped
 
 
-def _shingles(text: str, n: int = HIGHLIGHTS_SHINGLE) -> set[tuple[str, ...]]:
-    words = re.findall(r"[a-z0-9]+", text.lower())
-    return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
-
-
 def _first_index(lines: list[str], pattern: re.Pattern[str], start: int, stop: int) -> int | None:
     for i in range(max(0, start), min(len(lines), stop)):
         if pattern.match(lines[i].strip()):
             return i
     return None
-
-
-def _drop_highlights(lines: list[str], threshold: float) -> tuple[list[str], dict[str, Any]]:
-    """Drop the front "Highlights" page only when it is bounded and its word
-    4-grams are mostly contained in the rest of the report."""
-    n = len(lines)
-    start = _first_index(lines, _HIGHLIGHTS_RE, 0, int(n * 0.3) + 1)
-    if start is None:
-        return lines, {"highlights_status": "absent", "highlights_overlap": None}
-    end = None
-    for i in range(start + 1, min(n, int(n * 0.5) + 1)):
-        s = lines[i].strip()
-        if _CONTENTS_RE.match(s) or _LETTER_RE.match(s):
-            end = i
-            break
-    if end is None:
-        return lines, {"highlights_status": "unbounded_retained", "highlights_overlap": None}
-    block = _shingles("\n".join(lines[start:end]))
-    rest = _shingles("\n".join(lines[end:]))
-    overlap = (len(block & rest) / len(block)) if block else 0.0
-    stats = {"highlights_overlap": round(overlap, 3)}
-    if block and overlap >= threshold:
-        stats["highlights_status"] = "dropped_duplicate"
-        return lines[:start] + [_PAGE_MARK] + lines[end:], stats
-    stats["highlights_status"] = "retained_not_duplicate"
-    return lines, stats
 
 
 def _contents_end(line: str) -> bool:
@@ -822,7 +769,8 @@ def _drop_contents(lines: list[str], front_cut: bool) -> tuple[list[str], str, i
     "Letter 1", so a bare "Letter" never appears there).
 
     When the notice box was cut, the lines between it and "Contents" are the
-    cover page and go too. Returns ``(lines, status, cover_lines_dropped)``.
+    cover page, with any Highlights page, and go too. A Highlights page
+    anywhere else is kept. Returns ``(lines, status, cover_lines_dropped)``.
     """
     n = len(lines)
     start = _first_index(lines, _CONTENTS_RE, 0, int(n * 0.4) + 1)
@@ -887,24 +835,45 @@ def _is_signature(block: list[str]) -> bool:
     return not letters.isupper()
 
 
+def _lines_touched(parts: list[str], patterns: tuple[re.Pattern[str], ...]) -> set[int]:
+    """Indexes of the ``parts`` that a match of any pattern overlaps. The
+    parts are matched joined by spaces, so a match may span lines."""
+    text = " ".join(parts)
+    spans, pos = [], 0
+    for part in parts:
+        spans.append((pos, pos + len(part)))
+        pos += len(part) + 1
+    return {k for pattern in patterns for m in pattern.finditer(text)
+            for k, (a, b) in enumerate(spans) if a < m.end() and m.start() < b}
+
+
 def _drop_contacts(lines: list[str]) -> tuple[list[str], dict[str, int]]:
     """Drop staff contact paragraphs and the letter's signature block.
 
     A paragraph goes when it has a phone number or email address, or is the
     letter's "If you have any questions about this report, please call me"
-    close. After that close, a sign-off ("Sincerely yours,") and the
-    signature block that follows it go too.
+    close. A run of more than ``CONTACT_BLOCK_MAX_LINES`` lines is not a
+    paragraph but a PDF page, so only the lines a match touches go. After
+    the close, a sign-off ("Sincerely yours,") and the signature block that
+    follows it go too.
     """
-    stats = {"contact_paragraphs_dropped": 0, "signature_lines_dropped": 0}
+    stats = {"contact_paragraphs_dropped": 0, "contact_lines_dropped": 0,
+             "signature_lines_dropped": 0}
     blocks = _blocks(lines)
     drop: set[int] = set()
     for b, (start, end) in enumerate(blocks):
-        text = " ".join(line.strip() for line in lines[start:end])
+        parts = [line.strip() for line in lines[start:end]]
+        text = " ".join(parts)
         closing = bool(_CONTACT_RE.search(text))
         if not (closing or _PHONE_RE.search(text) or _EMAIL_RE.search(text)):
             continue
-        drop.update(range(start, end))
-        stats["contact_paragraphs_dropped"] += 1
+        if end - start <= CONTACT_BLOCK_MAX_LINES:
+            drop.update(range(start, end))
+            stats["contact_paragraphs_dropped"] += 1
+        else:
+            touched = _lines_touched(parts, (_CONTACT_RE, _PHONE_RE, _EMAIL_RE))
+            drop.update(start + k for k in touched)
+            stats["contact_lines_dropped"] += len(touched)
         nxt = b + 1
         if nxt < len(blocks) and all(
                 _SIGNOFF_RE.match(line.strip()) for line in lines[slice(*blocks[nxt])]):
@@ -959,31 +928,29 @@ def _drop_furniture(lines: list[str], numbers: list[str]) -> tuple[list[str], di
     return out, stats
 
 
-def clean_gao_text(
-    raw: str, numbers: list[str], *, wrapped: bool = True,
-    highlights_threshold: float = DEFAULT_HIGHLIGHTS_OVERLAP,
-) -> CleanResult:
+def clean_gao_text(raw: str, numbers: list[str], *, wrapped: bool = True) -> CleanResult:
     """Strip the rendition's front and back matter and page furniture, then
     reflow with the shared ``acquisition_core.reflow_hard_wraps``.
 
     Steps, in order: the abstract, index terms and notice box; the trailer
     ("GAO's Mission" onward); cover, abbreviations and back-matter sections;
-    a duplicate Highlights page; the contents page; staff contact paragraphs
-    and the signature; then rule lines, folios, running heads and markers.
+    the contents page; staff contact paragraphs and the signature; then rule
+    lines, folios, running heads and markers.
 
     A page break reaches the reflow as a blank line, which it bridges only
     when the sentence plainly runs on. ``wrapped=False`` (structured HTML,
-    one paragraph per line) puts a blank line after every line, so the
-    reflow joins lines only across such a run-on.
+    one paragraph per line) puts a blank line after every line before the
+    steps run, so each paragraph is its own block and the reflow joins lines
+    only across such a run-on.
     """
     text = raw.replace("\r\n", "\n").replace("\r", "\n").expandtabs(8)
     text = text.replace("\f", "\n" + _PAGE_MARK + "\n")
+    if not wrapped:
+        text = re.sub(r"\n+", "\n\n", text)
     lines = text.split("\n")
     lines, stats = _drop_front_matter(lines)
     lines, stats["trailer_trimmed"] = _trim_trailer(lines)
     lines, stats["sections_dropped"] = _drop_sections(lines)
-    lines, hl = _drop_highlights(lines, highlights_threshold)
-    stats.update(hl)
     lines, stats["contents_status"], stats["cover_lines_dropped"] = _drop_contents(
         lines, front_cut=stats["front_matter_status"] == "dropped_through_box")
     lines, stats["abbreviation_lines_dropped"] = _drop_abbreviations(lines)
@@ -994,8 +961,6 @@ def clean_gao_text(
     body = "\n".join(
         "" if line == _PAGE_MARK else _GAO_BULLET_RE.sub("• ", line) for line in lines
     )
-    if not wrapped:
-        body = re.sub(r"\n+", "\n\n", body)
     paragraphs = [p for p in ac.reflow_hard_wraps(body).split("\n\n") if p.strip()]
     kept = [p for p in paragraphs if not _COPYRIGHT_RE.match(p)]
     stats["copyright_notice_dropped"] = len(paragraphs) - len(kept)
@@ -1170,19 +1135,6 @@ def fetch_report(
 # ---- Resume state -------------------------------------------------
 
 
-def processing_fingerprint(options: ProcessOptions) -> str:
-    params = {
-        "scraper_version": SCRAPER_VERSION,
-        "min_words": options.min_words,
-        "highlights_overlap": options.highlights_overlap,
-        "strip_rules": options.strip_rules,
-        "strip_aggressive": options.strip_aggressive,
-        "allow_non_prose": options.allow_non_prose,
-    }
-    blob = json.dumps(params, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
-
-
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     """Tolerant JSONL reader: a torn trailing line is ignored."""
     if not path.exists():
@@ -1204,7 +1156,6 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 class PriorState:
     sidecars: dict[str, tuple[Path, dict[str, Any]]] = field(default_factory=dict)
     by_year: Counter = field(default_factory=Counter)
-    ledger: dict[str, str] = field(default_factory=dict)
 
 
 def load_prior_state(options: ProcessOptions) -> PriorState:
@@ -1224,12 +1175,6 @@ def load_prior_state(options: ProcessOptions) -> PriorState:
         year = meta.get("selection_year")
         if isinstance(year, int):
             state.by_year[year] += 1
-    fingerprint = processing_fingerprint(options)
-    for row in _read_jsonl(options.output_dir / LEDGER_NAME):
-        if (row.get("schema") == LEDGER_SCHEMA and row.get("fingerprint") == fingerprint
-                and isinstance(row.get("package_id"), str)
-                and row.get("status") in LEDGERED_REASONS):
-            state.ledger[row["package_id"]] = row["status"]
     return state
 
 
@@ -1286,15 +1231,6 @@ def _append_manifest(piece: ac.AcquiredPiece, text_path: Path, package_id: str,
     ac.append_manifest_entry(options.manifest_path, entry, fsync=True)
 
 
-def _ledger(options: ProcessOptions, package_id: str, status: str) -> None:
-    if options.dry_run or status not in LEDGERED_REASONS:
-        return
-    ac.append_manifest_entry(options.output_dir / LEDGER_NAME, {
-        "schema": LEDGER_SCHEMA, "package_id": package_id, "status": status,
-        "fingerprint": processing_fingerprint(options),
-    }, fsync=True)
-
-
 # ---- Per-report processing ----------------------------------------
 
 
@@ -1306,19 +1242,17 @@ def gao_author(date: _dt.date | None) -> str:
 
 def process_report(
     report: FetchedReport, options: ProcessOptions, summary: ac.RunSummary,
-) -> tuple[Optional[ac.AcquiredPiece], CleanResult | None, str]:
-    """Clean -> preprocess -> word floor -> dedupe. Returns (piece, clean, status)."""
+) -> tuple[Optional[ac.AcquiredPiece], CleanResult]:
+    """Clean -> preprocess -> word floor -> dedupe. Returns (piece, clean);
+    the piece is ``None`` when the report is refused (logged as a skip)."""
     rendition = report.rendition
     assert rendition is not None
     locator = rendition.locator
-    clean = clean_gao_text(
-        rendition.text, list(report.numbers), wrapped=rendition.wrapped,
-        highlights_threshold=options.highlights_overlap,
-    )
+    clean = clean_gao_text(rendition.text, list(report.numbers), wrapped=rendition.wrapped)
     if len(clean.text) < MIN_RENDITION_CHARS:
         summary.skipped_parse_error += 1
         summary.log_skip(reason="empty-body", url=locator, detail=f"len={len(clean.text)}")
-        return None, clean, "empty-body"
+        return None, clean
     cleaned, prep_meta = ac.preprocess_text(
         clean.text, rules=options.strip_rules,
         allow_non_prose=options.allow_non_prose,
@@ -1328,13 +1262,13 @@ def process_report(
         summary.skipped_parse_error += 1
         summary.log_skip(reason="empty-after-preprocess", url=locator,
                          detail=f"clean={len(cleaned or '')}")
-        return None, clean, "empty-after-preprocess"
+        return None, clean
     words = len(re.findall(r"\S+", cleaned))
     if words < options.min_words:
         summary.skipped_filtered += 1
         summary.log_skip(reason="below-min-words", url=locator,
                          detail=f"words={words} < {options.min_words}")
-        return None, clean, "below-min-words"
+        return None, clean
     piece = ac.AcquiredPiece(
         title=report.title or report_number_from_package(report.ref.package_id),
         author=options.author or gao_author(report.ref.date),
@@ -1350,10 +1284,10 @@ def process_report(
     if existing is not None:
         summary.skipped_duplicate += 1
         summary.log_skip(reason="duplicate-hash", url=locator, detail=existing.name)
-        return None, clean, "duplicate-hash"
+        return None, clean
     summary.record_strip_meta(prep_meta)
     summary.total_cleaned_words += piece.word_count
-    return piece, clean, "ok"
+    return piece, clean
 
 
 def _remove_orphan_text(piece: ac.AcquiredPiece, output_dir: Path) -> bool:
@@ -1468,10 +1402,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         "to the later years.")
     p.add_argument("--min-words", type=int, default=1500,
                    help="Drop reports below this cleaned word count (default: 1500).")
-    p.add_argument("--highlights-overlap", type=float, default=DEFAULT_HIGHLIGHTS_OVERLAP,
-                   help="Drop a bounded Highlights page when at least this share "
-                        "of its word 4-grams recur in the report (default: "
-                        f"{DEFAULT_HIGHLIGHTS_OVERLAP}; uncalibrated).")
     p.add_argument("--output-dir",
                    help="Default: <baselines>/impostors/<register>/<persona>/.")
     p.add_argument("--emit-manifest",
@@ -1488,9 +1418,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ac.add_user_agent_arg(p)
     p.add_argument("--dry-run", action="store_true",
                    help="Inventory what would be acquired without writing.")
-    p.add_argument("--no-resume", action="store_true",
-                   help="Ignore prior sidecars and the resume ledger (content "
-                        "dedupe still applies).")
     ac.add_allow_empty_arg(p)
     p.add_argument("--allow-public-output", action="store_true",
                    help="Allow writing outside ai-prose-baselines-private/.")
@@ -1527,8 +1454,6 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         )
     if args.max_items < 1 or (args.per_year is not None and args.per_year < 1):
         raise ValueError("--max-items and --per-year must be positive")
-    if not 0.0 < args.highlights_overlap <= 1.0:
-        raise ValueError("--highlights-overlap must be in (0, 1]")
     if args.max_429 < 1 or args.backoff_seconds < 0:
         raise ValueError("--max-429 must be positive and --backoff-seconds non-negative")
     if args.output_dir:
@@ -1546,8 +1471,7 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         api_key=os.environ.get(API_KEY_ENV) or DEMO_KEY,
         output_dir=output_dir, manifest_path=manifest_path,
         max_items=args.max_items, per_year=args.per_year,
-        min_words=args.min_words, highlights_overlap=args.highlights_overlap,
-        dry_run=args.dry_run, resume=not args.no_resume,
+        min_words=args.min_words, dry_run=args.dry_run,
         allow_non_prose=args.allow_non_prose, strip_rules=args.strip_rules,
         strip_aggressive=args.strip_aggressive,
         acquired_via=f"{TOOL_NAME}_{_dt.date.today().isoformat()}",
@@ -1566,17 +1490,7 @@ def year_cap(options: ProcessOptions, total: int, years_left: int, year_count: i
 
 
 def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
-    """Top-level driver. stderr is key-redacted for the whole run."""
-    key = os.environ.get(API_KEY_ENV) or ""
-    original = sys.stderr
-    sys.stderr = _RedactingStream(original, [key] if len(key) >= 6 else [])
-    try:
-        return _run(args, fetcher)
-    finally:
-        sys.stderr = original
-
-
-def _run(args: argparse.Namespace, fetcher: ac.Fetcher | None) -> int:
+    """Top-level driver."""
     try:
         options = parse_options(args)
     except ValueError as exc:
@@ -1601,14 +1515,15 @@ def _run(args: argparse.Namespace, fetcher: ac.Fetcher | None) -> int:
         draft_manifest_path=str(options.manifest_path) if not options.dry_run else None,
         output_dir=str(options.output_dir),
     )
-    state = load_prior_state(options) if options.resume else PriorState()
-    if options.resume and not options.dry_run:
+    state = load_prior_state(options)
+    if not options.dry_run:
         repair_manifest(options, state, summary)
 
     windows = year_windows(options.since, options.until)
     total = len(state.sidecars)
     guard = FetchGuard(max_429=options.max_429, backoff_seconds=options.backoff_seconds)
     listing_failures: list[str] = []
+    cap_met = False   # a year already full is done work, like an already-acquired skip
     sys.stderr.write(
         f"Acquiring GAO reports {options.since}..{options.until} into "
         f"{options.output_dir}\n  per-year cap "
@@ -1629,6 +1544,7 @@ def _run(args: argparse.Namespace, fetcher: ac.Fetcher | None) -> int:
         per_year = year_cap(options, total, len(windows) - index, year_count)
         if year_count >= per_year:
             sys.stderr.write(f"  {year}: cap already met ({year_count})\n")
+            cap_met = True
             continue
         acquired_before = summary.acquired
         for ref in iter_year_packages(options, fetcher, year, start, end,
@@ -1650,11 +1566,6 @@ def _run(args: argparse.Namespace, fetcher: ac.Fetcher | None) -> int:
                 summary.skipped_duplicate += 1
                 summary.log_skip(reason="already-acquired", url=display)
                 continue
-            if ref.package_id in state.ledger:
-                reason = state.ledger[ref.package_id]
-                summary.skipped_filtered += 1
-                summary.log_skip(reason="resume-ledger", url=display, detail=reason)
-                continue
             try:
                 report = fetch_report(ref, options, fetcher, guard)
             except Exception as exc:  # noqa: BLE001 - one report must not end the run
@@ -1663,10 +1574,9 @@ def _run(args: argparse.Namespace, fetcher: ac.Fetcher | None) -> int:
                                  detail=_redact(f"{type(exc).__name__}: {exc}", options.api_key))
                 continue
             if report.product.excluded:
-                status = f"excluded-{report.product.kind}"
                 summary.skipped_filtered += 1
-                summary.log_skip(reason=status, url=display, detail=report.product.evidence)
-                _ledger(options, ref.package_id, status)
+                summary.log_skip(reason=f"excluded-{report.product.kind}", url=display,
+                                 detail=report.product.evidence)
                 continue
             if report.rendition is None:
                 summary.skipped_network_error += 1
@@ -1675,14 +1585,13 @@ def _run(args: argparse.Namespace, fetcher: ac.Fetcher | None) -> int:
                 sys.stderr.write(f"  no usable rendition: {display} ({report.failure})\n")
                 continue
             try:
-                piece, clean, status = process_report(report, options, summary)
+                piece, clean = process_report(report, options, summary)
             except Exception as exc:  # noqa: BLE001 - a bad report must not pin a resumed run
                 summary.skipped_parse_error += 1
                 summary.log_skip(reason="process-error", url=display,
                                  detail=_redact(f"{type(exc).__name__}: {exc}", options.api_key))
                 continue
-            if piece is None or clean is None:
-                _ledger(options, ref.package_id, status)
+            if piece is None:
                 continue
             emit_report(piece, report, clean, options, summary)
             total += 1
@@ -1716,7 +1625,7 @@ def _run(args: argparse.Namespace, fetcher: ac.Fetcher | None) -> int:
         # treat the window as exhausted. A refused key is a configuration
         # error (2).
         return guard.stop_code if guard.stopped else 1
-    resumed_only = any(
+    resumed_only = cap_met or any(
         s.get("reason") in ("duplicate-hash", "already-acquired", "manifest-repaired")
         for s in summary.skip_log
     )

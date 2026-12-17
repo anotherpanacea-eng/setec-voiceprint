@@ -1,10 +1,10 @@
 {
-  "id": "acquisition_core",
-  "script_path": "plugins/setec-voiceprint/scripts/acquisition_core.py",
-  "surface": "voice_coherence_acquisition",
-  "status": "todo",
-  "todo_reason": "Internal library, hidden under the 2026-10-10 owner ruling (user-facing tools only): acquisition_core.py has no __main__ entry point and is imported by the acquire_* scripts for the shared fetch, preprocess, dedupe, write and manifest steps; users reach it through those acquirers, not as a runnable capability.",
-  "handoff": "none",
+  "_seeded_at": "2026-05-28",
+  "compute": {
+    "cost_note": "TODO",
+    "length_floor_words": null,
+    "tier": "acquisition"
+  },
   "consumers": [
     "acquire_blog",
     "acquire_blogger_takeout",
@@ -31,31 +31,6 @@
     "pdf_extract",
     "pdf_inventory"
   ],
-  "family": "TODO",
-  "purpose": "shared helpers for impostor-corpus acquisition.",
-  "use_when": [
-    "TODO"
-  ],
-  "do_not_use_when": [
-    "TODO"
-  ],
-  "inputs": {
-    "target": "TODO"
-  },
-  "outputs": {
-    "schema_version": "1.0",
-    "artifacts": [
-      "TODO"
-    ]
-  },
-  "compute": {
-    "tier": "acquisition",
-    "cost_note": "TODO",
-    "length_floor_words": null
-  },
-  "registers": [
-    "TODO"
-  ],
   "dependencies": {
     "python": [
       "bs4",
@@ -63,7 +38,32 @@
       "requests"
     ]
   },
+  "do_not_use_when": [
+    "TODO"
+  ],
   "examples": [],
+  "family": "TODO",
+  "handoff": "none",
+  "id": "acquisition_core",
+  "inputs": {
+    "target": "TODO"
+  },
+  "outputs": {
+    "artifacts": [
+      "TODO"
+    ],
+    "schema_version": "1.0"
+  },
+  "purpose": "shared helpers for impostor-corpus acquisition.",
   "references": [],
-  "_seeded_at": "2026-05-28"
+  "registers": [
+    "TODO"
+  ],
+  "script_path": "plugins/setec-voiceprint/scripts/acquisition_core.py",
+  "status": "todo",
+  "todo_reason": "Internal library, hidden under the 2026-10-10 owner ruling (user-facing tools only): acquisition_core.py has no __main__ entry point and is imported by the acquire_* scripts for the shared fetch, preprocess, dedupe, write and manifest steps; users reach it through those acquirers, not as a runnable capability.",
+  "surface": "voice_coherence_acquisition",
+  "use_when": [
+    "TODO"
+  ]
 }

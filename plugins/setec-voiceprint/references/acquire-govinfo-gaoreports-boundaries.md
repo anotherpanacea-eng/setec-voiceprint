@@ -127,40 +127,43 @@ object records what each one did.
    lines that *starts with* "GAO's Mission", "Obtaining Copies of", "Order
    by Mail" / "Order by Phone", "Ordering Information" or "To Report Fraud,"
    (case-sensitive), to the end.
-3. **Sections** (`sections_dropped`): the cover, abbreviations, GAO
-   contacts and staff acknowledgments, major contributors, bibliography and
-   related GAO products.
+3. **Sections** (`sections_dropped`): the cover, abbreviations, agency
+   comment letters, GAO contacts and staff acknowledgments, major
+   contributors, bibliography and related GAO products.
    - 1990s format: a section runs from its heading block (up to four lines
      above the tagged rule) to the next heading of the same or a higher
      level. A cover or abbreviations section with no later heading is kept.
+     A comment letter's heading starts "COMMENTS FROM" ("COMMENTS FROM THE
+     DEPARTMENT OF HEALTH AND HUMAN SERVICES").
    - 2000s format: a whole-line back-matter heading ("Appendix III: GAO
-     Contacts and Staff Acknowledgments") in the last 60% runs to the next
-     `Appendix N:` or back-matter heading, else to the end.
-4. **Highlights** (`highlights_status`, `highlights_overlap`): a
-   "Highlights" / "Highlights of GAO-…" line in the first 30% of the text,
-   through the next standalone "Contents" or "Letter" line. The block is
-   dropped only when at least `--highlights-overlap` (default 0.4,
-   uncalibrated) of its word 4-grams recur in the rest of the report.
-   Otherwise it is kept, and the measured overlap is recorded so the
-   threshold can be calibrated.
-5. **Contents** (`contents_status`, `cover_lines_dropped`): a "Contents"
+     Contacts and Staff Acknowledgments", "Appendix II: Comments from the
+     Social Security Administration") in the last 60% runs to the next
+     `Appendix N:` or back-matter heading, else to the end. A comment letter
+     counts only with its `Appendix N:` prefix, so a body line that opens
+     with "Comments from" is not taken for a heading.
+   - A comment letter is written and signed by the audited agency, so it is
+     not GAO prose. GAO's replies printed after the letter go with it.
+4. **Contents** (`contents_status`, `cover_lines_dropped`): a "Contents"
    line in the first 40% of the text, through the abbreviations heading, the
    letterhead or a bare "Letter" line, whichever comes first. Without one of
    those closes the contents are kept. When step 1 cut the box, and the
    contents start within 120 lines of it, the cover page before them goes
-   too.
-6. **Abbreviations** (`abbreviation_lines_dropped`): the "Abbreviations"
+   too. A Highlights page between the box and the contents goes with the
+   cover; a Highlights page anywhere else is kept.
+5. **Abbreviations** (`abbreviation_lines_dropped`): the "Abbreviations"
    heading and the block of short lines under it.
-7. **Staff contacts** (`contact_paragraphs_dropped`,
-   `signature_lines_dropped`):
+6. **Staff contacts** (`contact_paragraphs_dropped`,
+   `contact_lines_dropped`, `signature_lines_dropped`):
    - A paragraph goes when it holds a phone number or an email address, or
      is the letter's close ("If you have any questions about this report,
      please call me").
+   - A run of more than 12 lines without a blank line is a PDF page, not a
+     paragraph. Only its lines that hold a match go (`contact_lines_dropped`).
    - After that close, a sign-off ("Sincerely yours,") goes, and so does
      the signature block that follows it.
    - A signature block is one to four short lines, none ending a sentence,
      not all capitals and not an `Appendix N:` heading.
-8. **Furniture** (`furniture_lines_dropped`, `running_head_lines_dropped`):
+7. **Furniture** (`furniture_lines_dropped`, `running_head_lines_dropped`):
    - Every rule line of five or more `= _ - * ~` characters, together with
      its outline tag.
    - Notice-box lines (`** … **`) and "*** End of document. ***".
@@ -175,7 +178,7 @@ object records what each one did.
    - Letterhead lines: "GAO", "United States Government Accountability
      Office" / "General Accounting Office" (with or without "Washington, DC
      20548" on the same line), and "Washington, D.C. 20548".
-9. After the reflow, the "This is a work of the U.S. government…" notice
+8. After the reflow, the "This is a work of the U.S. government…" notice
    paragraph (`copyright_notice_dropped`).
 
 After the recognizers, the text goes through the shared
@@ -189,22 +192,25 @@ things in front of it:
 - GAO's `o` bullets are rewritten to `•`, so each one opens a list item.
 
 A non-`<pre>` HTML rendition is one paragraph per line, so every line is
-given a blank line before the reflow. The sidecar records the shared
-`paragraph_qc` counts.
+given a blank line before the cleaning steps run. The sidecar records the
+shared `paragraph_qc` counts.
 
 Known limits:
 
-- Headings stay as short paragraphs ("EXECUTIVE SUMMARY", "Appendix II:
-  Comments from …"), and so do the date and the addressee lines of the
-  letter. `paragraph_qc` counts the headings as unterminated.
-- A body paragraph that quotes a phone number or email address (a hotline,
-  say) is dropped with the contact paragraphs.
+- Headings stay as short paragraphs ("EXECUTIVE SUMMARY", "Appendix I:
+  Objectives, Scope, and Methodology"), and so do the date and the
+  addressee lines of the letter. `paragraph_qc` counts the headings as
+  unterminated.
+- A body paragraph of up to 12 lines that quotes a phone number or email
+  address (a hotline, say) is dropped with the contact paragraphs.
 - Abbreviation lists broken by blank lines lose only their first block.
 - In PDF text, a paragraph whose last line is nearly full width merges with
   the next one, because pypdf does not preserve blank lines. A large
   `paragraph_qc.longest_paragraph_words` shows it. The notice box belongs to
   the text rendition, so step 1 is not expected to fire on PDF text (not
-  checked live).
+  checked live). So in PDF text the cover and a Highlights page are kept,
+  and step 6 drops only the lines of the letter's close that hold a match:
+  the rest of the close and the signature can remain.
 - Column-aligned table rows lose their spacing, and each row becomes its own
   short paragraph.
 - These recognizers come from two live reports and cannot cover every GAO
@@ -218,24 +224,22 @@ manifest row is appended with fsync. On a rerun:
 - Packages with a sidecar are skipped without a fetch.
 - A sidecar without a manifest row gets its row rebuilt from the sidecar and
   the current options.
-- Refusals that depend only on content (below the floor, empty, excluded at
-  the summary stage) are kept in `gao_resume_ledger.jsonl`, bound to a
-  fingerprint of the processing parameters. Changing `--min-words`,
-  `--highlights-overlap` or the preprocessing flags re-evaluates them.
-- Network failures are always retried.
+- Nothing else is remembered. A package refused for its content (below the
+  floor, empty, excluded at the summary stage) or lost to a network failure
+  is fetched and evaluated again.
+- A year whose `--per-year` cap is already met counts as done work, so a
+  rerun of a finished pull exits 0.
 - A text file left without its sidecar by a kill between the two writes is
   replaced when the same report is written again, not duplicated beside it.
-- `SCRAPER_VERSION` 1.1 changed the cleaning. Start a fresh output directory
-  rather than resume into one that version 1.0 wrote.
-- `--no-resume` ignores the sidecars and the ledger, but content-hash dedupe
-  still applies.
+- `SCRAPER_VERSION` 1.2 changed the cleaning. Start a fresh output directory
+  rather than resume into one that an earlier version wrote.
 
 The key comes only from `$GOVINFO_API_KEY`; without it the tool uses
 `DEMO_KEY`. It is added only to `https://api.govinfo.gov` request URLs. An
 `api_key` echoed into a `nextPage` URL is removed, and off-host pages or
 links are never fetched with the key. Printed and stored URLs have no query
-string. For the length of a run, stderr masks the key value, because the
-shared requests fetcher prints the full URL on a network error.
+string, and the shared requests fetcher strips the query string from its
+network-error lines as well.
 
 ## Rights and review
 
