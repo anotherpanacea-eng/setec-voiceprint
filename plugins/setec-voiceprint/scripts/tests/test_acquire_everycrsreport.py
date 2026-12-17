@@ -1203,11 +1203,17 @@ def test_true_html_report_keeps_inline_words_and_footnoted_paragraphs():
     )
 
 
+def _sup(n: int) -> str:
+    """What the HTML pass leaves in the text for a superscript reference
+    (``_REF_MARK``), the furniture pass's only evidence for a footnote."""
+    return f"{n}"
+
+
 _PDF_PAGES = (
     "Introduction\n"
     "Artificial intelligence is a rapidly growing field of technology with potentially\n"
     "significant implications for national security. As such, the Department of Defense is\n"
-    "developing AI applications for a range of military functions.12 Congress has\n"
+    f"developing AI applications for a range of military functions.{_sup(12)} Congress has\n"
     "responded with hearings and a series of statutory reporting requirements, and the\n"
     "12 See, for example, Department of Defense, Summary of the 2018 Department of\n"
     "Defense Artificial Intelligence Strategy, February 2019.\n"
@@ -1219,7 +1225,7 @@ _PDF_PAGES = (
     "link to page 2 Artificial Intelligence and National Security\n"
     "\n"
     "annual defense authorization acts now direct the Department to report on its AI\n"
-    "programs.13 Some analysts argue that the pace of adoption is too slow for\n"
+    f"programs.{_sup(13)} Some analysts argue that the pace of adoption is too slow for\n"
     "competitive purposes, given the investment that other nations have made.\n"
     "Congressional Research Service\n"
     "\n"
@@ -1236,15 +1242,15 @@ _PDF_PAGES = (
 def test_pdf_page_breaks_drop_footnotes_and_running_header():
     """Review finding 3 (R45178 shape): the running header and the page's
     footnote block were joined into body paragraphs."""
-    body, _ = ev._clean_report_text(_PDF_PAGES, "Artificial Intelligence and National Security")
+    body, *_ = ev._clean_report_text(_PDF_PAGES, "Artificial Intelligence and National Security")
     assert body.split("\n\n") == [
         "Introduction",
         "Artificial intelligence is a rapidly growing field of technology with "
         "potentially significant implications for national security. As such, the "
         "Department of Defense is developing AI applications for a range of military "
-        "functions.12 Congress has responded with hearings and a series of statutory "
+        "functions. Congress has responded with hearings and a series of statutory "
         "reporting requirements, and the annual defense authorization acts now direct "
-        "the Department to report on its AI programs.13 Some analysts argue that the "
+        "the Department to report on its AI programs. Some analysts argue that the "
         "pace of adoption is too slow for competitive purposes, given the investment "
         "that other nations have made.",
         "Military AI Applications",
@@ -1257,7 +1263,7 @@ def test_pdf_page_breaks_drop_footnotes_and_running_header():
 
 def test_numbered_body_line_above_a_footer_is_kept_without_a_marker():
     """A page-final body line that opens with a number is not a footnote
-    unless the body carries a glued reference marker for it."""
+    unless the body cites it with a superscript reference."""
     text = (
         "The program covers several groups of agencies and has grown each year.\n"
         "50 States participate in the program as of the most recent report.\n"
@@ -1273,7 +1279,7 @@ def test_a_footnote_cited_on_an_earlier_page_does_not_take_a_body_line():
     The marker search reached back to page 7, so the end of page 8 was cut
     as a footnote block."""
     text = (
-        "The statute was adopted after a long debate over the model law.12 Congress\n"
+        f"The statute was adopted after a long debate over the model law.{_sup(12)} Congress\n"
         "then turned to the question of implementation by the several States.\n"
         "12 See the uniform act, section 4.\n"
         "Congressional Research Service\n7\n"
@@ -1283,7 +1289,7 @@ def test_a_footnote_cited_on_an_earlier_page_does_not_take_a_body_line():
         "Congressional Research Service\n8\n"
         "Enforcement varied considerably across the States.\n"
     )
-    body, dropped = ev._clean_report_text(text, "")
+    body, dropped, _removed = ev._clean_report_text(text, "")
     assert "a total of 12 States had adopted it in full" in body
     assert "The next section turns to the enforcement record." in body
     assert "See the uniform act" not in body
@@ -1296,14 +1302,15 @@ def test_a_numbered_body_line_above_a_cited_footnote_is_kept():
     the whole block, so both body lines below it were cut. The earliest cut
     needs a marker for its own number."""
     text = (
-        "The statute was adopted after a long debate over the model law.13 By 2019 a total of\n"
+        f"The statute was adopted after a long debate over the model law.{_sup(13)} "
+        "By 2019 a total of\n"
         "12 States had adopted it in full while others adopted parts of it.\n"
         "The next section turns to the enforcement record.\n"
         "13 See the report.\n"
         "Congressional Research Service\n7\n"
         "Enforcement varied considerably across the States.\n"
     )
-    body, dropped = ev._clean_report_text(text, "")
+    body, dropped, _removed = ev._clean_report_text(text, "")
     assert "a total of 12 States had adopted it in full" in body
     assert "The next section turns to the enforcement record." in body
     assert "See the report" not in body
@@ -1356,11 +1363,60 @@ def test_a_same_page_section_link_is_not_footnote_evidence(tmp_path):
     assert meta["footnote_lines_dropped"] == 0
 
 
+@pytest.mark.parametrize("evidence", [
+    "The audit results are in table II.12 and reflect current data.",
+    "The audit applied 29 C.F.R. 1910.12 to each of the records.",
+    'The audit applied the Act,<a href="#act12">12</a> as the agency reads it.',
+    "The memorandum weighs the options before Congress and concedes.12",
+], ids=["hierarchical", "regulation", "unwrapped-anchor", "glued"])
+def test_a_number_in_plain_text_is_not_footnote_evidence(tmp_path, evidence):
+    """Confirmation review, P1: an unwrapped section link put "12 States" at
+    the start of a line, "table II.12" passed as its footnote reference, and
+    both sentences below it were cut as footnote 12 with exit 0. A number in
+    plain text, glued or not, and an unwrapped link are no evidence now:
+    only a superscript reference is."""
+    html = _report_html(
+        f"<p>{_prose('audit', 90)}</p>"
+        f"<p>{evidence}</p>"
+        "<p>Of the jurisdictions submitting records,</p>"
+        '<p><a href="#states">12</a> States reported material discrepancies.</p>'
+        "<p>We found that the agency did not investigate these reports.</p>"
+        "<p>Congressional Research Service</p><p>7</p>"
+        f"<p>{_prose('enforcement', 90)}</p>"
+    )
+    fetcher = _legacy_fetcher([("R44", "2020-01-01", "Audit")], {"R44": html})
+    rc, summary, out_dir = _summary(tmp_path, "plain-evidence", fetcher, min_words=500)
+    assert rc == 0, summary["skip_log"]
+    text = next(out_dir.glob("*.txt")).read_text(encoding="utf-8")
+    assert "12 States reported material discrepancies." in text
+    assert "We found that the agency did not investigate these reports." in text
+    meta = json.loads(next(out_dir.glob("*.meta.json")).read_text(encoding="utf-8"))
+    assert meta["footnote_lines_dropped"] == 0
+
+
+@pytest.mark.parametrize("inline", [
+    '<a href="#section12">12</a>', "<b>12</b>", '<a href="#section12">\n12\n</a>',
+], ids=["link", "bold", "newlines-inside"])
+def test_a_number_in_inline_html_stays_on_its_line_across_source_newlines(inline):
+    """Confirmation review: a section link set between source newlines came
+    out of the HTML alone on its line, and the reflow dropped it as a page
+    number ("section of the act")."""
+    html = _report_html(
+        f"<p>{_prose('section', 6)}</p>"
+        f"<p>The requirement appears in section\n{inline}\nof the act and "
+        "applies to every agency.</p>"
+    )
+    fetcher = _legacy_fetcher([("R45", "2020-01-01", "Inline")], {"R45": html})
+    item = ev.ItemMeta(locator=f"{BASE}/R45.html", title="Inline", number="R45")
+    body, *_ = ev.extract_one(item, ev.parse_options(make_args()), fetcher)
+    assert "The requirement appears in section 12 of the act and applies to every agency." in body
+
+
 _FOOTNOTE_HEAVY_PAGE = (
     "The memorandum weighs the statutory baseline against the options before\n"
-    "Congress and concedes.1 The agency has since reviewed the program twice\n"
+    "Congress and concedes.<sup>1</sup> The agency has since reviewed the program twice\n"
     "and reported on the results to the committees of jurisdiction each year,\n"
-    "as the statute requires, and it found no reason to change course.2\n"
+    "as the statute requires, and it found no reason to change course.<sup>2</sup>\n"
 ) + "".join(
     f"{n} See Department of Defense, Annual Report on the Program, volume {n}, which\n"
     "reviews the statutory baseline, the options before Congress and the\n"
@@ -1394,6 +1450,32 @@ def test_an_over_cleaned_report_is_refused_and_the_run_exits_1(tmp_path, page, d
     assert len(read_manifest(out_dir / "d.jsonl")) == 1
 
 
+def test_a_report_that_loses_its_only_body_paragraph_is_refused_under_40_percent(tmp_path):
+    """The brief: refuse a report whose main body disappears, alongside the
+    40% share. Here the footnote cut takes the page's one substantive
+    paragraph, which opens with the number of a cited footnote; 35% of the
+    words go and only list items are left."""
+    items = "".join(
+        f"• Option {i} would extend the program to another group of agencies.\n"
+        for i in range(1, 21)
+    ).replace("agencies.\n", "agencies.<sup>3</sup>\n", 1)
+    paragraph = "3 Congress directed the agency to report on the program each year, and\n" + "".join(
+        f"the agency has done so in report {i} with the results the statute requires\n"
+        for i in range(8)
+    )
+    page = items + paragraph + "Congressional Research Service\n7\n"
+    fetcher = _legacy_fetcher([("R53", "2020-02-01", "Bodyless")],
+                              {"R53": _report_html("<p>" + page.replace("\n", "<br>") + "</p>")})
+    rc, summary, out_dir = _summary(tmp_path, "bodyless", fetcher, min_words=100)
+    assert rc == 1
+    [skip] = summary["skip_log"]
+    assert (skip["reason"], skip["detail"]) == ("over-cleaned", (
+        "cleaning removed 129 of 369 extracted words (footnotes 125, furniture 4) "
+        "and left no substantive paragraph of the report body"
+    ))
+    assert not list(out_dir.glob("*.txt"))
+
+
 @pytest.mark.parametrize("above,numbered", [
     # Second review, finding 3: "2.5" read as a glued marker for 5.
     ("The fee rose by 2.5 percent in the second year of the program.",
@@ -1402,33 +1484,42 @@ def test_an_over_cleaned_report_is_refused_and_the_run_exits_1(tmp_path, page, d
      "50 States participate in the program as of the most recent report."),
     ("Appropriations for FY10 rose above the prior baseline level.",
      "10 Agencies reported the change in their budget justifications."),
+    ("The audit results are in table II.12 and reflect current data.",
+     "12 States reported material discrepancies to the agency in that year."),
+    ("The rule cross-references 29 C.F.R. 1910.12 for construction work.",
+     "12 Employers reported injuries under that standard in the first year."),
 ])
 def test_numbers_in_body_text_are_not_footnote_markers(above, numbered):
-    """A decimal, a dollar amount or a number glued to letters is not a
-    footnote-reference marker, so the numbered body line below it and the
-    rest of its page stay, and nothing is counted as a dropped footnote."""
+    """A decimal, a dollar amount, a number glued to letters or a section
+    number is not a footnote-reference marker, so the numbered body line
+    below it and the rest of its page stay, and nothing is counted as a
+    dropped footnote."""
     text = (
         f"{above}\nRequests are governed by the statute, and\n{numbered}\n"
         "procedures in question.\nCongressional Research Service\n7\n"
         "The agency missed the deadline in most cases.\n"
     )
-    body, dropped = ev._clean_report_text(text, "")
+    body, dropped, _removed = ev._clean_report_text(text, "")
     assert numbered in body
     assert "procedures in question." in body
     assert dropped == 0
 
 
-def test_sidecar_records_dropped_footnote_lines(tmp_path):
+def test_sidecar_records_dropped_footnote_lines_and_words_by_category(tmp_path):
     """The footnote cut is the one furniture removal that could take body
-    text, so the sidecar records how many lines it removed."""
+    text, so the sidecar records how many lines it removed, and the
+    ``cleaning`` record gives the words each cleaner removed (the brief:
+    record the words removed by category)."""
     page = (
+        "Prepared for Members and Committees of Congress\n"
         "The Department of Defense is developing AI applications for a range "
-        "of military functions.12 Congress has\nresponded with hearings and "
+        "of military functions.<sup>12</sup> Congress has\nresponded with hearings and "
         "a series of statutory reporting requirements, and the\n"
         "12 See, for example, Department of Defense, Summary of the 2018 "
         "Strategy.\n13 Ibid., p. 4.\nCongressional Research Service\n\n7\n\n"
         "annual defense authorization acts now direct the Department to "
-        "report on its AI\nprograms.13 " + _prose("footnoted", 12) + "\n"
+        "report on its AI\nprograms.<sup>13</sup> " + _prose("footnoted", 12) + "\n"
+        "Author Contact Information\nPat Example, Analyst in Defense Policy\n"
     )
     html = _report_html("<p>" + page.replace("\n", "<br>") + "</p>")
     fetcher = _legacy_fetcher([("R40", "2020-02-01", "Footnotes")], {"R40": html})
@@ -1438,7 +1529,14 @@ def test_sidecar_records_dropped_footnote_lines(tmp_path):
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     assert meta["footnote_lines_dropped"] == 2
     text = next(out_dir.glob("*.txt")).read_text(encoding="utf-8")
-    assert "Ibid." not in text and "programs.13" in text
+    assert "Ibid." not in text and "AI programs. The footnoted analysis" in text
+    removed = {"cover": 7, "footnotes": 16, "contacts": 9, "furniture": 4}
+    assert meta["cleaning"] == {
+        "policy": ac.CLEANING_POLICY,
+        "extracted_words": meta["cleaning"]["cleaned_words"] + sum(removed.values()),
+        "cleaned_words": meta["cleaning"]["cleaned_words"],
+        "removed_words": removed,
+    }
 
 
 def _prose_words(tag: str, n: int) -> str:
@@ -1480,7 +1578,9 @@ def test_rerun_after_a_scraper_version_change_skips_the_same_source(tmp_path):
     (output_dir / "2020-02-01_rerun.txt").write_bytes(older.encode("utf-8"))
     (output_dir / "2020-02-01_rerun.meta.json").write_text(
         json.dumps({"source_url": f"{BASE}/R30.html", "scraper_version": "1.1",
-                    "content_hash": ac.compute_content_hash(older)}),
+                    "content_hash": ac.compute_content_hash(older),
+                    # Written under the current over-cleaning guard.
+                    "cleaning": {"policy": ac.CLEANING_POLICY}}),
         encoding="utf-8",
     )
     rc, summary, out_dir = _summary(tmp_path, "rerun", fetcher, min_words=100)
@@ -1548,6 +1648,125 @@ def test_a_lost_entry_is_not_restored_below_the_runs_floor(tmp_path):
     assert skip["detail"].endswith(": below-min-words: words=400 < 1000")
     assert not (out_dir / "d.jsonl").exists()
     assert f"{BASE}/R32.html" not in fetcher.fetched_urls
+
+
+class _Killed(BaseException):
+    """A kill between writing a copy and replacing its manifest row."""
+
+
+def test_an_interrupted_refetch_is_finished_on_the_next_run(tmp_path, monkeypatch):
+    """Confirmation review, P1: a refetch of an emptied text was killed after
+    the new copy was written and before its manifest row replaced the old
+    one. The old row's hash matched the new copy, so the next run took the
+    entry as present: exit 0, no fetch, and the only row named the
+    zero-byte file. The row must name the verified copy itself."""
+    rows = [("R33", "2020-02-01", "Interrupted")]
+    pages = {"R33": _report_html(f"<p>{_prose('interrupted', 40)}</p>")}
+    rc, _first, out_dir = _summary(tmp_path, "interrupted", _legacy_fetcher(rows, pages),
+                                   min_words=100)
+    assert rc == 0
+    next(out_dir.glob("*.txt")).write_bytes(b"")
+
+    def killed(*_args, **_kwargs):
+        raise _Killed
+
+    with monkeypatch.context() as m:
+        m.setattr(ev.ac, "replace_manifest_entry", killed)
+        with pytest.raises(_Killed):
+            _summary(tmp_path, "interrupted", _legacy_fetcher(rows, pages), min_words=100)
+    fetcher = _legacy_fetcher(rows, pages)
+    rc, summary, _ = _summary(tmp_path, "interrupted", fetcher, min_words=100)
+    assert rc == 0
+    assert [s["reason"] for s in summary["skip_log"]] == ["duplicate-source"]
+    assert f"{BASE}/R33.html" not in fetcher.fetched_urls
+    manifest = out_dir / "d.jsonl"
+    [row] = read_manifest(manifest)
+    stored = (manifest.parent / row["path"]).read_bytes().decode("utf-8")
+    assert stored and ac.compute_content_hash(stored) == row["content_hash"]
+
+
+@pytest.mark.parametrize("titles", [("Shared", "Shared revised"), ("Shared", "Shared")],
+                         ids=["distinct-ids", "same-id"])
+def test_a_shared_manifest_keeps_each_output_directorys_row(tmp_path, capsys, titles):
+    """Confirmation review, P1: writing a report's row removed every row with
+    its source, including the valid row another output directory had written
+    to the same --emit-manifest. Only a row for this directory is replaced;
+    a kept row with the same id is reported as a conflict."""
+    private = tmp_path / "ai-prose-baselines-private"
+    manifest = private / "shared.jsonl"
+    for name, title in zip(("first", "second"), titles):
+        fetcher = _legacy_fetcher([("R34", "2020-02-01", title)],
+                                  {"R34": _report_html(f"<p>{_prose(name, 40)}</p>")})
+        args = make_args(output_dir=str(private / name), emit_manifest=str(manifest),
+                         persona=f"crs-{name}", min_words=100)
+        assert ev.run(args, fetcher=fetcher) == 0
+    rows = read_manifest(manifest)
+    assert [r["persona"] for r in rows] == ["crs-first", "crs-second"]
+    for row in rows:
+        stored = (manifest.parent / row["path"]).read_bytes().decode("utf-8")
+        assert ac.compute_content_hash(stored) == row["content_hash"]
+    conflict = "manifest conflict: id 2020-02-01_shared is also the row for"
+    assert (conflict in capsys.readouterr().err) == (titles[0] == titles[1])
+
+
+def test_a_refused_report_is_named_with_its_loss_without_a_summary_file(tmp_path, capsys):
+    """Confirmation review: without --out the run printed only a count of
+    refused reports and pointed to a skip log it had not written. Each
+    refused report is now named on stderr with its loss by category."""
+    page = _FOOTNOTE_HEAVY_PAGE.replace("\n", "<br>")
+    fetcher = _legacy_fetcher([("R50", "2020-02-01", "Overcleaned")],
+                              {"R50": _report_html(f"<p>{page}</p>")})
+    output_dir = tmp_path / "ai-prose-baselines-private" / "no-out"
+    args = make_args(output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+                     min_words=30)
+    assert ev.run(args, fetcher=fetcher) == 1
+    err = capsys.readouterr().err
+    assert (
+        "1 report(s) refused as over-cleaned:\n"
+        f"  {BASE}/R50.html: cleaning removed 100 of 145 extracted words "
+        "(footnotes 96, furniture 4), more than 40%\n"
+    ) in err
+    assert "skip log" not in err
+
+
+@pytest.mark.parametrize("case", ["refused", "refused-manifest-deleted", "passes"])
+def test_a_copy_acquired_before_the_guard_is_checked_again(tmp_path, monkeypatch, case):
+    """Confirmation review: a report acquired before the over-cleaning guard
+    was skipped unfetched on rerun with exit 0, and with its manifest
+    deleted its entry was restored with exit 0, though fresh acquisition
+    refuses it. A sidecar without the guard's record is fetched and checked
+    again: refused, it exits 1 and its entry is not restored; passing, its
+    row is replaced by the checked copy's."""
+    page = (_FOOTNOTE_HEAVY_PAGE.replace("\n", "<br>") if case != "passes"
+            else _prose("checked", 40))
+    rows = [("R52", "2020-02-01", "Preguard")]
+    pages = {"R52": _report_html(f"<p>{page}</p>")}
+    with monkeypatch.context() as m:
+        m.setattr(ev.ac, "over_cleaning", lambda *_a, **_k: None)  # before the guard
+        rc, _first, out_dir = _summary(tmp_path, "preguard", _legacy_fetcher(rows, pages),
+                                       min_words=30)
+    assert rc == 0
+    [meta_path] = out_dir.glob("*.meta.json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta.pop("cleaning", None)  # a sidecar written before the guard has no record
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    manifest = out_dir / "d.jsonl"
+    if case == "refused-manifest-deleted":
+        manifest.unlink()
+    before = manifest.read_bytes() if manifest.exists() else None
+    fetcher = _legacy_fetcher(rows, pages)
+    rc, summary, _ = _summary(tmp_path, "preguard", fetcher, min_words=30)
+    assert f"{BASE}/R52.html" in fetcher.fetched_urls
+    if case != "passes":
+        assert rc == 1
+        assert [s["reason"] for s in summary["skip_log"]] == ["over-cleaned"]
+        assert (manifest.read_bytes() if manifest.exists() else None) == before
+        return
+    assert rc == 0 and summary["acquired"] == 1
+    [row] = read_manifest(manifest)
+    checked = json.loads((out_dir / (Path(row["path"]).stem + ".meta.json")).read_text(
+        encoding="utf-8"))
+    assert checked["cleaning"]["policy"] == ac.CLEANING_POLICY
 
 
 def test_spread_years_shares_cap_across_years(tmp_path):

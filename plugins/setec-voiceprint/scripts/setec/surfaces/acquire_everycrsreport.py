@@ -37,25 +37,31 @@ middle of sentences, "link to page N" runs, and at each page break a
 footnote block, a "Congressional Research Service" footer, a page number
 and the report title as a running header. Before text extraction the
 legacy route drops superscript footnote-reference links and unwraps inline
-elements (so "CO<sub>2</sub>" stays "CO2"); after it, it drops that page
-furniture and reflows hard-wrapped text so each paragraph is one block
-separated by a blank line (``acquisition_core.reflow_hard_wraps``). A
-footnote block is dropped from its first footnote whose number the body
-above it on the same page cites: a glued reference marker (a letter or
-closing quote, punctuation, then the number: "concedes.13") or a
-superscript reference the HTML pass removed. An ordinary same-page link,
-such as a section cross-reference, is text and no evidence for a footnote.
-If cleaning removes more than ``acquisition_core.MAX_CLEANING_LOSS`` (40%)
-of the extracted words, or leaves none, the report is skipped as
-``over-cleaned`` and the run exits 1. The sidecar records ``paragraph_qc``
-counts (``acquisition_core.paragraph_qc``) and ``footnote_lines_dropped``,
-the lines removed as footnotes. A report whose ``source_url`` is already in
-the output directory (for example from an earlier scraper version), with
-text that still matches its sidecar's hash, is skipped as
-``duplicate-source`` before its HTML is fetched. A missing manifest entry
-for it is written back first, unless the stored text is below
-``--min-words`` (``restore-refused``). A report fetched again because its
-stored text failed that hash replaces the old copy's manifest row.
+elements (so "CO<sub>2</sub>" stays "CO2", and a linked number stays on
+the line of the text around it); after it, it drops that page furniture
+and reflows hard-wrapped text so each paragraph is one block separated by
+a blank line (``acquisition_core.reflow_hard_wraps``). A footnote block is
+dropped from its first footnote whose number the body above it on the
+same page cites with a superscript reference the HTML pass removed. A
+number in plain text ("concedes.13", "table II.12") or an ordinary
+same-page link, such as a section cross-reference, is no evidence for a
+footnote, so a page whose references are not superscripts keeps its
+footnotes. The report is skipped as ``over-cleaned``, named on stderr with
+its loss, and the run exits 1 when cleaning removes more than
+``acquisition_core.MAX_CLEANING_LOSS`` (40%) of the extracted words,
+leaves none, or leaves no substantive paragraph of the report body. The
+sidecar records ``paragraph_qc`` counts (``acquisition_core.paragraph_qc``),
+``footnote_lines_dropped`` (the lines removed as footnotes) and
+``cleaning``: the guard's policy, the words before and after cleaning and
+the words removed by category (cover, footnotes, contacts, furniture). A
+report whose ``source_url`` is already in the output directory with a
+``cleaning`` record under the current policy, and with text that still
+matches its sidecar's hash, is skipped as ``duplicate-source`` before its
+HTML is fetched. A missing manifest entry for it is written back first,
+unless the stored text is below ``--min-words`` (``restore-refused``). A
+copy written before the guard is fetched and checked again. A report
+fetched again replaces the old copy's manifest row for this output
+directory; the old copy's files stay where they are.
 
 ``reports.csv`` lists reports newest-first, so a capped run clusters in the
 last year of the window. ``--spread-years`` instead takes candidates from
@@ -198,6 +204,9 @@ class ItemMeta:
     # Set by extract_one when the over-cleaning guard refuses the cleaned
     # text (acquisition_core.over_cleaning); the report is then skipped.
     over_cleaned: str | None = None
+    # The sidecar's ``cleaning`` record (acquisition_core.cleaning_record):
+    # words before and after cleaning and the words removed by category.
+    cleaning: dict[str, Any] | None = None
 
 
 @dataclass
@@ -349,14 +358,11 @@ _PAGE_NUMBER_LINE_RE = re.compile(r"^\d{1,4}$")
 _FOOTNOTE_START_RE = re.compile(r"^(\d{1,3})\s+[A-Z\"“'(]")
 # Continuation lines allowed between two footnote starts (a wrapped footnote).
 _FOOTNOTE_MAX_CONTINUATION = 8
-# A glued footnote-reference marker: a letter or closing quote, then at least
-# one punctuation mark, then the number ("concedes.13", 'deadline."14',
-# "Act),15"). A digit before the punctuation ("2.5", "$1.50") or a number glued
-# straight to letters ("FY10") is not a marker.
-_FOOTNOTE_MARKER_TEMPLATE = r"[A-Za-z\"'”’][.,;:!?\"'”’)\]]+{n}(?!\d)"
 # The mark a footnote reference removed from the HTML leaves in the text
 # (its number between two private-use characters), so the furniture pass can
 # still read it as a marker; ``_clean_report_text`` drops the marks after it.
+# It is the only evidence for a footnote: a number in plain text ("concedes.13",
+# "table II.12", "29 C.F.R. 1910.12") is never read as a reference.
 _REF_MARK = "\ue000{n}\ue001"
 _REF_MARK_RE = re.compile(r"\ue000\d{1,3}\ue001")
 
@@ -365,20 +371,24 @@ def _norm_line(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _pop_footnote_block(out: list[str], page_start: int) -> int:
+def _words(text: str) -> int:
+    return len(text.split())
+
+
+def _pop_footnote_block(out: list[str], page_start: int) -> list[str]:
     """Remove the numbered footnote block at the end of ``out`` (a PDF page).
 
     ``out[page_start:]`` is the current page. Walking up from the footer,
     footnote starts must count down by one ("14 ...", above it "13 ...");
     up to ``_FOOTNOTE_MAX_CONTINUATION`` wrapped lines may sit between two
     starts. The cut begins at the earliest start whose own number the page's
-    body above it carries as a reference: a glued marker ("concedes.13",
-    ``_FOOTNOTE_MARKER_TEMPLATE``) or the mark of a removed HTML reference
-    (``_REF_MARK``). So a body line that happens to open with a number is
-    kept, even when it opens with the number just below a cited footnote's
-    ("12 States" above footnote 13). Neither the walk nor the marker search
-    leaves the page, so a footnote cited on an earlier page cannot take a
-    numbered body line on this one. Returns the number of lines removed.
+    body above it carries as the mark of a superscript reference, bare or
+    linked, that the HTML pass removed (``_REF_MARK``). A number in plain
+    text is no evidence, so a body line that happens to open with a number is kept,
+    even when it opens with the number just below a cited footnote's ("12
+    States" above footnote 13). Neither the walk nor the mark search leaves
+    the page, so a footnote cited on an earlier page cannot take a numbered
+    body line on this one. Returns the lines removed.
     """
     starts: list[tuple[int, int]] = []  # (line index, number), bottom up
     expected: int | None = None
@@ -396,17 +406,16 @@ def _pop_footnote_block(out: list[str], page_start: int) -> int:
             continue
         pending += 1
     for cut, n in reversed(starts):
-        above = "\n".join(out[page_start:cut])
-        if _REF_MARK.format(n=n) in above or re.search(
-            _FOOTNOTE_MARKER_TEMPLATE.format(n=n), above,
-        ):
-            dropped = len(out) - cut
+        if _REF_MARK.format(n=n) in "\n".join(out[page_start:cut]):
+            dropped = out[cut:]
             del out[cut:]
             return dropped
-    return 0
+    return []
 
 
-def strip_crs_page_furniture(text: str, title: str = "") -> tuple[str, int]:
+def strip_crs_page_furniture(
+    text: str, title: str = "",
+) -> tuple[str, int, dict[str, int]]:
     """Drop the PDF page furniture the legacy HTML carries.
 
     Removes "link to page N" runs (anywhere in a line), whole-line
@@ -414,59 +423,55 @@ def strip_crs_page_furniture(text: str, title: str = "") -> tuple[str, int]:
     number), crsreports.congress.gov lines, the cover's "Prepared for
     Members and Committees of Congress", a bare page-number line directly
     beside a removed footer, the numbered footnote block just above a
-    footer, and the running header (the report ``title``, on one or two
-    lines) just below one. A line that held only furniture is removed
+    footer, and the running header (a line that is the whole report
+    ``title``) just below one. A line that held only furniture is removed
     outright rather than left blank. A page break becomes exactly one blank
     line, which the reflow bridges only when the sentence plainly runs on.
 
-    Returns the text and the number of lines removed as footnote blocks, so
-    an operator can audit the one removal here that could take body text.
+    Returns the text, the number of lines removed as footnote blocks, and
+    the words removed by category (``cover``, ``footnotes``, ``furniture``).
     """
     footnote_lines = 0
+    removed = {"cover": 0, "footnotes": 0, "furniture": 0}
     out: list[str] = []
     page_start = 0  # where the current page begins in ``out``
     after_footer = False
     title_norm = _norm_line(title)
-    title_rest = ""
     for raw in text.splitlines():
-        had_links = bool(_LINK_TO_PAGE_RE.search(raw))
         line = " ".join(_LINK_TO_PAGE_RE.sub(" ", raw).split())
-        if had_links and not line:
+        removed["furniture"] += _words(raw) - _words(line)
+        if not line and _words(raw):
             continue
         if _CRS_FURNITURE_LINE_RE.match(line):
+            cover = line == "Prepared for Members and Committees of Congress"
+            removed["cover" if cover else "furniture"] += _words(line)
             # A page number printed just above the footer goes too, and the
             # page's footnote block above that.
             while out and not out[-1]:
                 out.pop()
             if out and _PAGE_NUMBER_LINE_RE.match(out[-1]):
-                out.pop()
-            footnote_lines += _pop_footnote_block(out, page_start)
+                removed["furniture"] += _words(out.pop())
+            block = _pop_footnote_block(out, page_start)
+            footnote_lines += len(block)
+            removed["footnotes"] += sum(_words(b) for b in block)
             while out and not out[-1]:
                 out.pop()
             page_start = len(out)
             after_footer = True
-            title_rest = ""
             continue
         if after_footer:
-            if not line or _PAGE_NUMBER_LINE_RE.match(line):
-                continue
-            norm = _norm_line(line)
-            if title_rest and norm == title_rest:
-                title_rest = ""
-                continue
-            if title_norm and norm == title_norm:
-                continue
-            if (title_norm and len(norm) >= 20 and title_norm.startswith(norm + " ")):
-                title_rest = title_norm[len(norm) + 1:]
+            if not line or _PAGE_NUMBER_LINE_RE.match(line) or (
+                title_norm and _norm_line(line) == title_norm
+            ):
+                removed["furniture"] += _words(line)
                 continue
             after_footer = False
-            title_rest = ""
             # The page break reads as one blank line: the reflow joins
             # across it only when the sentence plainly runs on.
             if out and out[-1]:
                 out.append("")
         out.append(line)
-    return "\n".join(out).strip(), footnote_lines
+    return "\n".join(out).strip(), footnote_lines, removed
 
 
 # Inline elements unwrapped before text extraction. ``html_to_text`` puts
@@ -480,6 +485,9 @@ _INLINE_TAGS = (
 )
 _FOOTNOTE_REF_TEXT_RE = re.compile(r"^\[?\*?\d{1,3}\]?$")
 _LINK_TO_PAGE_TEXT_RE = re.compile(r"(?:link to page \d+\s*)+", re.IGNORECASE)
+# The text of an inline element that, alone on a line, would be dropped as a
+# page number.
+_INLINE_NUMBER_RE = re.compile(r"\s*\d{1,4}\s*")
 # A table is page layout, not data, when its cells average this many words.
 _LAYOUT_TABLE_WORDS_PER_CELL = 40
 
@@ -490,6 +498,34 @@ def _is_layout_table(table: Any) -> bool:
         return True
     words = len(re.findall(r"\S+", table.get_text(" ")))
     return words / len(cells) >= _LAYOUT_TABLE_WORDS_PER_CELL
+
+
+def _keep_inline_number(tag: Any) -> None:
+    """Join a number set in an inline element to the text around it when
+    source line breaks would leave it alone on its line ("section\\n<a
+    href='#s12'>12</a>\\nof the act"), where it would be dropped as a page
+    number. In HTML that whitespace is a space; a number that shares its
+    line with text is left as it is."""
+    from bs4 import NavigableString  # type: ignore
+
+    number = tag.get_text()
+    if not _INLINE_NUMBER_RE.fullmatch(number):
+        return
+    prev, nxt = tag.previous_sibling, tag.next_sibling
+    prev_text = str(prev) if type(prev) is NavigableString else None
+    next_text = str(nxt) if type(nxt) is NavigableString else None
+    before = (prev_text[len(prev_text.rstrip()):] if prev_text is not None else "\n")
+    after = (next_text[:len(next_text) - len(next_text.lstrip())]
+             if next_text is not None else "\n")
+    if "\n" not in before + number[:len(number) - len(number.lstrip())]:
+        return
+    if "\n" not in number[len(number.rstrip()):] + after:
+        return
+    if prev_text is not None:
+        prev.replace_with(prev_text.rstrip() + " ")
+    tag.string = number.strip()
+    if next_text is not None:
+        nxt.replace_with(" " + next_text.lstrip())
 
 
 def _prepare_report_html(html: str, protected_selectors: Iterable[str]) -> str:
@@ -503,8 +539,9 @@ def _prepare_report_html(html: str, protected_selectors: Iterable[str]) -> str:
     dropped reference leaves its ``_REF_MARK``, the furniture pass's
     evidence for the footnote it cites. A same-page link that is not a
     superscript, such as a section cross-reference, is kept as text.
-    Then unwraps inline elements so each paragraph comes out as one line.
-    Chrome is removed first so an
+    Then unwraps inline elements so each paragraph comes out as one line,
+    keeping a number set in one on the line of the text around it
+    (``_keep_inline_number``). Chrome is removed first so an
     inline chrome element cannot survive by losing its class. Elements
     matched by ``protected_selectors`` (the content selectors) are kept.
     """
@@ -549,19 +586,29 @@ def _prepare_report_html(html: str, protected_selectors: Iterable[str]) -> str:
         if not _is_layout_table(table):
             table.decompose()
     for tag in soup.find_all(_INLINE_TAGS):
-        if id(tag) not in protected:
+        # A tag inside a number already joined has left the tree.
+        if id(tag) not in protected and tag.parent is not None:
+            _keep_inline_number(tag)
             tag.unwrap()
     return str(soup)
 
 
-def _clean_report_text(text: str, title: str) -> tuple[str, int]:
+def _clean_report_text(text: str, title: str) -> tuple[str, int, dict[str, int]]:
     """Furniture first (it would otherwise be joined into prose), then the
     trailer while headings are still on their own lines, then reflow. The
     reference marks the furniture pass read as evidence go before the trailer.
-    Returns the text and the lines removed as footnote blocks."""
-    text, footnote_lines = strip_crs_page_furniture(text, title)
-    text = _trim_crs_trailer(_REF_MARK_RE.sub("", text))
-    return ac.reflow_hard_wraps(text), footnote_lines
+    Returns the text, the lines removed as footnote blocks and the words
+    removed by category: the reference marks count as footnotes, the trailer
+    as contacts, and the reflow's dropped number lines and rejoined
+    hyphenations as furniture."""
+    text, footnote_lines, removed = strip_crs_page_furniture(text, title)
+    unmarked = _REF_MARK_RE.sub("", text)
+    trimmed = _trim_crs_trailer(unmarked)
+    reflowed = ac.reflow_hard_wraps(trimmed)
+    removed["footnotes"] += _words(text) - _words(unmarked)
+    removed["contacts"] = _words(unmarked) - _words(trimmed)
+    removed["furniture"] += _words(trimmed) - _words(reflowed)
+    return reflowed, footnote_lines, removed
 
 
 def extract_one(
@@ -605,8 +652,13 @@ def extract_one(
             break
 
     running_title = item.title or html_title or ""
-    cleaned, item.footnote_lines_dropped = _clean_report_text(body_text, running_title)
-    item.over_cleaned = ac.over_cleaning(body_text, cleaned)
+    cleaned, item.footnote_lines_dropped, removed = _clean_report_text(
+        body_text, running_title,
+    )
+    item.over_cleaned = ac.over_cleaning(
+        body_text, cleaned, body=_REF_MARK_RE.sub("", body_text), removed=removed,
+    )
+    item.cleaning = ac.cleaning_record(body_text, cleaned, removed)
     title = item.title or html_title or "untitled"
     return cleaned, title, options.author or CRS_AUTHOR, item.date
 
@@ -684,7 +736,7 @@ def process_one_item(
     )
 
     existing = ac.content_hash_already_present(
-        piece.content_hash, options.output_dir,
+        piece.content_hash, options.output_dir, cleaning_policy=ac.CLEANING_POLICY,
     )
     if existing is not None:
         summary.skipped_duplicate += 1
@@ -708,6 +760,7 @@ def emit_piece(
     options: ProcessOptions,
     summary: ac.RunSummary,
     footnote_lines_dropped: int = 0,
+    cleaning: dict[str, Any] | None = None,
 ) -> None:
     """Write piece + sidecar + manifest entry. No-op for dry-run."""
     if options.dry_run:
@@ -717,13 +770,16 @@ def emit_piece(
         )
         summary.acquired += 1
         return
+    extra_meta: dict[str, Any] = {
+        "paragraph_qc": ac.paragraph_qc(piece.cleaned_text),
+        "footnote_lines_dropped": footnote_lines_dropped,
+    }
+    if cleaning is not None:
+        extra_meta["cleaning"] = cleaning
     text_path, _meta_path = ac.write_piece(
         piece, output_dir=options.output_dir,
         scraper_version=SCRAPER_VERSION,
-        extra_meta={
-            "paragraph_qc": ac.paragraph_qc(piece.cleaned_text),
-            "footnote_lines_dropped": footnote_lines_dropped,
-        },
+        extra_meta=extra_meta,
     )
     entry = ac.compose_manifest_entry(
         piece, text_path=text_path,
@@ -1635,8 +1691,11 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             return None
         # The same report written by an earlier scraper version hashes
         # differently; it is still the same document, so skip it unfetched,
-        # once its manifest entry is there too.
-        existing = ac.source_url_already_present(item.locator, options.output_dir)
+        # once its manifest entry is there too. A copy written before the
+        # over-cleaning guard is fetched again so the guard checks it.
+        existing = ac.source_url_already_present(
+            item.locator, options.output_dir, cleaning_policy=ac.CLEANING_POLICY,
+        )
         if existing is not None:
             restored = not options.dry_run and ac.restore_manifest_entry(
                 existing, options.manifest_path,
@@ -1682,6 +1741,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
         emit_piece(
             piece, options=options, summary=summary,
             footnote_lines_dropped=item.footnote_lines_dropped,
+            cleaning=item.cleaning,
         )
         return True
 
@@ -1704,13 +1764,7 @@ def run(args: argparse.Namespace, fetcher: ac.Fetcher | None = None) -> int:
             encoding="utf-8",
         )
 
-    over_cleaned = sum(s.get("reason") == "over-cleaned" for s in summary.skip_log)
-    if over_cleaned:
-        sys.stderr.write(
-            f"{over_cleaned} report(s) refused as over-cleaned: cleaning removed "
-            f"more than {ac.MAX_CLEANING_LOSS:.0%} of the extracted text or left "
-            "none. See the skip log.\n"
-        )
+    if ac.report_over_cleaned(summary, "report"):
         return 1
     if summary.acquired == 0 and not args.allow_empty and not any(
         s.get("reason") in ("duplicate-hash", "duplicate-source")

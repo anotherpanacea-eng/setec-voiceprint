@@ -29,19 +29,24 @@ reason codes; ``--flagged-content keep`` keeps them and lists the flags in
 the sidecar's ``content_flags`` instead. The pdfminer text is hard-wrapped,
 so it is reflowed into blank-line paragraphs before preprocessing
 (``acquisition_core.reflow_hard_wraps``); the sidecar records
-``paragraph_qc`` counts. If the reflow removes more than
-``acquisition_core.MAX_CLEANING_LOSS`` (40%) of the words, or leaves none,
-the comment is skipped as ``over-cleaned`` and the run exits 1. An object
-whose key is already the ``source_url`` of a sidecar in the output
-directory (for example from an earlier scraper version), with text that
-still matches the sidecar's hash, is skipped as ``duplicate-source`` before
-it is read. A missing manifest entry for it is written back first only if
-the stored comment passes this run's checks: in standard mode a verified
-receipt for the key, the date_written this run would derive (none in off
-mode), the era, any content flags an earlier ``keep`` run recorded, and
-``--min-words``. Otherwise it is skipped as ``restore-refused``. An object
-read again because its stored text failed that hash replaces the old
-copy's manifest row.
+``paragraph_qc`` counts and ``cleaning``: the over-cleaning guard's
+policy, the words before and after the reflow and the words it removed
+(dropped number lines and rejoined hyphenations, counted as furniture). If
+the reflow removes more than ``acquisition_core.MAX_CLEANING_LOSS`` (40%)
+of the words, leaves none, or leaves no substantive paragraph of the
+comment, the comment is skipped as ``over-cleaned``, named on stderr with
+its loss, and the run exits 1. An object whose key is already the
+``source_url`` of a sidecar in the output directory with a ``cleaning``
+record under the current policy, and with text that still matches the
+sidecar's hash, is skipped as ``duplicate-source`` before it is read. A
+missing manifest entry for it is written back first only if the stored
+comment passes this run's checks: in standard mode a verified receipt for
+the key, the date_written this run would derive (none in off mode), the
+era, any content flags an earlier ``keep`` run recorded, and
+``--min-words``. Otherwise it is skipped as ``restore-refused``. A copy
+written before the guard is read and checked again. An object read again
+replaces the old copy's manifest row for this output directory; the old
+copy's files stay where they are.
 
 Acquisition is: list the extracted-text keys for operator-chosen dockets ->
 read each ``.txt`` -> pipeline. No PDF parsing, no API key (anonymous public
@@ -333,6 +338,8 @@ class ItemMeta:
     )
     # Content-filter flags kept under --flagged-content keep (sidecar only).
     content_flags: list[str] = field(default_factory=list, compare=False)
+    # The sidecar's ``cleaning`` record (acquisition_core.cleaning_record).
+    cleaning: dict[str, Any] | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -689,6 +696,7 @@ def extract_one(
     """Read the object and decode its text. ``("", …)`` skips on missing/empty."""
     item.metadata_receipt = None
     item.content_flags = []
+    item.cleaning = None
     data = store.get_bytes(item.locator)
     if not data:
         return "", "", "", None
@@ -890,11 +898,16 @@ def process_one_item(
         item.content_flags = [reason for reason, _ in flags]
 
         reflowed = ac.reflow_hard_wraps(body_text)
-        over_cleaned = ac.over_cleaning(body_text, reflowed)
+        # The reflow is the only cleaner: dropped number lines and rejoined
+        # hyphenations.
+        removed = {"furniture": len(re.findall(r"\S+", body_text))
+                   - len(re.findall(r"\S+", reflowed))}
+        over_cleaned = ac.over_cleaning(body_text, reflowed, body=body_text, removed=removed)
         if over_cleaned:
             summary.skipped_parse_error += 1
             summary.log_skip(reason="over-cleaned", url=item.locator, detail=over_cleaned)
             return None
+        item.cleaning = ac.cleaning_record(body_text, reflowed, removed)
         cleaned, prep_meta = ac.preprocess_text(
             reflowed,
             rules=options.strip_rules,
@@ -937,7 +950,7 @@ def process_one_item(
         )
 
         existing = ac.content_hash_already_present(
-            piece.content_hash, options.output_dir,
+            piece.content_hash, options.output_dir, cleaning_policy=ac.CLEANING_POLICY,
         )
         if existing is not None:
             summary.skipped_duplicate += 1
@@ -989,6 +1002,8 @@ def emit_piece(
             extra_meta["date_written_basis"] = basis
         if item is not None and item.content_flags:
             extra_meta["content_flags"] = list(item.content_flags)
+        if item is not None and item.cleaning is not None:
+            extra_meta["cleaning"] = item.cleaning
         if options.dry_run:
             sys.stderr.write(
                 f"  [dry-run] would write {piece.filename_stem()} "
@@ -1249,8 +1264,11 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
             break
         # The same object written by an earlier scraper version hashes
         # differently; it is still the same comment, so skip it unread,
-        # once its manifest entry is there too.
-        existing = ac.source_url_already_present(item.locator, options.output_dir)
+        # once its manifest entry is there too. A copy written before the
+        # over-cleaning guard is read again so the guard checks it.
+        existing = ac.source_url_already_present(
+            item.locator, options.output_dir, cleaning_policy=ac.CLEANING_POLICY,
+        )
         if existing is not None:
             restored = not options.dry_run and ac.restore_manifest_entry(
                 existing, options.manifest_path,
@@ -1308,13 +1326,7 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
             encoding="utf-8",
         )
 
-    over_cleaned = sum(s.get("reason") == "over-cleaned" for s in summary.skip_log)
-    if over_cleaned:
-        sys.stderr.write(
-            f"{over_cleaned} comment(s) refused as over-cleaned: cleaning removed "
-            f"more than {ac.MAX_CLEANING_LOSS:.0%} of the extracted text or left "
-            "none. See the skip log.\n"
-        )
+    if ac.report_over_cleaned(summary, "comment"):
         return 1
     if summary.acquired == 0 and not args.allow_empty and not any(
         s.get("reason") in ("duplicate-hash", "duplicate-source")

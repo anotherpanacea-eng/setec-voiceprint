@@ -23,10 +23,10 @@ entries:
     schema_version: '1.0'
     artifacts:
     - impostor .txt + .meta.json under ai-prose-baselines-private/impostors/<register>/<persona>/
-    - legacy sidecar paragraph_qc (paragraphs, headings, list_items, without_terminal_punctuation, longest_paragraph_words) for the reflowed text, and footnote_lines_dropped (lines removed as page-foot footnote blocks)
+    - legacy sidecar paragraph_qc (paragraphs, headings, list_items, without_terminal_punctuation, longest_paragraph_words) for the reflowed text, footnote_lines_dropped (lines removed as page-foot footnote blocks, cited only by superscript references), and cleaning (guard policy, words before and after cleaning, words removed by category)
     - draft_manifest.jsonl (legacy mode only; corpus_role impostor)
     - private historical candidate receipt (historical mode only; no manifest)
-    cleaning_guard: legacy mode refuses a report whose cleaning removes more than 40% of its extracted words, or all of them (over-cleaned), and the run exits 1
+    cleaning_guard: legacy mode refuses a report whose cleaning removes more than 40% of its extracted words, all of them, or every substantive paragraph of the report body (over-cleaned), names it with its loss on stderr, and exits 1; a copy acquired before the guard is fetched and checked again
   compute:
     tier: acquisition
     cost_note: legacy mode fetches one CSV plus HTML; historical mode fetches one CSV and at most --metadata-limit per-report JSON records plus selected HTML

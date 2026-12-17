@@ -105,8 +105,12 @@ to the date this run derives under --date-written-from (absent in off mode
 and under none); no era conflict; no content flags under --flagged-content
 skip; and the --min-words floor. A comment that fails one is skipped as
 restore-refused and its entry is not written. A comment whose stored text
-no longer matches its sidecar's hash is fetched again, and its manifest row
-is replaced rather than duplicated.
+no longer matches its sidecar's hash, or whose sidecar has no `cleaning`
+record under the current over-cleaning policy (a copy acquired before the
+guard), is fetched again; its manifest row for this output dir is replaced
+rather than duplicated, and a row another output dir wrote to a shared
+manifest is kept. A stored entry counts as present only when a row names
+that very copy by its key, hash and path.
 
 ## Failure and custody behavior
 
