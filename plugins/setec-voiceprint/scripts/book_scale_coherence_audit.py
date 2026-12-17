@@ -27,7 +27,8 @@ Scale binds. Texts under 750 words are refused; 750 to 7,500 words is the
 ``short`` band, 7,500 to 75,000 ``long_form`` and 75,000 or more ``book`` (the
 paper's validated range). Passage-length reads and pseudo-books stitched from
 unrelated passages are outside the claim license. The semantic lens (Spec 84
-M2) is not built yet.
+M2) runs from ``book_scale_semantic_lens.py`` until ``--lens semantic`` is
+wired here; both lenses share ``setec.core.book_scale_common``.
 
 Stdlib only by default; ``--tokenizer cl100k`` needs tiktoken. Descriptive:
 nothing here says who or what wrote the text, or whether it is good.
@@ -38,104 +39,58 @@ TASK_SURFACE: smoothing_diagnosis (existing fragment).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
-import os
 import re
 import sys
-import tempfile
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
 from setec.contract.claim_license import from_legacy
 from setec.contract.output_schema import build_error_output, build_output
+from setec.core.book_scale_common import (
+    MIN_WORDS,
+    NORMALIZATION,
+    REFERENCE_MANIFEST,
+    SCRIPT_VERSION,
+    TOOL_NAME,
+    AuditError,
+    MissingDependency,
+    TextTooShort,
+    UnitCache,
+    _clean,
+    _read_text,
+    _sha,
+    normalize,
+    reference_positions,
+    scale_band,
+    script_warnings,
+    word_count,
+)
 
+# A literal, because the capability drift gate reads it (book_scale_common.SURFACE).
 TASK_SURFACE = "smoothing_diagnosis"
-TOOL_NAME = "book_scale_coherence_audit"
-SCRIPT_VERSION = "1.2"
 
-NORMALIZATION = "nfkc+ws-collapse"
 TOKENIZERS = ("wordpunct-v1", "cl100k")
 LENSES = ("tokens",)
-MIN_WORDS = 750
-SHORT_MAX = 7_500
-LONG_FORM_MAX = 75_000
 HEAPS_START = 1_000
 HEAPS_POINTS = 32
 HEAPS_DECADE = 10_000
 HEAPS_MIN_SPAN = 2.0  # largest prefix / smallest: under a doubling the fit is noise
 MAX_ORDER = 4
 UNDERSAMPLED_BELOW = 2.0
-MIN_REFERENCES = 20
 ZIPF_MIN_POINTS = 3
-REFERENCE_MANIFEST = "reference.json"
 
-# Letters and digits only: "_" is punctuation, so Gutenberg's _italic_ markup
-# does not mint new word types.
-_WORD_TOKEN = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
+# Same word tokens as book_scale_common._WORD_TOKEN, plus punctuation; "_" is
+# punctuation, so Gutenberg's _italic_ markup does not mint new word types.
 _WORDPUNCT = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*|[^\w\s]|_")
 _SPACE = re.compile(r"\s+")
 _CL100K_MARKS = re.compile(r"([.,!?;:])")
 
 
-class AuditError(ValueError):
-    """Bad input reported as a bad_input envelope."""
-
-
-class TextTooShort(AuditError):
-    """Below the word floor; reported as text_too_short."""
-
-
-class MissingDependency(RuntimeError):
-    """An optional dependency the requested option needs is absent."""
-
-
 # --------------------------------------------------------------------------
 # Normalization, tokenization, scale
-
-def normalize(text: str) -> str:
-    """NFKC, then collapse every whitespace run to one space (paper S2.1)."""
-    return _SPACE.sub(" ", unicodedata.normalize("NFKC", text)).strip()
-
-
-def word_count(text: str) -> int:
-    """Words as the default tokenizer counts them (its word tokens)."""
-    return len(_WORD_TOKEN.findall(text))
-
-
-def script_warnings(text: str) -> list[str]:
-    """Warn where wordpunct-v1 word boundaries are unreliable for the script."""
-    marks = cjk = letters = 0
-    for ch in text:
-        cat = unicodedata.category(ch)
-        if cat in ("Mn", "Mc") and not ("\u0300" <= ch <= "\u036f"):
-            marks += 1
-        elif cat.startswith("L"):
-            letters += 1
-            if ("\u3040" <= ch <= "\u30ff" or "\u3400" <= ch <= "\u9fff"
-                    or "\u0e00" <= ch <= "\u0eff"):
-                cjk += 1
-    out = []
-    if letters and marks / letters > 0.01:
-        out.append("text uses combining marks (for example Devanagari or pointed Hebrew) that "
-                   "wordpunct-v1 splits words on; token counts are unreliable for this script")
-    if letters and cjk / letters > 0.05:
-        out.append("text includes scripts written without spaces between words (Chinese, Japanese, "
-                   "Thai or similar); wordpunct-v1 counts a whole run as one word, so token measures "
-                   "are unreliable")
-    return out
-
-
-def scale_band(words: int) -> str:
-    if words >= LONG_FORM_MAX:
-        return "book"
-    if words >= SHORT_MAX:
-        return "long_form"
-    return "short"
-
 
 def _tokenize_wordpunct(text: str) -> list[str]:
     return _WORDPUNCT.findall(text)
@@ -186,26 +141,11 @@ def _ols(xs: list[float], ys: list[float]) -> tuple[float, float | None]:
     return slope, 1.0 - ss_res / syy
 
 
-def _clean(x: float) -> float:
-    """Round away float noise so equal inputs give byte-identical output."""
-    r = round(x, 12)
-    return 0.0 if r == 0 else r
-
-
 def _entropy_bits(counts: Counter | list[int], total: int | None = None) -> float:
     vals = list(counts.values()) if isinstance(counts, Counter) else list(counts)
     total = total if total is not None else sum(vals)
     h = -sum((c / total) * math.log2(c / total) for c in vals if c)
     return _clean(h)
-
-
-def _quantile(sorted_values: list[float], q: float) -> float:
-    if len(sorted_values) == 1:
-        return sorted_values[0]
-    pos = q * (len(sorted_values) - 1)
-    lo = math.floor(pos)
-    hi = min(lo + 1, len(sorted_values) - 1)
-    return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (pos - lo)
 
 
 # --------------------------------------------------------------------------
@@ -394,100 +334,8 @@ def flatten_descriptors(block: dict[str, Any]) -> dict[str, float | None]:
 # --------------------------------------------------------------------------
 # Reference positions
 
-def reference_positions(target_flat: dict[str, float | None],
-                        ref_flats: list[dict[str, float | None]],
-                        n_skipped_short: int) -> dict[str, Any]:
-    out: dict[str, Any] = {"n_used": len(ref_flats), "n_skipped_short": n_skipped_short}
-    if len(ref_flats) < MIN_REFERENCES:
-        out["status"] = "reference_too_small"
-        out["reason"] = (f"{len(ref_flats)} usable reference text(s); positions need "
-                         f"at least {MIN_REFERENCES}")
-        out["descriptors"] = {}
-        return out
-    out["status"] = "ok"
-    desc: dict[str, Any] = {}
-    for name, x in target_flat.items():
-        vals = sorted(r[name] for r in ref_flats if r.get(name) is not None)
-        if len(vals) < MIN_REFERENCES:
-            desc[name] = {"status": "reference_too_small", "n": len(vals)}
-            continue
-        median = _quantile(vals, 0.5)
-        iqr = _quantile(vals, 0.75) - _quantile(vals, 0.25)
-        entry: dict[str, Any] = {"n": len(vals), "median": _clean(median), "iqr": _clean(iqr)}
-        if x is None:
-            entry.update(status="undefined", position=None, percentile=None)
-        else:
-            below = sum(1 for v in vals if v < x)
-            equal = sum(1 for v in vals if v == x)
-            entry["percentile"] = _clean(100.0 * (below + 0.5 * equal) / len(vals))
-            if _clean(iqr) == 0:
-                entry.update(status="zero_iqr", position=None)
-            else:
-                entry.update(status="ok", position=_clean((x - median) / iqr))
-        desc[name] = entry
-    out["descriptors"] = desc
-    return out
-
-
 # --------------------------------------------------------------------------
 # Unit cache (recoverable, visible, continuable)
-
-class UnitCache:
-    """Per-unit atomic cache. A unit is one text x lens x scale x truncation.
-
-    Each entry is named by the SHA-256 of its canonical binding (text digest,
-    lens, tokenizer, scale, truncation, normalization, script version), so a
-    run under other settings or another script version writes its own entries.
-    On resume an entry is reused only when its stored binding equals the live
-    one; anything else is refused. Bump SCRIPT_VERSION whenever a computation
-    changes, so stale entries are never reused."""
-
-    def __init__(self, root: Path | None, resume: bool):
-        self.root = root
-        self.resume = resume
-        if root is not None:
-            root.mkdir(parents=True, exist_ok=True)
-
-    def _path(self, binding: dict[str, Any]) -> Path:
-        assert self.root is not None
-        key = hashlib.sha256(json.dumps(binding, sort_keys=True).encode("utf-8")).hexdigest()
-        return self.root / f"{key}.json"
-
-    def load(self, binding: dict[str, Any]) -> dict[str, Any] | None:
-        if self.root is None or not self.resume:
-            return None
-        path = self._path(binding)
-        if not path.exists():
-            return None
-        try:
-            entry = json.loads(_read_text(path))
-            if entry["binding"] != binding:
-                raise AuditError(f"cache entry {path.name} does not match this run's settings; "
-                                 "use a fresh --cache-dir or drop --resume")
-            block = entry["descriptors"]
-            flatten_descriptors(block)
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError,
-                AttributeError) as exc:
-            raise AuditError(f"cache entry {path.name} is unreadable: {exc!r}") from exc
-        return block
-
-    def store(self, binding: dict[str, Any], block: dict[str, Any]) -> None:
-        if self.root is None:
-            return
-        entry = {"binding": binding, "descriptors": block}
-        path = self._path(binding)
-        fd, tmp = tempfile.mkstemp(prefix=".tmp-", suffix=".json", dir=str(self.root))
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(entry, fh, sort_keys=True)
-            os.replace(tmp, path)
-        except BaseException:  # an interrupt or error mid-write leaves no partial entry
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
-
 
 def _binding(text_sha: str, tokenizer: str, truncation: int | str) -> dict[str, Any]:
     return {"text_sha256": text_sha, "lens": "tokens", "tokenizer": tokenizer, "scale": "tokens",
@@ -531,15 +379,6 @@ def _claim_license() -> dict[str, str]:
 
 # --------------------------------------------------------------------------
 # Run
-
-def _read_text(path: Path) -> str:
-    # utf-8-sig: a leading BOM would otherwise count as a token.
-    return path.read_text(encoding="utf-8-sig")
-
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
 
 def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[str, Any]]:
     if not ref_dir.is_dir():

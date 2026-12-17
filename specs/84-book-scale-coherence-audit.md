@@ -7,8 +7,10 @@
 > score). The measures are descriptive; any downstream use is outside the
 > claim license (owner ruling 2026-12-12; see § Downstream use).
 
-- **Status:** M1 (token lens) built, draft PR #886; M2 (embedding lens) and M3
-  (replication) not started.
+- **Status:** Built, in review: M1 token lens (`book_scale_coherence_audit.py`,
+  PR #886) and M2 semantic lens (`book_scale_semantic_lens.py`, PR #901, which
+  keeps its own CLI until `--lens semantic` is wired into the M1 script); M3
+  gated.
 - **Tier:** near-term for M1 (stdlib token lens); research-grade for M2
   (embedding lens); M3 replication gated.
 - **GPU required:** no for M1; inference-optional for M2 (CPU works; the
@@ -462,9 +464,16 @@ the one that wandered), so judge any use on something it did not optimize.
    treat the paper's 7B embedder as an optional full id, or require the 7B
    model for any reference comparison meant to mirror the paper? Whether
    `EmbeddingBackend` applies last-token pooling for that model is checked at
-   build time.
+   build time. The M2 build loaded no model, so pooling parity is unverified.
 3. **Paragraph lens.** Ship in M2 as specified, or hold it until a small
    check (for example, planted restatements in public-domain essays) shows it
    ranks them above ordinary paragraphs?
 4. **Tail windows.** Drop a trailing window under half the scale (default
    here), or keep every partial window?
+5. **Paragraph-lens floor.** The scale table exempts the paragraph lens from
+   the 750-word refusal (it needs 8 paragraphs), and test 10 has eight
+   40-word paragraphs pass the window floor. The M2 build refuses any text
+   under 750 words, the paragraph lens included, as § Passage-length texts
+   ("Every per-passage read is refused") and the claim license do. Amend the
+   table row and test 10 to the build, or exempt the paragraph lens in the
+   build? Owner's ruling.
