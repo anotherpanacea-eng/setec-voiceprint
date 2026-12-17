@@ -22,8 +22,9 @@ A scale with fewer than 8 windows reports ``below_window_floor`` and no values;
 when no requested scale reaches 8 windows the run is refused as
 ``text_too_short``, and so is any text under 750 words, the paragraph lens
 included. ``--scale paragraph`` adds an exploratory paragraph lens (paragraphs
-from ``semantic_trajectory_audit.split_windows`` applied to the raw text, then
-normalized inside each window), whose rows name each paragraph's most similar
+from the splitter ``semantic_trajectory_audit`` uses, registered as
+``setec.core.textprims.split_paragraphs_trajectory``, applied to the raw text,
+then normalized inside each window), whose rows name each paragraph's most similar
 earlier paragraph and its character offsets, and whose results list the five
 paragraphs most similar to an earlier one. That list is a reading aid: it
 applies no threshold and names nothing a restatement, and the paper found no
@@ -38,9 +39,10 @@ with one progress line per unit on stderr.
 
 This module has its own CLI until ``--lens semantic`` is wired into
 ``book_scale_coherence_audit.py``; ``run_semantic_lens`` is the library entry
-that CLI will call. Needs numpy and sentence-transformers (through
-``setec.core.embedding_backend``). Descriptive: nothing here says who or what
-wrote the text, or whether it is good.
+that CLI will call. It shares ``setec.core.book_scale_common`` with the token
+lens and imports no other surface. Needs numpy and sentence-transformers
+(through ``setec.core.embedding_backend``). Descriptive: nothing here says who
+or what wrote the text, or whether it is good.
 
 TASK_SURFACE: smoothing_diagnosis (the book_scale_coherence_audit fragment).
 """
@@ -56,23 +58,33 @@ import re
 import signal
 import sys
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Callable
 
-import book_scale_coherence_audit as bsc
-from book_scale_coherence_audit import (
+from setec.contract.claim_license import from_legacy
+from setec.contract.output_schema import build_error_output, build_output
+from setec.core.book_scale_common import (
     MIN_REFERENCES,
     MIN_WORDS,
     NORMALIZATION,
     REFERENCE_MANIFEST,
+    SCRIPT_VERSION,
+    SURFACE,
+    TOOL_NAME,
     AuditError,
     Interrupted,
     MissingDependency,
     TextTooShort,
+    UnitCache,
+    _clean,
+    _quantile,
+    _raise_interrupted,
+    _read_text,
+    _sha,
     normalize,
+    reference_positions,
+    scale_band,
     word_count,
 )
-from setec.contract.claim_license import from_legacy
-from setec.contract.output_schema import build_error_output, build_output
 from setec.core.embedding_backend import (
     DEFAULT_MODEL,
     MODEL_ALIASES,
@@ -82,16 +94,10 @@ from setec.core.embedding_backend import (
     _resolve_dtype,
     resolve_model_arg,
 )
-from setec.surfaces.semantic_trajectory_audit import (
-    MAX_PARA_TOKENS,
-    MIN_PARA_TOKENS,
-    split_windows,
-)
+from setec.core.textprims import MAX_PARA_TOKENS, MIN_PARA_TOKENS, split_paragraphs_trajectory
 
-TASK_SURFACE = bsc.TASK_SURFACE
-TOOL_NAME = bsc.TOOL_NAME
-SCRIPT_VERSION = bsc.SCRIPT_VERSION
-LENS_VERSION = "1.1"
+TASK_SURFACE = SURFACE
+LENS_VERSION = "1.2"
 # Bound into every cache entry: the token lens's version and this lens's.
 UNIT_VERSION = f"{SCRIPT_VERSION}/semantic-{LENS_VERSION}"
 
@@ -111,21 +117,13 @@ class EmbedderFailed(RuntimeError):
 
 # --------------------------------------------------------------------------
 # Embedders
-
-class Embedder(Protocol):
-    """What the lens needs from an embedder.
-
-    ``identity()`` returns {model_id, revision, dtype} (bound into every cache
-    entry and echoed in the envelope); ``embed(texts)`` returns one vector per
-    text, in order."""
-
-    def identity(self) -> dict[str, Any]: ...
-
-    def embed(self, texts: list[str]) -> Any: ...
-
+#
+# An embedder is anything with ``identity()``, returning {model_id, revision,
+# dtype} (bound into every cache entry and echoed in the envelope), and
+# ``embed(texts)``, returning one vector per text, in order.
 
 class BackendEmbedder:
-    """``EmbeddingBackend`` (sentence-transformers) behind the Embedder protocol.
+    """``EmbeddingBackend`` (sentence-transformers) as an embedder.
 
     Construction is cheap; dependencies are checked and the dtype is resolved
     on the first ``identity()`` call, so a refused run never imports torch.
@@ -140,7 +138,6 @@ class BackendEmbedder:
         except EmbeddingBackendError as exc:
             raise AuditError(str(exc)) from exc
         self._identity: dict[str, Any] | None = None
-        self._loaded = False
 
     def identity(self) -> dict[str, Any]:
         if self._identity is None:
@@ -158,12 +155,11 @@ class BackendEmbedder:
     def embed(self, texts: list[str]) -> Any:
         # Load and encode are separate steps, so a model that loads and then fails on its
         # first batch (out of memory, say) is an encode failure, not a missing dependency.
-        if not self._loaded:
-            try:
-                self._backend._load()
-            except EmbeddingBackendError as exc:
-                raise MissingDependency(f"the embedder could not be loaded: {exc}") from exc
-            self._loaded = True
+        # The backend keeps the loaded model, so only the first call pays for the load.
+        try:
+            self._backend._load()
+        except EmbeddingBackendError as exc:
+            raise MissingDependency(f"the embedder could not be loaded: {exc}") from exc
         try:
             return self._backend.encode(texts, normalize=True)
         except EmbeddingBackendError as exc:
@@ -242,15 +238,16 @@ def truncate_paragraphs(paras: list[str], length: int) -> list[str]:
 
 
 def paragraph_windows(paras: list[str]) -> list[str]:
-    """Paragraph windows from ``split_windows(strategy="paragraph")`` on the raw paragraphs
-    (short ones joined, long ones split at sentences), then normalized inside each window."""
-    return [w for w in (normalize(x) for x in split_windows("\n\n".join(paras), "paragraph")) if w]
+    """Paragraph windows from ``split_paragraphs_trajectory`` (semantic_trajectory_audit's
+    paragraph strategy) on the raw paragraphs (short ones joined, long ones split at
+    sentences), then normalized inside each window."""
+    return [w for w in (normalize(x) for x in split_paragraphs_trajectory("\n\n".join(paras))) if w]
 
 
 # --------------------------------------------------------------------------
 # Vectors and descriptors
 
-def window_vectors(windows: list[str], embedder: Embedder) -> Any:
+def window_vectors(windows: list[str], embedder: Any) -> Any:
     """One L2-normalized vector per window: the mean of its L2-normalized sub-window vectors,
     normalized. Normalizing each sub-window first gives every sub-window equal weight whatever
     norms the embedder returns, so the window vector does not depend on that choice."""
@@ -262,7 +259,13 @@ def window_vectors(windows: list[str], embedder: Embedder) -> Any:
         spans.append((len(subs), len(subs) + len(parts)))
         subs.extend(parts)
     try:
-        vecs = np.asarray(embedder.embed(subs), dtype=np.float64)
+        raw = embedder.embed(subs)
+    except (MissingDependency, EmbedderFailed):
+        raise
+    except Exception as exc:  # noqa: BLE001 - whatever else the embedder raises is its failure
+        raise EmbedderFailed(f"{type(exc).__name__}: {exc}") from exc
+    try:
+        vecs = np.asarray(raw, dtype=np.float64)
     except (TypeError, ValueError) as exc:
         raise EmbedderFailed(f"embedder returned vectors that are not a numeric matrix: {exc}") from exc
     if vecs.ndim != 2 or vecs.shape[0] != len(subs) or vecs.shape[1] == 0:
@@ -280,8 +283,9 @@ def window_vectors(windows: list[str], embedder: Embedder) -> Any:
     return means / norms[:, None]
 
 
-def cosine_matrix(vectors: Any) -> list[list[float]]:
-    """Cosine matrix of the rows of ``vectors`` (rows need not be normalized), clamped to [-1, 1]."""
+def cosine_matrix(vectors: Any) -> Any:
+    """Cosine matrix (a numpy array) of the rows of ``vectors`` (rows need not be normalized),
+    clamped to [-1, 1]."""
     np = _numpy()
     v = np.asarray(vectors, dtype=np.float64)
     if v.ndim != 2:
@@ -290,44 +294,43 @@ def cosine_matrix(vectors: Any) -> list[list[float]]:
     if np.any(norms == 0):
         raise AuditError("cosine matrix needs nonzero vectors")
     u = v / norms[:, None]
-    return np.clip(u @ u.T, -1.0, 1.0).tolist()
+    return np.clip(u @ u.T, -1.0, 1.0)
 
 
-def _mean(xs: list[float]) -> float:
-    return sum(xs) / len(xs)
-
-
-def scale_descriptors(q: list[list[float]]) -> dict[str, Any]:
+def scale_descriptors(q: Any) -> dict[str, Any]:
     """The four descriptors (paper S2.3.3) from a cosine matrix in reading order."""
+    np = _numpy()
+    q = np.asarray(q, dtype=np.float64)
     n = len(q)
     if n < 2:
         raise ValueError("descriptors need at least 2 windows")
-    off = [q[i][j] for i in range(n) for j in range(n) if i != j]
-    novelty = [_c(1.0 - max(q[i][:i])) for i in range(1, n)]
-    past = [_mean(q[i][:i]) for i in range(1, n)]
+    earlier = np.tril(np.ones((n, n), dtype=bool), -1)              # [i, j] is j < i
+    novelty = [_c(1.0 - x) for x in np.where(earlier, q, -np.inf)[1:].max(axis=1)]
+    past = np.where(earlier, q, 0.0)[1:].sum(axis=1) / np.arange(1, n)
     ordered = sorted(novelty)
     return {
-        "global_similarity": _c(_mean(off)),
+        "global_similarity": _c(q[~np.eye(n, dtype=bool)].mean()),
         "novelty": {
             "series": novelty,
-            "mean": _c(_mean(novelty)),
+            "mean": _c(sum(novelty) / len(novelty)),
             "final": novelty[-1],
-            "quartiles": {"q1": _c(bsc._quantile(ordered, 0.25)),
-                          "median": _c(bsc._quantile(ordered, 0.5)),
-                          "q3": _c(bsc._quantile(ordered, 0.75))},
+            "quartiles": {"q1": _c(_quantile(ordered, 0.25)),
+                          "median": _c(_quantile(ordered, 0.5)),
+                          "q3": _c(_quantile(ordered, 0.75))},
         },
-        "similarity_to_past": {"mean": _c(_mean(past)), "final": _c(past[-1])},
-        "local_flow": _c(_mean([q[i][i - 1] for i in range(1, n)])),
+        "similarity_to_past": {"mean": _c(past.mean()), "final": _c(past[-1])},
+        "local_flow": _c(np.diagonal(q, -1).mean()),
     }
 
 
-def paragraph_rows(q: list[list[float]], chars: list[int]) -> dict[str, Any]:
+def paragraph_rows(q: Any, chars: list[int]) -> dict[str, Any]:
     """Per-paragraph most similar earlier paragraph, and the five paragraphs most similar
     to an earlier one (descending; ties by earlier position). No threshold is applied.
 
     ``start_char`` / ``end_char`` locate each window in the normalized text (the windows
     joined by single spaces, which is the text ``char_count`` counts), so a reader can
     find a row even where the splitter joined or split the source paragraphs."""
+    q = _numpy().asarray(q, dtype=float)
     rows: list[dict[str, Any]] = []
     start = 0
     for i, row in enumerate(q):
@@ -337,7 +340,7 @@ def paragraph_rows(q: list[list[float]], chars: list[int]) -> dict[str, Any]:
             rows.append({**span, "most_similar_earlier_index": None,
                          "most_similar_earlier_similarity": None})
             continue
-        j = max(range(i), key=lambda k: (row[k], -k))
+        j = int(row[:i].argmax())   # the first maximum, so ties go to the earlier window
         rows.append({**span, "most_similar_earlier_index": j,
                      "most_similar_earlier_similarity": _c(row[j])})
     ranked = sorted(rows[1:], key=lambda r: (-r["most_similar_earlier_similarity"], r["index"]))
@@ -347,14 +350,14 @@ def paragraph_rows(q: list[list[float]], chars: list[int]) -> dict[str, Any]:
 
 
 def _c(x: float) -> float:
-    return bsc._clean(x)
+    return _clean(float(x))
 
 
 _EMPTY_VALUES: dict[str, Any] = {"global_similarity": None, "novelty": None,
                                  "similarity_to_past": None, "local_flow": None}
 
 
-def measure_windows(windows: list[str], dropped: int, scale: str, embedder: Embedder,
+def measure_windows(windows: list[str], dropped: int, scale: str, embedder: Any,
                     n_source_paragraphs: int | None = None) -> dict[str, Any]:
     """One unit's block: status, window count, dropped tail, and (at the floor) the descriptors.
     The paragraph scale also reports how many blank-line paragraphs the windows came from."""
@@ -399,101 +402,23 @@ def _finite(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
-def _count(x: Any) -> bool:
-    return isinstance(x, int) and not isinstance(x, bool) and x >= 0
-
-
-def _in(x: Any, lo: float, hi: float) -> bool:
-    return _finite(x) and lo <= x <= hi
-
-
-def _valid_paragraph_rows(block: dict[str, Any], n: int) -> bool:
-    rows, top = block["rows"], block["most_similar_earlier_top5"]
-    if len(rows) != n or len(top) != min(TOP_K, n - 1):
-        return False
-    start = 0
-    for i, r in enumerate(rows):
-        if r["index"] != i or not _count(r["chars"]) or r["start_char"] != start \
-                or r["end_char"] != start + r["chars"]:
-            return False
-        start = r["end_char"] + 1
-        j, sim = r["most_similar_earlier_index"], r["most_similar_earlier_similarity"]
-        if i == 0:
-            if j is not None or sim is not None:
-                return False
-        elif not (_count(j) and j < i and _in(sim, -1.0, 1.0)):
-            return False
-    for t in top:
-        i = t["index"]
-        if not (_count(i) and 1 <= i < n) or t["most_similar_earlier_index"] != \
-                rows[i]["most_similar_earlier_index"] \
-                or t["similarity"] != rows[i]["most_similar_earlier_similarity"]:
-            return False
-    return True
-
-
 def valid_scale_block(block: Any, scale: str) -> bool:
-    """The check a fresh unit block passes (applied to cache entries on resume): shape,
-    finiteness, and range (cosines in [-1, 1], novelty in [0, 2], ordered quartiles)."""
-    if not isinstance(block, dict) or not _count(block.get("n_windows")) \
-            or not _count(block.get("dropped_tail_chars")):
-        return False
-    if scale == PARAGRAPH and not _count(block.get("n_source_paragraphs")):
-        return False
-    n = block["n_windows"]
-    if block.get("status") == "below_window_floor":
-        return n < WINDOW_FLOOR and all(block.get(k) is None for k in _EMPTY_VALUES)
-    if block.get("status") != "ok" or n < WINDOW_FLOOR:
+    """The check a fresh unit block passes (applied to cache entries on resume), as in the
+    token lens: a status a fresh block has, and every descriptor present and None or finite."""
+    if not isinstance(block, dict) or block.get("status") not in ("ok", "below_window_floor"):
         return False
     try:
-        nov, past, quart = block["novelty"], block["similarity_to_past"], block["novelty"]["quartiles"]
-        series = nov["series"]
-        cosines = [block["global_similarity"], block["local_flow"], past["mean"], past["final"]]
-        novelties = [nov["mean"], nov["final"], *quart.values(), *series]
-        if len(series) != n - 1 or set(quart) != {"q1", "median", "q3"} \
-                or not all(_in(x, -1.0, 1.0) for x in cosines) \
-                or not all(_in(x, 0.0, 2.0) for x in novelties) \
-                or not quart["q1"] <= quart["median"] <= quart["q3"] \
-                or nov["final"] != series[-1]:
-            return False
-        if scale == PARAGRAPH and not _valid_paragraph_rows(block, n):
-            return False
-    except (KeyError, TypeError, AttributeError, IndexError):
+        values = flatten_scale(scale, block).values()
+    except (KeyError, TypeError, AttributeError):
         return False
-    return True
+    return all(v is None or _finite(v) for v in values)
 
 
 # --------------------------------------------------------------------------
-# Unit cache: M1's atomic per-unit store, with this lens's validation on load
-
-class SemanticUnitCache(bsc.UnitCache):
-    """Same file layout and atomic store as the token lens. On resume the stored
-    binding must equal the live binding field for field (text digest, lens, embedder
-    model id / revision / dtype, scale, window spec, truncation, normalization,
-    version), and the stored block must match its digest and pass the fresh-block
-    check; anything else is refused, never recomputed or trusted."""
-
-    def load(self, binding: dict[str, Any]) -> dict[str, Any] | None:
-        if self.root is None or not self.resume:
-            return None
-        path = self._path(binding)
-        if not path.exists():
-            return None
-        try:
-            entry = json.loads(bsc._read_text(path))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise AuditError(f"cache entry {path.name} is unreadable: {exc}") from exc
-        if not isinstance(entry, dict) or entry.get("binding") != binding:
-            stored = entry.get("binding") if isinstance(entry, dict) else None
-            raise AuditError(f"cache entry {path.name} was written under a different binding "
-                             f"(stored {stored!r}, live {binding!r}); use a fresh --cache-dir "
-                             "or drop --resume")
-        block = entry.get("descriptors")
-        if entry.get("descriptors_sha256") != self._digest(block) \
-                or not valid_scale_block(block, binding["scale"]):
-            raise AuditError(f"cache entry {path.name} fails validation (edited or corrupt)")
-        return block
-
+# Unit cache binding. The cache is the token lens's (book_scale_common.UnitCache): on
+# resume the stored binding must equal the live one field for field (text digest, lens,
+# embedder model id / revision / dtype, scale, window spec, truncation, normalization,
+# version) and the stored block must match its digest and pass valid_scale_block.
 
 def _window_spec(scale: str) -> str:
     if scale == PARAGRAPH:
@@ -546,7 +471,7 @@ def reference_files(ref_dir: Path, identity: dict[str, Any]) -> tuple[list[Path]
     mpath = ref_dir / REFERENCE_MANIFEST
     if mpath.exists():
         try:
-            manifest = json.loads(bsc._read_text(mpath))
+            manifest = json.loads(_read_text(mpath))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AuditError(f"{REFERENCE_MANIFEST} is unreadable: {exc}") from exc
         if not isinstance(manifest, dict):
@@ -577,7 +502,7 @@ def _windows_for(scale: str, text: str, paras: list[str]) -> tuple[list[str], in
     return char_windows(text, int(scale))
 
 
-def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | None = None,
+def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None = None,
                       reference_dir: Path | None = None, cache_dir: Path | None = None,
                       resume: bool = False,
                       progress: Callable[[str], None] | None = None) -> dict[str, Any]:
@@ -590,7 +515,7 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
     if resume and cache_dir is None:
         raise AuditError("--resume needs --cache-dir")
     wanted = _scales(scales)
-    raw = bsc._read_text(target)
+    raw = _read_text(target)
     text = normalize(raw)
     words = word_count(text)
     if words < MIN_WORDS:
@@ -606,12 +531,13 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
         raise TextTooShort(f"no requested scale reaches {WINDOW_FLOOR} windows ({counts})")
 
     identity = embedder.identity()
-    if cache_dir is not None and identity.get("revision") is None:
+    if cache_dir is not None and not identity.get("revision"):
         # Without a pinned revision the model can change upstream between runs, and the
-        # binding could not tell the cached units apart from fresh ones.
+        # binding could not tell the cached units apart from fresh ones. An empty revision
+        # pins nothing either: the backend then loads the latest upstream model.
         raise AuditError("--cache-dir needs a pinned --revision: an unpinned embedder can change "
                          "between runs, so cached units could silently mix model versions")
-    cache = SemanticUnitCache(cache_dir, resume)
+    cache = UnitCache(cache_dir, resume)
 
     refs: list[tuple[str, str, str]] = []  # (raw, normalized, normalized sha)
     n_skipped = 0
@@ -619,18 +545,18 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
     if reference_dir is not None:
         files, manifest = reference_files(reference_dir, identity)
         for p in files:
-            rraw = bsc._read_text(p)
+            rraw = _read_text(p)
             rtext = normalize(rraw)
             if len(rtext) < length:
                 n_skipped += 1
                 continue
-            refs.append((rraw, rtext, bsc._sha(rtext)))
+            refs.append((rraw, rtext, _sha(rtext)))
 
     # A unit's cut returns (windows, dropped_tail_chars, n_source_paragraphs or None).
     def target_unit(scale: str) -> tuple[dict[str, Any], Callable[[], tuple[list[str], int, int | None]]]:
         # The paragraph digest covers the raw paragraphs: the normalized text loses the
         # breaks, so two texts differing only in paragraphing would otherwise collide.
-        sha = bsc._sha("\n\n".join(paras)) if scale == PARAGRAPH else bsc._sha(text)
+        sha = _sha("\n\n".join(paras)) if scale == PARAGRAPH else _sha(text)
         n_paras = len(paras) if scale == PARAGRAPH else None
         return unit_binding(sha, identity, scale, "full"), lambda: (*target_windows[scale], n_paras)
 
@@ -638,7 +564,7 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
                  scale: str) -> tuple[dict[str, Any], Callable[[], tuple[list[str], int, int | None]]]:
         if scale == PARAGRAPH:
             rparas = paragraph_form(rraw)
-            binding = unit_binding(bsc._sha("\n\n".join(rparas)), identity, scale, length)
+            binding = unit_binding(_sha("\n\n".join(rparas)), identity, scale, length)
 
             def cut() -> tuple[list[str], int, int | None]:
                 kept = truncate_paragraphs(rparas, length)
@@ -659,7 +585,7 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
         progress(f"[start] {total} unit(s): target{f' + {len(refs)} reference(s)' if measure_refs else ''}"
                  f" x scale(s) {', '.join(eligible)}; semantic lens, embedder {identity['model_id']}")
     for i, (ref_index, scale, binding, cut) in enumerate(units, 1):
-        block = cache.load(binding)
+        block = cache.load(binding, lambda b: valid_scale_block(b, scale))
         if block is None:
             windows, dropped, n_paras = cut()
             block = measure_windows(windows, dropped, scale, embedder, n_paras)
@@ -683,7 +609,7 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
             n_paras = len(paras) if s == PARAGRAPH else None
             scale_blocks[s] = measure_windows(windows, dropped, s, embedder, n_paras)  # below the floor: no embedding
 
-    band = bsc.scale_band(words)
+    band = scale_band(words)
     results: dict[str, Any] = {
         "scale_band": band,
         "word_count": words,
@@ -714,9 +640,9 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
                             f"paragraph(s) became {n_win} window(s) (paragraphs under "
                             f"{MIN_PARA_TOKENS} words are joined, ones over {MAX_PARA_TOKENS} split "
                             "at sentences); use each row's start_char/end_char to find it")
-    if identity.get("revision") is None:
-        warnings.append("embedder revision not pinned: values and cached units are not reproducible "
-                        "across upstream model updates")
+    if not identity.get("revision"):
+        warnings.append("embedder revision not pinned: values are not reproducible across upstream "
+                        "model updates, and --cache-dir needs a pinned --revision")
 
     comparison_set: dict[str, Any] = {}
     if reference_dir is not None:
@@ -740,7 +666,7 @@ def run_semantic_lens(target: Path, *, embedder: Embedder, scales: list[str] | N
         else:
             # Not measured (too few to position against): only the count is reported.
             ref_flats = [{} for _ in refs]
-        results["reference"] = bsc.reference_positions(target_flat, ref_flats, n_skipped)
+        results["reference"] = reference_positions(target_flat, ref_flats, n_skipped)
         comparison_set = {
             "kind": "operator_reference_truncated_to_target_chars",
             "reference_dir_sha256": hashlib.sha256(
@@ -792,7 +718,7 @@ def _claim_license() -> dict[str, str]:
     }
 
 
-def semantic_envelope(target: Path | str, *, embedder: Embedder, scales: list[str] | None = None,
+def semantic_envelope(target: Path | str, *, embedder: Any, scales: list[str] | None = None,
                       reference_dir: Path | None = None, cache_dir: Path | None = None,
                       resume: bool = False,
                       progress: Callable[[str], None] | None = None) -> dict[str, Any]:
@@ -813,8 +739,6 @@ def semantic_envelope(target: Path | str, *, embedder: Embedder, scales: list[st
         return error(f"embedder failed: {exc}", "internal_error")
     except (OSError, UnicodeDecodeError, AuditError) as exc:
         return error(f"{exc}", "bad_input")
-    except Exception as exc:  # noqa: BLE001 - anything else an embedder raises: report, never traceback
-        return error(f"unexpected {type(exc).__name__}: {exc}", "internal_error")
     lic = from_legacy(_claim_license(), task_surface=TASK_SURFACE)
     lic.comparison_set = out["comparison_set"]
     lic.references = ["Nhek, Biancolillo and Defenu, Natural in form, artificial in meaning: "
@@ -878,7 +802,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--scale", action="append", choices=SCALES,
                     help="window scale; repeatable (default: 2048, 8000 and 40000)")
     ap.add_argument("--model", default=DEFAULT_MODEL,
-                    help=f"embedder: an alias ({', '.join(sorted(MODEL_ALIASES))}) or a full model id")
+                    help=f"embedder: {DEFAULT_MODEL} (default), another alias or a full model id that "
+                         f"reads at least 512 tokens per input. Sub-windows run to {SUB_WINDOW_MAX_CHARS} "
+                         "characters and sentence-transformers cuts longer inputs silently, so minilm "
+                         "(256 tokens) is too short")
     ap.add_argument("--revision", help="pin the embedder's model revision (commit SHA)")
     ap.add_argument("--dtype", choices=VALID_DTYPES, default="auto",
                     help="inference precision; auto resolves per host and the resolved dtype is recorded")
@@ -912,7 +839,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    old = {s: signal.signal(s, bsc._raise_interrupted) for s in (signal.SIGINT, signal.SIGTERM)}
+    old = {s: signal.signal(s, _raise_interrupted) for s in (signal.SIGINT, signal.SIGTERM)}
     try:
         envelope = _run(args)
     except Interrupted as exc:

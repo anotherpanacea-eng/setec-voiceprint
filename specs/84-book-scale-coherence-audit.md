@@ -7,7 +7,9 @@
 > score); downstream tools may optimize toward the measures, with the Goodhart
 > cautions in § Downstream use.
 
-- **Status:** Draft (spec only; build not started).
+- **Status:** Built, in review: M1 token lens (`book_scale_coherence_audit.py`)
+  and M2 semantic lens (`book_scale_semantic_lens.py`, which keeps its own CLI
+  until `--lens semantic` is wired into the M1 script); M3 gated.
 - **Tier:** near-term for M1 (stdlib token lens); research-grade for M2
   (embedding lens); M3 replication gated.
 - **GPU required:** no for M1; inference-optional for M2 (CPU works; the
@@ -286,8 +288,8 @@ requirements from its first PR, on the `--cache-dir` pattern of
   below the floors; pseudo-books concatenated from unrelated passages; quality,
   factual accuracy or comprehension (the paper's own caveat); comparison
   across tokenizers or embedders; reading any one descriptor as a quality
-  verdict. Downstream optimization is allowed (see § Downstream use) and the
-  block says so, with its cautions. Additional caveats carried
+  verdict. The measures are descriptive, and any downstream use is outside
+  the license (owner ruling 2026-12-12; see § Downstream use). Additional caveats carried
   verbatim in the block: one generator (a 7B instruct model from 2024), high
   sampling temperature, one self-conditioning framework, Project Gutenberg as
   the only natural reference (public-domain, one language, underrepresents
@@ -411,8 +413,10 @@ downstream tool to optimize toward them somewhat. Voiceprint stays a
 measurement tool under the fleet split (detection and measurement here,
 revision and optimization in setec-voicewright); nothing in this spec forbids
 a consumer from using a descriptor as a selection score, a reranking signal or
-a training reward. The claim license states that use is permitted and carries
-these cautions:
+a training reward. The claim license does not cover that use: by the owner's
+ruling of 2026-12-12 it says the measures are descriptive and any downstream
+use is outside the license, so a detection surface gives no optimization
+guidance. The cautions stay here, for a consumer that optimizes anyway:
 
 - **The paper's own warning sign.** The generator that sat closest to the
   natural books was the least conditioned one (local text only), whose text
@@ -453,9 +457,16 @@ these cautions:
    treat the paper's 7B embedder as an optional full id, or require the 7B
    model for any reference comparison meant to mirror the paper? Whether
    `EmbeddingBackend` applies last-token pooling for that model is checked at
-   build time.
+   build time. The M2 build loaded no model, so pooling parity is unverified.
 3. **Paragraph lens.** Ship in M2 as specified, or hold it until a small
    check (for example, planted restatements in public-domain essays) shows it
    ranks them above ordinary paragraphs?
 4. **Tail windows.** Drop a trailing window under half the scale (default
    here), or keep every partial window?
+5. **Paragraph-lens floor.** The scale table exempts the paragraph lens from
+   the 750-word refusal (it needs 8 paragraphs), and test 10 has eight
+   40-word paragraphs pass the window floor. The M2 build refuses any text
+   under 750 words, the paragraph lens included, as § Passage-length texts
+   ("Every per-passage read is refused") and the claim license do. Amend the
+   table row and test 10 to the build, or exempt the paragraph lens in the
+   build? Owner's ruling.

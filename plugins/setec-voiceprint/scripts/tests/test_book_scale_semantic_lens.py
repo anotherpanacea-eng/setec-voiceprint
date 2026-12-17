@@ -16,8 +16,10 @@ from pathlib import Path
 
 import pytest
 
-import book_scale_coherence_audit as bsc  # type: ignore
 import book_scale_semantic_lens as sem  # type: ignore
+from setec.core import book_scale_common as common  # type: ignore
+
+TOOLS = Path(__file__).resolve().parents[4] / "tools"
 
 _FORBIDDEN_KEYS = frozenset({
     "is_ai", "is_human", "verdict", "label", "class", "classification", "decision",
@@ -29,20 +31,16 @@ _FORBIDDEN_KEYS = frozenset({
 class FakeEmbedder:
     """Bag of hashed words: deterministic, content-dependent, never zero."""
 
-    def __init__(self, model_id="fake/bag-of-words", revision="r1", dtype="fp32",
-                 dim=64, interrupt_on_call=None):
+    def __init__(self, model_id="fake/bag-of-words", revision="r1", dtype="fp32", dim=64):
         self._identity = {"model_id": model_id, "revision": revision, "dtype": dtype}
         self.dim = dim
         self.calls = 0
-        self.interrupt_on_call = interrupt_on_call
 
     def identity(self):
         return dict(self._identity)
 
     def embed(self, texts):
         self.calls += 1
-        if self.calls == self.interrupt_on_call:
-            raise bsc.Interrupted(15)
         out = []
         for t in texts:
             v = [0.0] * self.dim
@@ -198,10 +196,10 @@ def test_truncated_paragraphs_normalize_to_the_text_prefix():
         paras = [" ".join(f"t{rng.randint(0, 99)}" + rng.choice([" ", "  ", "\n", "\t "])
                           for _ in range(rng.randint(1, 30))) for _ in range(rng.randint(1, 12))]
         raw = "\n\n".join(paras)
-        text = bsc.normalize(raw)
+        text = common.normalize(raw)
         length = rng.randint(1, len(text))
         kept = sem.truncate_paragraphs(sem.paragraph_form(raw), length)
-        assert bsc.normalize("\n\n".join(kept)) == text[:length].rstrip()
+        assert common.normalize("\n\n".join(kept)) == text[:length].rstrip()
 
 
 # Floors -------------------------------------------------------------------------
@@ -273,8 +271,8 @@ def test_paragraph_lens_names_the_planted_repeat_first(tmp_path):
     assert any("exploratory" in w for w in env["warnings"])
     # Each row can be found again in the normalized text.
     assert block["n_source_paragraphs"] == 20
-    text = bsc.normalize("\n\n".join(paras))
-    assert all(text[r["start_char"]:r["end_char"]] == bsc.normalize(paras[r["index"]]) for r in rows)
+    text = common.normalize("\n\n".join(paras))
+    assert all(text[r["start_char"]:r["end_char"]] == common.normalize(paras[r["index"]]) for r in rows)
     assert rows[-1]["end_char"] == env["results"]["semantic"]["char_count"]
 
 
@@ -288,7 +286,7 @@ def test_paragraph_rows_locate_windows_the_splitter_joined_or_cut(tmp_path):
     block = env["results"]["semantic"]["scales"]["paragraph"]
     assert block["status"] == "ok" and block["n_source_paragraphs"] == 1
     assert any("not one per paragraph" in w for w in env["warnings"])
-    text = bsc.normalize(raw)
+    text = common.normalize(raw)
     windows = sem.paragraph_windows(sem.paragraph_form(raw))
     assert [text[r["start_char"]:r["end_char"]] for r in block["rows"]] == windows
 
@@ -423,7 +421,7 @@ def test_the_paragraph_unit_is_bound_to_the_paragraphing(tmp_path):
              for _ in range(220)]
     a = "\n\n".join(" ".join(sents[i:i + 5]) for i in range(0, len(sents), 5))
     b = "\n\n".join(" ".join(sents[i:i + 7]) for i in range(0, len(sents), 7))
-    assert bsc.normalize(a) == bsc.normalize(b)
+    assert common.normalize(a) == common.normalize(b)
     cache = tmp_path / "cache"
     kw = dict(scales=["2048", "paragraph"], cache_dir=cache)
     _env(_write(tmp_path / "a.txt", a), **kw)
@@ -434,11 +432,12 @@ def test_the_paragraph_unit_is_bound_to_the_paragraphing(tmp_path):
     assert any("scale=paragraph" in ln and "computed" in ln for ln in lines)
 
 
-def test_cache_needs_a_pinned_revision(tmp_path):
+@pytest.mark.parametrize("revision", [None, ""])   # "" pins nothing: the latest model loads
+def test_cache_needs_a_pinned_revision(tmp_path, revision):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
-    env = _env(target, FakeEmbedder(revision=None), scales=["2048"], cache_dir=tmp_path / "c")
+    env = _env(target, FakeEmbedder(revision=revision), scales=["2048"], cache_dir=tmp_path / "c")
     assert env["reason_category"] == "bad_input" and "--revision" in env["reason"]
-    env = _env(target, FakeEmbedder(revision=None), scales=["2048"])
+    env = _env(target, FakeEmbedder(revision=revision), scales=["2048"])
     assert env["available"] is True and any("revision not pinned" in w for w in env["warnings"])
 
 
@@ -462,27 +461,20 @@ def test_resume_refuses_a_foreign_binding_or_an_edited_entry(tmp_path):
     assert env["reason_category"] == "bad_input" and "fails validation" in env["reason"]
 
 
-def _tamper_shift_offsets(d):
-    d["rows"][3]["start_char"] += 1
-
-
-@pytest.mark.parametrize("scale,tamper", [
-    ("2048", lambda d: d.update(global_similarity=57.0)),                   # out of range
-    ("2048", lambda d: d["novelty"].update(mean=-0.5)),                     # novelty below 0
-    ("2048", lambda d: d["novelty"]["series"].pop()),                       # wrong length
-    ("2048", lambda d: d["novelty"]["quartiles"].update(q1=0.99, q3=0.01)),  # unordered
-    ("2048", lambda d: d.update(status="below_window_floor")),              # status lie
-    ("paragraph", lambda d: d["rows"][5].update(most_similar_earlier_index=9)),  # not earlier
-    ("paragraph", _tamper_shift_offsets),
+@pytest.mark.parametrize("tamper", [
+    lambda d: d.pop("novelty"),                     # a descriptor missing
+    lambda d: d.update(local_flow=float("nan")),    # not finite
+    lambda d: d.update(status="stale"),             # not a status a fresh block has
 ])
-def test_resume_refuses_a_malformed_entry_even_with_a_matching_digest(tmp_path, scale, tamper):
-    target, _, cache = _cached_run(tmp_path)
-    kw = dict(scales=[scale], cache_dir=cache)
+def test_resume_refuses_a_malformed_entry_even_with_a_matching_digest(tmp_path, tamper):
+    target = _write(tmp_path / "t.txt", _prose(8, 3_200))
+    cache = tmp_path / "cache"
+    kw = dict(scales=["2048"], cache_dir=cache)
     assert _env(target, **kw)["available"] is True
     entry = next(cache.glob("*.json"))
     data = json.loads(entry.read_text(encoding="utf-8"))
     tamper(data["descriptors"])
-    data["descriptors_sha256"] = bsc.UnitCache._digest(data["descriptors"])
+    data["descriptors_sha256"] = common.UnitCache._digest(data["descriptors"])
     entry.write_text(json.dumps(data), encoding="utf-8")
     env = _env(target, resume=True, **kw)
     assert env["reason_category"] == "bad_input" and "fails validation" in env["reason"]
@@ -492,16 +484,6 @@ def test_resume_without_cache_dir_is_bad_input(tmp_path):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
     env = _env(target, resume=True)
     assert env["reason_category"] == "bad_input"
-
-
-def test_a_signal_mid_run_leaves_only_finished_units_and_resume_continues(tmp_path):
-    target, ref, cache = _cached_run(tmp_path)
-    kw = dict(scales=["2048"], reference_dir=ref, cache_dir=cache)
-    with pytest.raises(bsc.Interrupted):
-        sem.run_semantic_lens(target, embedder=FakeEmbedder(interrupt_on_call=3), **kw)
-    assert len(list(cache.glob("*.json"))) == 2 and not list(cache.glob(".tmp-*"))
-    env = _env(target, resume=True, **kw)
-    assert env["run"] == {"units_total": 21, "units_computed": 19, "units_reused": 2}
 
 
 class _SignalEmbedder(FakeEmbedder):
@@ -555,28 +537,6 @@ def test_main_exit_codes_and_markdown(tmp_path, monkeypatch):
     text = md.read_text(encoding="utf-8")
     row = env["results"]["semantic"]["scales"]["paragraph"]["rows"][30]
     assert f"window 30 (chars {row['start_char']}-{row['end_char']}) ~ window 2" in text
-
-
-# Reference descriptor names ------------------------------------------------------------
-
-def test_flatten_scale_reads_each_descriptor_from_its_own_field(tmp_path):
-    target = _write(tmp_path / "t.txt", _prose(9, 3_600))
-    block = _env(target, scales=["2048"])["results"]["semantic"]["scales"]["2048"]
-    flat = sem.flatten_scale("2048", block)
-    nov, past = block["novelty"], block["similarity_to_past"]
-    assert flat == {
-        "semantic.2048.global_similarity": block["global_similarity"],
-        "semantic.2048.novelty.mean": nov["mean"],
-        "semantic.2048.novelty.final": nov["final"],
-        "semantic.2048.novelty.q1": nov["quartiles"]["q1"],
-        "semantic.2048.novelty.median": nov["quartiles"]["median"],
-        "semantic.2048.novelty.q3": nov["quartiles"]["q3"],
-        "semantic.2048.similarity_to_past.mean": past["mean"],
-        "semantic.2048.similarity_to_past.final": past["final"],
-        "semantic.2048.local_flow": block["local_flow"],
-    }
-    # The values are distinct, so a field read from the wrong place cannot pass by accident.
-    assert len(set(flat.values())) == len(flat)
 
 
 # Missing dependency ------------------------------------------------------------------
@@ -638,3 +598,34 @@ def test_embedder_failures_are_internal_error_envelopes(tmp_path, embedder):
     target = _write(tmp_path / "t.txt", _prose(8, 3_200))
     env = _env(target, embedder, scales=["2048"])
     assert env["available"] is False and env["reason_category"] == "internal_error"
+
+
+def test_a_bug_in_the_lens_itself_is_raised_not_reported_as_an_embedder_failure(tmp_path,
+                                                                                 monkeypatch):
+    def broken(_q):
+        raise KeyError("boom")
+
+    monkeypatch.setattr(sem, "scale_descriptors", broken)
+    target = _write(tmp_path / "t.txt", _prose(8, 3_200))
+    with pytest.raises(KeyError, match="boom"):
+        _env(target, scales=["2048"])
+
+
+# Layering -------------------------------------------------------------------------------
+
+def test_the_lens_and_its_shared_core_import_no_surface():
+    # tools/check_layering.py fails CI on any import of an L2 surface (a module with a
+    # capability fragment, a __main__ entry or a build_output call) from L1 or L2 code, and
+    # refuses new exemptions for one. The lens shares the token lens's machinery and the
+    # trajectory surface's paragraph splitter, so it must reach both through L1 modules.
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    import check_layering as cl  # type: ignore  # noqa: PLC0415
+
+    modules = [cl.Module(p) for p in cl.find_runtime_scripts()]
+    tiers = cl.classify_tiers(modules, cl._load_capability_script_paths())
+    ours = {m.repo_rel for m in modules
+            if m.path.resolve() in {Path(sem.__file__).resolve(), Path(common.__file__).resolve()}}
+    assert len(ours) == 2
+    edges = cl.build_internal_graph(modules)
+    assert {(a, b) for a, b in edges if a in ours and tiers.get(b) == "L2"} == set()

@@ -11,19 +11,27 @@ sub-window weighs the same whatever the embedder. From the window cosine matrix,
 series, mean, final, quartiles), `similarity_to_past` and `local_flow`. A scale with fewer than 8
 windows reports `below_window_floor`. When no requested scale reaches 8 windows, or the text is
 under 750 words, the run is refused (`text_too_short`); the word floor binds the paragraph lens too.
-`--scale paragraph` adds an exploratory paragraph lens. Its windows come from
-`semantic_trajectory_audit`'s paragraph splitter applied to the raw text, then normalized. Each row
+`--scale paragraph` adds an exploratory paragraph lens. Its windows come from the paragraph splitter
+`semantic_trajectory_audit` uses, now registered as the text primitive `split_paragraphs_trajectory`,
+applied to the raw text, then normalized. Each row
 gives the window's character offsets in the normalized text and names its most similar earlier
 window, the block counts the blank-line paragraphs, and the results list the five windows most
 similar to an earlier one, with no threshold and no restatement call.
 `--reference-dir` truncates each reference to the target's character count. It gives the target's
 position and percentile when there are at least 20 references (with fewer, none is embedded), and it
 refuses a `reference.json` whose `embedder` differs from the run's, lacks `model_id`, or carries
-unknown keys. `--cache-dir` (which needs a pinned `--revision`) and `--resume` work unit by unit, as
-in the token lens. The cache binding adds the embedder's model id, revision and resolved dtype, and a
-resumed entry must pass shape and range checks. A start line and one progress line per unit go to
+unknown keys. `--cache-dir` (which needs a pinned, non-empty `--revision`) and `--resume` work unit
+by unit, as in the token lens. The cache binding adds the embedder's model id, revision and resolved
+dtype, and a resumed entry must pass the token lens's check: a fresh status, and every descriptor
+present and finite or null. A start line and one progress line per unit go to
 stderr, and SIGINT or SIGTERM leaves no partial entry and exits 130. A failure inside the embedder
-is an `internal_error` envelope, never a traceback. The module has its own CLI for now (`--scale`,
+is an `internal_error` envelope; an error in the lens's own code keeps its traceback. The embedder
+must read at least 512 tokens per input: sub-windows run to 1,024 characters and sentence-transformers
+cuts longer inputs silently, so the `minilm` alias (256 tokens) is too short. Whether the backend
+reproduces the paper embedder's last-token pooling (Spec 84 open question 2) is unverified. What
+both lenses share (normalization, scale bands, reference positions, the unit cache, the errors) moves
+from `book_scale_coherence_audit.py` into the library module `setec.core.book_scale_common`, so the
+lens imports no other surface. The module has its own CLI for now (`--scale`,
 `--model`, `--revision`, `--dtype`, `--device`, plus the reference and cache flags). Wiring
 `--lens semantic` into `book_scale_coherence_audit.py` is a later step. Needs numpy and
 sentence-transformers. Descriptive only: no authorship, AI/human or quality call.

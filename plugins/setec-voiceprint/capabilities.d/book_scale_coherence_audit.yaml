@@ -40,7 +40,8 @@ entries:
   compute:
     tier: core
     cost_note: Pure-Python counting, linear in tokens per unit; a reference run measures the target plus every reference at
-      least as long. The semantic lens (Spec 84 M2, embedding tier) is not built yet.
+      least as long. The semantic lens (Spec 84 M2, embedding tier) runs from book_scale_semantic_lens.py until --lens
+      semantic is wired here.
     length_floor_words: 750
   registers:
   - all_fiction
