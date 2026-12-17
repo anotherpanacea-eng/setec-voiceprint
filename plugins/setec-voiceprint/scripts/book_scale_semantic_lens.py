@@ -415,10 +415,10 @@ def valid_scale_block(block: Any, scale: str) -> bool:
 
 
 # --------------------------------------------------------------------------
-# Unit cache binding. The cache is the token lens's (book_scale_common.UnitCache): on
-# resume the stored binding must equal the live one field for field (text digest, lens,
-# embedder model id / revision / dtype, scale, window spec, truncation, normalization,
-# version) and the stored block must match its digest and pass valid_scale_block.
+# Unit cache binding. The cache is the token lens's (book_scale_common.UnitCache): each
+# entry is named by its binding (text digest, lens, embedder model id / revision / dtype,
+# scale, window spec, truncation, normalization, version), so other settings write their
+# own entries; on resume a stored block must pass valid_scale_block.
 
 def _window_spec(scale: str) -> str:
     if scale == PARAGRAPH:
