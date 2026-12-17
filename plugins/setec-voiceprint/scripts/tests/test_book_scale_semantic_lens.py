@@ -251,8 +251,9 @@ def test_floor_statuses_and_text_too_short(tmp_path):
 
 
 def test_the_word_floor_binds_the_paragraph_lens_too(tmp_path):
-    # Spec test 10's fixture (eight 40-word paragraphs) has eight paragraph windows, but at
-    # 320 words it is under the 750-word floor, which this build applies to every scale.
+    # Eight 40-word paragraphs (Spec 84 test 10's fixture before the floor ruling) make eight
+    # paragraph windows, but at 320 words the text is under the 750-word floor, which binds
+    # every scale.
     rng = random.Random(10)
     paras = [" ".join(f"q{rng.randint(0, 900)}" for _ in range(40)) + "." for _ in range(8)]
     raw = "\n\n".join(paras)
@@ -351,8 +352,16 @@ def test_reference_positions_with_twenty_distinct_references(tmp_path):
 
 def test_reference_statuses_zero_iqr_and_too_small(tmp_path):
     target = _write(tmp_path / "t.txt", _prose(6, 3_200))
+    # Twenty copies of one text are one reference (Spec 84 needs distinct texts).
     copies = _ref_dir(tmp_path / "a", 20, same_text=True)
     r = _env(target, scales=["2048"], reference_dir=copies)["results"]["reference"]
+    assert r["status"] == "reference_too_small" and r["n_skipped_duplicate"] == 19
+    # Twenty distinct texts that share their first target-length characters measure alike.
+    shared = _prose(100, 4_000)
+    tails = _ref_dir(tmp_path / "c", 0)
+    for i in range(20):
+        _write(tails / f"r{i:02d}.txt", shared + "\n\n" + _prose(300 + i, 300))
+    r = _env(target, scales=["2048"], reference_dir=tails)["results"]["reference"]
     assert r["status"] == "ok"
     assert {d["status"] for d in r["descriptors"].values()} == {"zero_iqr"}
     assert all(d["position"] is None for d in r["descriptors"].values())
@@ -711,3 +720,35 @@ def test_reference_digest_tells_paragraphings_apart(tmp_path):
         digests.append(cs["reference_dir_sha256"])
         assert set(cs["n_usable_by_scale"]) == {"2048", "paragraph"}
     assert digests[0] != digests[1]
+
+
+@pytest.mark.parametrize("tamper", [
+    lambda d: d.update(rows=[]),                                        # top five points nowhere
+    lambda d: d["most_similar_earlier_top5"][0].update(index=None),
+    lambda d: d["most_similar_earlier_top5"][0].update(most_similar_earlier_index=999),
+])
+def test_resume_refuses_paragraph_rows_the_renderer_cannot_follow(tmp_path, tamper):
+    rng = random.Random(4)
+    paras = [" ".join(rng.choices([f"k{i}" for i in range(300)], k=60)) + "." for _ in range(40)]
+    target = _write(tmp_path / "t.txt", "\n\n".join(paras))
+    cache = tmp_path / "cache"
+    kw = dict(scales=["paragraph"], cache_dir=cache)
+    assert _env(target, **kw)["available"] is True
+    entry = next(cache.glob("*.json"))
+    data = json.loads(entry.read_text(encoding="utf-8"))
+    tamper(data["descriptors"])
+    entry.write_text(json.dumps(data), encoding="utf-8")
+    env = _env(target, resume=True, **kw)
+    assert env["reason_category"] == "bad_input"
+
+
+def test_units_cached_by_an_earlier_lens_version_are_not_reused(tmp_path, monkeypatch):
+    # 1.3 refuses over-long sub-windows; a 1.2 unit was never checked, so it must not count.
+    target = _write(tmp_path / "t.txt", _prose(8, 3_200))
+    kw = dict(scales=["2048"], cache_dir=tmp_path / "cache")
+    monkeypatch.setattr(sem, "UNIT_VERSION", f"{common.SCRIPT_VERSION}/semantic-1.2")
+    assert _env(target, **kw)["run"]["units_computed"] == 1
+    monkeypatch.undo()
+    assert sem.LENS_VERSION != "1.2"
+    assert _env(target, resume=True, **kw)["run"] == {"units_total": 1, "units_computed": 1,
+                                                      "units_reused": 0}

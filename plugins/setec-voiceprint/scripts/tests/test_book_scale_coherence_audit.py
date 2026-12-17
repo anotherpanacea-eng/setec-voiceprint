@@ -460,7 +460,7 @@ def test_a_bom_prefixed_reference_manifest_is_read(tmp_path):
     (ref / "reference.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"tokenizer": "cl100k"}).encode("utf-8"))
     env = _envelope([str(target), "--reference-dir", str(ref)])
     assert env["available"] is False and env["reason_category"] == "bad_input"
-    assert "built with tokenizer" in json.dumps(env)
+    assert "different tokenizer" in json.dumps(env)
 
 
 def test_main_writes_markdown_and_fails_early_on_a_missing_out_folder(tmp_path, capsys):

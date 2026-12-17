@@ -17,7 +17,7 @@ applied to the raw text, then normalized. Each row
 gives the window's character offsets in the normalized text and names its most similar earlier
 window, the block counts the blank-line paragraphs, and the results list the five windows most
 similar to an earlier one, with no threshold and no restatement call.
-`--reference-dir` truncates each reference to the target's character count. It gives the target's
+`--reference-dir` truncates each reference to the target's character count and, as the token lens does, leaves out copies of the target and duplicate references. It gives the target's
 position and percentile when there are at least 20 references (with fewer, none is embedded), and it
 refuses a `reference.json` whose `embedder` differs from the run's, lacks `model_id`, or carries
 unknown keys. `--cache-dir` (which needs `--revision` pinned to a full commit SHA) and `--resume`

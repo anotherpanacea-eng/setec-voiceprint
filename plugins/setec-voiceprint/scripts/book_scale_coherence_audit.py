@@ -400,8 +400,8 @@ def _reference_files(ref_dir: Path, tokenizer: str) -> tuple[list[Path], dict[st
             raise AuditError(f"{REFERENCE_MANIFEST} must be a JSON object")
         declared = manifest.get("tokenizer")
         if declared is not None and declared != tokenizer:
-            raise AuditError(f"reference set was built with tokenizer {declared!r}; this run uses "
-                             f"{tokenizer!r}, and values from different tokenizers are not comparable")
+            raise AuditError(f"{REFERENCE_MANIFEST} declares a different tokenizer from this run's "
+                             f"({tokenizer}); values from different tokenizers are not comparable")
         if "provenance" in manifest and not isinstance(manifest["provenance"], str):
             raise AuditError(f"{REFERENCE_MANIFEST} provenance must be a string")
     files = sorted(p for p in ref_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt")

@@ -476,12 +476,10 @@ the one that wandered), so judge any use on something it did not optimize.
    ranks them above ordinary paragraphs?
 4. **Tail windows.** Drop a trailing window under half the scale (default
    here), or keep every partial window?
-5. **Paragraph-lens floor.** The scale table exempts the paragraph lens from
-   the 750-word refusal (it needs 8 paragraphs), and test 10 has eight
-   40-word paragraphs pass the window floor. The M2 build refuses any text
-   under 750 words, the paragraph lens included, as § Passage-length texts
-   ("Every per-passage read is refused") and the claim license do. Amend the
-   table row and test 10 to the build, or exempt the paragraph lens in the
-   build? Owner's ruling. Pending it, the table row and test 10 follow the
-   build (outside reviews of 12-16 and 12-17 recommended keeping the floor);
-   exempting the paragraph lens later is a small, reversible change.
+5. **Paragraph-lens floor.** The build refuses any text under 750 words, the
+   paragraph lens included, as § Passage-length texts ("Every per-passage
+   read is refused") and the claim license do, and the scale table and test 10
+   now say so (outside reviews of 12-16 and 12-17 recommended keeping the
+   floor). Owner's ruling still open: keep the floor, or exempt the paragraph
+   lens (it would then need only 8 paragraph windows)? Exempting it later is
+   a small, reversible change.

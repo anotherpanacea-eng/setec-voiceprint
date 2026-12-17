@@ -97,7 +97,7 @@ from setec.core.embedding_backend import (
 from setec.core.textprims import MAX_PARA_TOKENS, MIN_PARA_TOKENS, split_paragraphs_trajectory
 
 TASK_SURFACE = SURFACE
-LENS_VERSION = "1.2"
+LENS_VERSION = "1.3"  # 1.3: over-long sub-windows refused, so 1.2 units are not reused
 # Bound into every cache entry: the token lens's version and this lens's.
 UNIT_VERSION = f"{SCRIPT_VERSION}/semantic-{LENS_VERSION}"
 
@@ -472,10 +472,16 @@ def valid_scale_block(block: Any, scale: str) -> bool:
         series = block["novelty"]["series"]
         if not isinstance(series, list) or not all(_finite(x) for x in series):
             return False
-        if para and not (all(isinstance(r, dict) and _ROW_KEYS <= set(r) for r in block["rows"])
-                         and all(isinstance(t, dict) and _TOP_KEYS <= set(t)
-                                 for t in block["most_similar_earlier_top5"])):
-            return False
+        if para:
+            rows, n = block["rows"], len(block["rows"])
+
+            def at(i: Any) -> bool:   # an index the renderer can look up in rows
+                return isinstance(i, int) and not isinstance(i, bool) and 0 <= i < n
+            if not (all(isinstance(r, dict) and _ROW_KEYS <= set(r) for r in rows)
+                    and all(isinstance(t, dict) and _TOP_KEYS <= set(t) and at(t["index"])
+                            and at(t["most_similar_earlier_index"])
+                            for t in block["most_similar_earlier_top5"])):
+                return False
         return all(_finite(v) for v in flatten_scale(scale, block).values())
     except (KeyError, TypeError, AttributeError):
         return False
@@ -515,7 +521,8 @@ def _declared_embedder_matches(declared: Any, identity: dict[str, Any]) -> bool:
         unknown = sorted(set(declared) - set(_EMBEDDER_KEYS))
         if unknown or "model_id" not in declared:
             raise AuditError(f"{REFERENCE_MANIFEST}: an 'embedder' object needs model_id and may "
-                             f"add revision and dtype; got keys {sorted(declared)}")
+                             f"add revision and dtype; it has {len(unknown)} other key(s)"
+                             + ("" if "model_id" in declared else " and no model_id"))
         for key in _EMBEDDER_KEYS:
             if key not in declared:
                 continue
@@ -545,8 +552,9 @@ def reference_files(ref_dir: Path, identity: dict[str, Any]) -> tuple[list[Path]
             raise AuditError(f"{REFERENCE_MANIFEST} must be a JSON object")
         declared = manifest.get("embedder")
         if declared is not None and not _declared_embedder_matches(declared, identity):
-            raise AuditError(f"reference set was built with embedder {declared!r}; this run uses "
-                             f"{identity!r}, and values from different embedders are not comparable")
+            raise AuditError(f"{REFERENCE_MANIFEST} declares a different embedder from this run's "
+                             f"({identity['model_id']}); values from different embedders are not "
+                             "comparable")
     files = sorted(p for p in ref_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt")
     return files, manifest
 
@@ -604,7 +612,8 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
     cache = UnitCache(cache_dir, resume)
 
     refs: list[tuple[str, str, str]] = []  # (raw, normalized, normalized sha)
-    n_skipped = 0
+    n_skipped = n_target_copies = n_duplicates = 0
+    seen = {_sha(text)}
     manifest: dict[str, Any] = {}
     if reference_dir is not None:
         files, manifest = reference_files(reference_dir, identity)
@@ -615,10 +624,18 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
                 raise AuditError(f"reference file {k} of {len(files)} (in name order) could not be read "
                                  f"({type(exc).__name__})") from exc
             rtext = normalize(rraw)
+            rsha = _sha(rtext)
+            if rsha in seen:   # references must be distinct texts (Spec 84), as in the token lens
+                if rsha == _sha(text):
+                    n_target_copies += 1
+                else:
+                    n_duplicates += 1
+                continue
+            seen.add(rsha)
             if len(rtext) < length:
                 n_skipped += 1
                 continue
-            refs.append((rraw, rtext, _sha(rtext)))
+            refs.append((rraw, rtext, rsha))
 
     # A unit's cut returns (windows, dropped_tail_chars, n_source_paragraphs or None).
     def target_unit(scale: str) -> tuple[dict[str, Any], Callable[[], tuple[list[str], int, int | None]]]:
@@ -735,6 +752,14 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
             # Not measured (too few to position against): only the count is reported.
             ref_flats = [{} for _ in refs]
         results["reference"] = reference_positions(target_flat, ref_flats, n_skipped)
+        results["reference"]["n_skipped_target_copy"] = n_target_copies
+        results["reference"]["n_skipped_duplicate"] = n_duplicates
+        if n_target_copies:
+            warnings.append(f"{n_target_copies} reference file(s) hold the target's own text and "
+                            "were left out")
+        if n_duplicates:
+            warnings.append(f"{n_duplicates} reference file(s) duplicate an earlier reference and "
+                            "were left out; n_used counts distinct texts")
         # With the paragraph scale the digest covers each reference's paragraphing too, as
         # its cache binding does, so two sets differing only in paragraph breaks differ here.
         ids = [f"{sha}:{_sha(chr(10).join(paragraph_form(rraw)))}" if PARAGRAPH in eligible else sha
