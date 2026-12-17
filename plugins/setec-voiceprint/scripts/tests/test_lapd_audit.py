@@ -355,12 +355,12 @@ def test_lean_pair_local_files_only(monkeypatch, tmp_path, capsys, alias, base_i
     loaded = []
 
     def make(model_id, *, local_files_only, **kwargs):
-        loaded.append((model_id, local_files_only))
+        loaded.append((model_id, local_files_only, kwargs["dtype"]))
         return Backend(model_id, [0, 1], BASE if model_id == base_id else ALIGNED)
 
     monkeypatch.setattr(lapd, "SurprisalBackend", make)
     assert lapd.main([str(target), "--pair", alias, "--local-files-only", "--json"]) == 0
-    assert loaded == [(base_id, True), (base_id + "-Instruct", True)]
+    assert loaded == [(base_id, True, "fp32"), (base_id + "-Instruct", True, "fp32")]
     assert json.loads(capsys.readouterr().out)["results"]["pair_lineage"] == "curated_pair"
 
 
