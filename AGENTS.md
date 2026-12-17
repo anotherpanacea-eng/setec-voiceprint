@@ -174,10 +174,21 @@ the single biggest defect source.
 the fix against modes 1–7 (a fix that adds a field can introduce a mode-1/2/4 defect), re-run
 the suite, *then* push. Round 2 should be empty because you caught the regression, not Codex.
 
-**Automated-build tree hygiene:** an agent that builds on a feature branch must restore main with
-`git reset --hard origin/main`, never a bare `git checkout main` — git carries the build's
-uncommitted/staged diff across a checkout, leaving the whole build as residue on the main worktree
-(recurred 2026-06-21/22). Commit + push the branch first, then reset-hard. (Fleet `BUILD-PREFLIGHT.md` → "Reader split.")
+**Automated-build tree hygiene:** start every build in a branch or worktree created from
+freshly fetched `origin/main` (`git worktree add -b <branch> <dir> origin/main`), never
+from the current HEAD or local `main`. Commit the build's own files by explicit path and
+push the branch; if you cannot push, report the branch and SHA. Before switching branches,
+run `git status`; Git carries uncommitted work across a checkout. If anything you did not
+create is staged, modified or untracked, do not switch, stash or `git add -A` it: leave it
+in place and report. Never discard uncommitted or unpushed work to get a clean tree
+(`reset --hard`, `checkout -f`, `restore`, `clean`, `stash drop`, forced worktree or branch
+removal). From a clean tree you may switch the primary checkout to `main` and fast-forward
+it to `origin/main` only (`git merge --ff-only origin/main`). Never merge a feature branch
+into local `main`, and never check out `main` in a build worktree. If `main` is ahead of or
+diverged from `origin/main`, stop and report. This paragraph supersedes the June
+`git reset --hard origin/main` rule in Fleet `BUILD-PREFLIGHT.md` → "Reader split": that
+rule fixed build residue on `main` but could discard work, so a later residue incident is
+a reason to report, not to restore the reset.
 
 ## Fleet backlog
 
