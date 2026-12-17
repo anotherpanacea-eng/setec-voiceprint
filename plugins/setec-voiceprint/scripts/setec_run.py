@@ -51,7 +51,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -62,6 +61,7 @@ from typing import Any
 
 import capabilities  # type: ignore
 from output_schema import REASON_CATEGORIES, SCHEMA_VERSION, build_error_output  # type: ignore
+from setec.core.hermetic import MODEL_MODULES, stub_active
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 _MANIFEST_PLUGIN_PREFIX = Path("plugins") / "setec-voiceprint"
@@ -143,13 +143,14 @@ def missing_required_deps(entry: dict[str, Any]) -> list[str]:
 
 
 # Model libraries that setec_hermetic_backend=stub treats as absent, so a
-# surface that requires one refuses the same way on every machine.
-HERMETIC_MODEL_MODULES = frozenset({"torch", "transformers", "sentence_transformers"})
+# surface that requires one refuses the same way on every machine. Defined once
+# in setec.core.hermetic (CB-13); re-exported here under its old name.
+HERMETIC_MODEL_MODULES = MODEL_MODULES
 
 
 def hermetic_disabled_deps(entry: dict[str, Any]) -> list[str]:
     """Required modules the stub mode disables; empty with the mode off."""
-    if os.environ.get("setec_hermetic_backend") != "stub":
+    if not stub_active():
         return []
     deps = (entry.get("dependencies") or {}).get("python") or []
     return [d for d in deps if d in HERMETIC_MODEL_MODULES]

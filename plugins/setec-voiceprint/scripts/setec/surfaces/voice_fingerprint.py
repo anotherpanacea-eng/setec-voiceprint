@@ -73,6 +73,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from setec.paths import scripts_dir
+from setec.core.hermetic import disabled_message, stub_active
 
 SCRIPT_DIR = scripts_dir()
 
@@ -175,6 +176,19 @@ class VoiceFingerprintError(RuntimeError):
     non-zero with the message on stderr rather than tracebacking."""
 
 
+def _refuse_if_hermetic(model: str) -> None:
+    """Rule R of the hermetic boundary (specs/svp-hermetic-construction-sites.md S1).
+
+    Under ``setec_hermetic_backend=stub``, raise ``VoiceFingerprintError`` before any
+    model library is imported, a cached model is reused or weights are read. Callers
+    already turn that error into exit 3 (voice_fingerprint), a missing_dependency
+    envelope (cosine_explanation) or ``available: false`` (crosslingual --encoder).
+    Nothing is substituted. A no-op with the mode off."""
+    if stub_active():
+        raise VoiceFingerprintError(
+            disabled_message(f"the voice_fingerprint style encoder ({model})"))
+
+
 # --------------- Encoder loading (injectable) --------------------
 
 
@@ -202,6 +216,7 @@ class _LUAREncoder:
         self._model: Any = None
 
     def _load(self) -> None:
+        _refuse_if_hermetic(self.model_id)
         if self._model is not None:
             return
         # Imported lazily so a `--help` invocation (or a test that
@@ -272,6 +287,7 @@ class _WegmannEncoder:
         self._model: Any = None
 
     def _load(self) -> None:
+        _refuse_if_hermetic(self.model_id)
         if self._model is not None:
             return
         from sentence_transformers import SentenceTransformer  # type: ignore
@@ -328,6 +344,7 @@ class _StyleDistanceEncoder:
         self._torch: Any = None
 
     def _load(self) -> None:
+        _refuse_if_hermetic(self.model_id)
         if self._model is not None:
             return
         import torch  # type: ignore
@@ -420,6 +437,7 @@ class _MUAREncoder:
         self._torch: Any = None
 
     def _load(self) -> None:
+        _refuse_if_hermetic(self.model_id)
         if self._model is not None:
             return
         import torch  # type: ignore
@@ -496,6 +514,7 @@ class _STAREncoder:
         self._torch: Any = None
 
     def _load(self) -> None:
+        _refuse_if_hermetic(self.model_id)
         if self._model is not None:
             return
         import torch  # type: ignore
@@ -548,6 +567,13 @@ def _load_encoder(
     SETEC's unit tests — loading is lazy (deferred to first
     ``.encode``) and the test suite never reaches it.
     """
+    # Hermetic boundary (CB-13 S1). Every production path to an encoder runs
+    # through here, so under setec_hermetic_backend=stub this one check refuses
+    # LUAR and the four other encoders for voice_fingerprint, cosine_explanation,
+    # embedding_attribution and the crosslingual --encoder block alike. It runs
+    # before the transformers gate and the unreleased-id guard. Each encoder's
+    # lazy _load repeats the check, for an encoder built before the mode was set.
+    _refuse_if_hermetic(model)
     resolved = MODEL_ALIASES.get(model, model)
     is_wegmann = (
         model == "wegmann" or resolved == MODEL_ALIASES["wegmann"]
