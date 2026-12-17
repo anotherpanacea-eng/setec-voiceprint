@@ -84,8 +84,10 @@ CalibrationStatus = Literal[
 
 # ---- B1: the 8-way argumentative paragraph-role taxonomy (paper §4.1) -------
 # The role each paragraph plays in the argument's construction. Cross-walked
-# against Toulmin / Walton / stasis / the classical oration (calibration spec
-# §3.5); the descriptions double as the judge's per-role labeling guidance.
+# against Toulmin / Walton / stasis / the classical oration (in the historical,
+# never-committed calibration spec; not restated in specs/argscope-calibration.md,
+# whose §3.5 is labeler pass thresholds); the descriptions double as the judge's
+# per-role labeling guidance.
 ROLE_OPTIONS: tuple[str, ...] = (
     "thesis",
     "support",
