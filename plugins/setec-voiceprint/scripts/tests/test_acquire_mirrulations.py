@@ -616,6 +616,56 @@ def test_date_written_day_is_taken_in_the_timestamps_own_offset():
     )
 
 
+def test_a_date_after_the_asserted_era_is_skipped(tmp_path):
+    """Third review, finding 3: a comment received in 2023 on an old docket
+    was written as date_written 2023 with era pre_chatgpt."""
+    payload = metadata_payload()
+    payload["data"]["attributes"]["receiveDate"] = "2023-03-01T12:00:00Z"
+    payload["data"]["attributes"]["postedDate"] = "2023-03-08T12:00:00Z"
+
+    def run(name, **overrides):
+        output_dir = tmp_path / "ai-prose-baselines-private" / name
+        out = tmp_path / f"{name}.json"
+        args = make_args(
+            prefixes=[STANDARD_PREFIX], metadata_mode="standard", out=str(out),
+            output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+            **overrides,
+        )
+        rc = mr.run(args, store=standard_store(payload))
+        return rc, json.loads(out.read_text(encoding="utf-8")), output_dir
+
+    rc, summary, output_dir = run("default-era")
+    assert rc == 1   # nothing written, and not a dedupe-only rerun
+    assert [(s["reason"], s["detail"]) for s in summary["skip_log"]] == [(
+        "era-date-conflict",
+        "date_written=2023-03-01 is pre_ai_widespread, after --era pre_chatgpt",
+    )]
+    assert summary["skipped_filtered"] == 1
+    assert not output_dir.exists() or not list(output_dir.glob("*.txt"))
+
+    rc, _summary_doc, output_dir = run("later-era", era="pre_ai_widespread")
+    assert rc == 0
+    assert read_manifest(output_dir / "d.jsonl")[0]["date_written"] == "2023-03-01"
+
+
+def test_date_written_from_is_refused_in_off_mode(tmp_path):
+    """Third review, finding 5: off mode reads no source dates, so the flag
+    was silently ignored."""
+    store = make_store()
+    output_dir = tmp_path / "ai-prose-baselines-private" / "off"
+    args = make_args(date_written_from="posted", output_dir=str(output_dir))
+    with pytest.raises(ValueError, match="--date-written-from"):
+        mr.run(args, store=store)
+    assert store.listed_prefixes == []
+    with pytest.raises(SystemExit) as exc:
+        mr.main([
+            "--prefix", PREFIX, "--impostor-for", "x",
+            "--register", "regulatory_comment", "--consent-status", "public_record",
+            "--date-written-from", "posted", "--output-dir", str(output_dir),
+        ])
+    assert exc.value.code == 2
+
+
 _WRAPPER = (
     "From: Pat Example <pat.example@example.net>\n"
     "Sent: Monday, June 2, 2014 9:14 AM\n"
@@ -739,10 +789,14 @@ def test_content_filters_review_cases(tmp_path):
 
 
 def test_email_wrapper_needs_sent_or_addresses_on_from_and_to():
-    both = "From: a@x.example\nTo: docket@agency.example\nSubject: Rule\n\nBody."
+    """#902 review, P2: the From/To rule also demanded a third header, so a
+    wrapper with only addressed From: and To: lines was acquired."""
+    both = "From: a@x.example\nTo: docket@agency.example\n\nBody."
     sender_only = "From: a@x.example\nTo: Docket\nSubject: Rule\n\nBody."
-    assert mr.email_wrapper_headers(both) == ["From", "Subject", "To"]
+    sent_alone = "From: Pat Example\nSent: Monday, June 2, 2014\n\nBody."
+    assert mr.email_wrapper_headers(both) == ["From", "To"]
     assert mr.email_wrapper_headers(sender_only) == []
+    assert mr.email_wrapper_headers(sent_alone) == []
 
 
 def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
@@ -764,17 +818,29 @@ def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
 def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path):
     output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
     output_dir.mkdir(parents=True)
-    (output_dir / "old.txt").write_text("older cleaning\n", encoding="utf-8")
+    (output_dir / "old.txt").write_bytes(b"older cleaning\n")
+    older_hash = ac.compute_content_hash("older cleaning\n")
     (output_dir / "old.meta.json").write_text(
-        json.dumps({"source_url": _key("letter"), "scraper_version": "1.2"}),
+        json.dumps({"source_url": _key("letter"), "scraper_version": "1.2",
+                    "content_hash": older_hash}),
         encoding="utf-8",
     )
-    rc, summary, _ = _filter_run(
-        tmp_path, "rerun", {_key("letter"): _LETTER_WITH_REFERENCES.encode()},
-    )
-    assert rc == 0
+    store = mr.FixtureObjectStore({_key("letter"): _LETTER_WITH_REFERENCES.encode()})
+    out = tmp_path / "rerun.json"
+    args = make_args(output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+                     out=str(out), min_words=50)
+    assert mr.run(args, store=store) == 0
+    summary = json.loads(out.read_text(encoding="utf-8"))
     assert [s["reason"] for s in summary["skip_log"]] == ["duplicate-source"]
     assert summary["skipped_duplicate"] == 1
+    # Third review, cut 6: the skip needs only the key, so the object is
+    # not read.
+    assert store.got_keys == []
+    # #902 review, P1: the directory has no manifest, so the skip first
+    # writes the stored comment's entry back.
+    assert [(e["source"], e["content_hash"]) for e in read_manifest(output_dir / "d.jsonl")] == [
+        (_key("letter"), older_hash),
+    ]
 
 
 def test_pdfminer_hard_wraps_are_reflowed(tmp_path):

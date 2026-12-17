@@ -454,6 +454,28 @@ def test_reflow_treats_unwrapped_lines_as_paragraphs():
     ]
 
 
+@pytest.mark.parametrize("where", ["after", "between"])
+@pytest.mark.parametrize("short_lines", [
+    [f"Program line {i} funding" for i in range(60)],
+    [f"Item {i} covers the reporting requirement" for i in range(60)],
+], ids=["table-cells", "list-items"])
+def test_reflow_keeps_html_paragraphs_apart_beside_many_short_lines(where, short_lines):
+    """Third review, finding 1: one HTML block per line plus a long table or
+    list. The short lines pulled the wrap-width estimate down, so every
+    paragraph read as a wrapped line and all ten were joined into one."""
+    paragraphs = [
+        " ".join(f"Block {i} sentence {k} weighs the statutory baseline against "
+                 "the options before Congress." for k in range(10))
+        for i in range(10)
+    ]
+    if where == "after":
+        lines = paragraphs + short_lines
+    else:
+        lines = paragraphs[:5] + short_lines + paragraphs[5:]
+    reflowed = ac.reflow_hard_wraps("\n".join(lines)).split("\n\n")
+    assert [p for p in paragraphs if p in reflowed] == paragraphs
+
+
 def test_paragraph_qc_separates_headings_and_list_items():
     text = (
         "Background\n\nThe program began in 1998.\n\n• first item\n\n"
@@ -502,10 +524,16 @@ def test_requests_fetcher_network_error_prints_no_query_string(monkeypatch, caps
 
 
 def test_source_url_already_present_needs_the_paired_text(tmp_path):
+    """#902 review, P1: an empty text file beside its sidecar counted as
+    acquired. The text must still hash to the sidecar's own content_hash."""
     meta = tmp_path / "a.meta.json"
-    meta.write_text(json.dumps({"source_url": "https://x.test/r1"}), encoding="utf-8")
+    meta.write_text(json.dumps({"source_url": "https://x.test/r1",
+                                "content_hash": ac.compute_content_hash("text\n")}),
+                    encoding="utf-8")
     assert ac.source_url_already_present("https://x.test/r1", tmp_path) is None
-    (tmp_path / "a.txt").write_text("text\n", encoding="utf-8")
+    (tmp_path / "a.txt").write_bytes(b"")
+    assert ac.source_url_already_present("https://x.test/r1", tmp_path) is None
+    (tmp_path / "a.txt").write_bytes(b"text\n")
     assert ac.source_url_already_present("https://x.test/r1", tmp_path) == meta
     assert ac.source_url_already_present("https://x.test/r2", tmp_path) is None
     assert ac.source_url_already_present("", tmp_path) is None

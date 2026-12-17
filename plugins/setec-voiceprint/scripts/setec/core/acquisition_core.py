@@ -877,7 +877,7 @@ class RunSummary:
         lines = [
             f"Acquired: {self.acquired} files",
             f"Skipped (paid-only): {self.skipped_paid}",
-            f"Skipped (duplicate hash): {self.skipped_duplicate}",
+            f"Skipped (duplicate): {self.skipped_duplicate}",
             f"Skipped (parse error): {self.skipped_parse_error}",
             f"Skipped (network error): {self.skipped_network_error}",
             f"Skipped (filter): {self.skipped_filtered}",
@@ -1043,46 +1043,44 @@ def content_hash_already_present(
             data = json.loads(meta_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if data.get("content_hash") != content_hash:
-            continue
-        # The recorded hash matches the incoming piece — but re-derive
-        # it from the paired .txt's actual current bytes before
-        # treating this as a duplicate.
-        txt_file = meta_file.parent / (
-            meta_file.name[: -len(".meta.json")] + ".txt"
-        )
-        try:
-            stored_bytes = txt_file.read_bytes()
-            stored_text = stored_bytes.decode("utf-8")
-            actual_hash = compute_content_hash(stored_text)
-        except (OSError, UnicodeDecodeError):
-            # Paired .txt missing/unreadable: the recorded content is
-            # not actually on disk. Fail open (let the caller
-            # re-acquire) rather than silently drop the incoming piece.
-            continue
-        if actual_hash == content_hash:
-            return meta_file
-        # Compatibility for artifacts written by the old Windows text-mode
-        # writer: metadata hashed the logical LF text, then ``write_text``
-        # translated LF to CRLF on disk.  The former ``read_text`` dedupe path
-        # reversed that translation through universal-newline handling.  Keep
-        # recognizing only that narrow legacy representation; new writes are
-        # still verified against their exact UTF-8 bytes above.  Lone CR is not
-        # a Windows newline translation and therefore fails open for reacquire.
-        newline_remainder = stored_bytes.replace(b"\r\n", b"")
+        # The recorded hash matching is not enough: the paired .txt's
+        # current bytes must hash to it too. A missing, unreadable or edited
+        # .txt is not a duplicate (fail open: the caller re-acquires).
         if (
-            b"\r\n" in stored_bytes
-            and b"\r" not in newline_remainder
-            and b"\n" not in newline_remainder
+            data.get("content_hash") == content_hash
+            and _stored_text(meta_file, content_hash) is not None
         ):
-            legacy_lf_text = stored_bytes.replace(b"\r\n", b"\n").decode(
-                "utf-8"
-            )
-            if compute_content_hash(legacy_lf_text) == content_hash:
-                return meta_file
-        # Stale/edited sidecar: the .txt's real bytes no longer hash to
-        # the recorded value, so this on-disk doc does NOT hold the
-        # incoming content. Not a duplicate — keep scanning.
+            return meta_file
+    return None
+
+
+def _stored_text(meta_file: Path, content_hash: str) -> str | None:
+    """The text of ``meta_file``'s paired ``.txt`` if its current bytes hash
+    to ``content_hash``; ``None`` when it is missing, unreadable or changed."""
+    txt_file = meta_file.parent / (meta_file.name[: -len(".meta.json")] + ".txt")
+    try:
+        stored_bytes = txt_file.read_bytes()
+        stored_text = stored_bytes.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if compute_content_hash(stored_text) == content_hash:
+        return stored_text
+    # Compatibility for artifacts written by the old Windows text-mode
+    # writer: metadata hashed the logical LF text, then ``write_text``
+    # translated LF to CRLF on disk.  The former ``read_text`` dedupe path
+    # reversed that translation through universal-newline handling.  Keep
+    # recognizing only that narrow legacy representation; new writes are
+    # still verified against their exact UTF-8 bytes above.  Lone CR is not
+    # a Windows newline translation and therefore fails open for reacquire.
+    newline_remainder = stored_bytes.replace(b"\r\n", b"")
+    if (
+        b"\r\n" in stored_bytes
+        and b"\r" not in newline_remainder
+        and b"\n" not in newline_remainder
+    ):
+        legacy_lf_text = stored_bytes.replace(b"\r\n", b"\n").decode("utf-8")
+        if compute_content_hash(legacy_lf_text) == content_hash:
+            return legacy_lf_text
     return None
 
 
@@ -1094,8 +1092,13 @@ def source_url_already_present(
     The content-hash gate cannot see a document acquired by an earlier
     scraper version whose cleaning differs: the same source hashes
     differently, so a rerun into the same directory would write it twice.
-    Acquirers whose ``source_url`` names one document call this after the
-    hash gate. A sidecar whose paired ``.txt`` is missing does not count.
+    Acquirers whose ``source_url`` names one document call this before
+    fetching it, so a rerun neither refetches nor rewrites the document. A
+    sidecar counts only while its paired ``.txt`` still hashes to the
+    sidecar's own ``content_hash`` (as in ``content_hash_already_present``),
+    so a missing, empty or edited text is fetched again. Before skipping
+    the document, call ``restore_manifest_entry`` so its manifest entry is
+    there too.
     """
     if not source_url or not output_dir.exists():
         return None
@@ -1106,10 +1109,112 @@ def source_url_already_present(
             continue
         if not isinstance(data, dict) or data.get("source_url") != source_url:
             continue
-        txt_file = meta_file.parent / (meta_file.name[: -len(".meta.json")] + ".txt")
-        if txt_file.is_file():
+        recorded = data.get("content_hash")
+        if isinstance(recorded, str) and _stored_text(meta_file, recorded) is not None:
             return meta_file
     return None
+
+
+def _manifest_lists(manifest_path: Path, content_hash: str) -> bool:
+    """Whether a parseable entry of the JSONL manifest has ``content_hash``."""
+    try:
+        raw = manifest_path.read_bytes()
+    except FileNotFoundError:
+        return False
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entry, dict) and entry.get("content_hash") == content_hash:
+            return True
+    return False
+
+
+def _end_manifest_on_newline(manifest_path: Path) -> None:
+    """Make the manifest end on a newline before an append.
+
+    Only an unterminated final line can be an interrupted append: it is
+    dropped unless it parses, when it only lacked its newline. A complete
+    malformed line is left for the manifest validator to report.
+    """
+    try:
+        data = manifest_path.read_bytes()
+    except FileNotFoundError:
+        return
+    if not data or data.endswith(b"\n"):
+        return
+    head, newline, tail = data.rpartition(b"\n")
+    try:
+        json.loads(tail.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        data = head + newline
+    else:
+        data += b"\n"
+    _write_bytes_atomic(manifest_path, data)
+
+
+def restore_manifest_entry(
+    meta_file: Path,
+    manifest_path: Path,
+    *,
+    persona: str,
+    register: str,
+    consent_status: str,
+    era: str,
+    register_match: str = "high",
+    topic_match: str = "medium",
+    impostor_for: list[str] | None = None,
+    acquired_via: str = "",
+    language_status: str = "native",
+) -> bool:
+    """Write back the manifest entry of an already-acquired piece if missing.
+
+    An acquirer that skips a document already in the output directory
+    (``source_url_already_present``) calls this first, so a run killed
+    between ``write_piece`` and ``append_manifest_entry``, a torn final line
+    or a lost manifest is repaired instead of reported complete. The entry
+    is rebuilt from the sidecar (title, author, date, source, and its
+    ``scraper`` as ``acquired_via``) and the verified ``.txt``, with the
+    run's persona, register and impostor fields; ``acquired_via`` is used
+    only for a sidecar without ``scraper``. An entry with the piece's
+    ``content_hash`` counts as present. Returns True when an entry was written.
+    """
+    try:
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    recorded = meta.get("content_hash") if isinstance(meta, dict) else None
+    text = _stored_text(meta_file, recorded) if isinstance(recorded, str) else None
+    if text is None or _manifest_lists(manifest_path, recorded):
+        return False
+    piece = AcquiredPiece(
+        title=str(meta.get("title") or ""),
+        author=str(meta.get("author") or ""),
+        persona=persona,
+        register=register,
+        date_written=parse_iso_date(meta.get("date_written")),
+        source_url=str(meta.get("source_url") or ""),
+        cleaned_text=text,
+        # Only the fields a manifest entry carries matter here.
+        raw_byte_length=0,
+        preprocessing_meta={},
+        acquired_via=str(meta.get("scraper") or acquired_via),
+        consent_status=consent_status,
+        era=era,
+        register_match=register_match,
+        topic_match=topic_match,
+        impostor_for=list(impostor_for or []),
+    )
+    text_path = meta_file.parent / (meta_file.name[: -len(".meta.json")] + ".txt")
+    entry = compose_manifest_entry(
+        piece, text_path=text_path,
+        manifest_relative_to=manifest_path.parent,
+        language_status=language_status,
+    )
+    _end_manifest_on_newline(manifest_path)
+    append_manifest_entry(manifest_path, entry)
+    return True
 
 
 def compose_manifest_entry(
@@ -1523,15 +1628,19 @@ def reflow_hard_wraps(text: str) -> str:
     trailing comma or function word, or a hyphen. A break is kept before a
     list item that follows a sentence end (or a list), before a heading-like
     line (short, capitalised, no terminal punctuation), and after a heading,
-    including a heading wrapped over two lines. A sentence end breaks only
+    including a heading wrapped over two lines. A sentence end breaks
     when its line is visibly short of the wrap width (a paragraph's last
-    line). Punctuation followed by a 1-3 digit footnote marker counts as a
+    line) or far longer than it (a line that was never wrapped).
+    Punctuation followed by a 1-3 digit footnote marker counts as a
     sentence end.
 
     Text that is not hard-wrapped (80th-percentile line length above
     ``_UNWRAPPED_LINE_CHARS``) already has one paragraph per line, so every
-    newline is treated as a blank line. Lines holding only a page number or
-    footnote marker are dropped.
+    newline is treated as a blank line. So is a newline on either side of a
+    single line longer than ``_UNWRAPPED_LINE_CHARS`` (an HTML block beside
+    many short table cells or list items, which pull the wrap-width
+    estimate down). Lines holding only a page number or footnote marker
+    are dropped.
     """
     entries: list[tuple[str, bool]] = []
     gap = False
@@ -1573,13 +1682,17 @@ def reflow_hard_wraps(text: str) -> str:
             return False
         if not _TERMINAL_END_RE.search(prev):
             return True
-        return len(prev) >= 0.7 * wrap_width
+        return 0.7 * wrap_width <= len(prev) <= 1.5 * wrap_width
 
     paragraphs: list[str] = []
     current: list[str] = []
     for i, (line, gap_before) in enumerate(entries):
         nxt = entries[i + 1][0] if i + 1 < len(entries) else None
-        if current and continues(current, line, nxt, gap_before or not hard_wrapped):
+        if current and continues(
+            current, line, nxt,
+            gap_before or not hard_wrapped
+            or max(len(current[-1]), len(line)) > _UNWRAPPED_LINE_CHARS,
+        ):
             prev = current[-1]
             if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
                 current[-1] = prev + line

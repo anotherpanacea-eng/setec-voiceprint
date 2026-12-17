@@ -17,20 +17,20 @@ entries:
   inputs:
     target: EveryCRSReport reports.csv URL (default https://www.everycrsreport.com/reports.csv)
     language_status: unknown by default; native, non_native_advanced, non_native_intermediate, or learner requires evidence for every author in the acquisition batch (ordinary manifest output)
-    report_types: legacy mode skips In Focus, Insight and Legal Sidebar numbers before fetching (report-type-excluded); --include-report-type admits a type again
+    report_types: legacy mode skips In Focus, Insight and Legal Sidebar numbers before fetching (report-type-excluded); --include-report-type admits a type again; a reports.csv without a report-number column turns the filter off with a warning
     selection: legacy mode walks reports.csv newest-first; --spread-years shares a capped run across publication years
   outputs:
     schema_version: '1.0'
     artifacts:
     - impostor .txt + .meta.json under ai-prose-baselines-private/impostors/<register>/<persona>/
-    - legacy sidecar paragraph_qc (paragraphs, headings, list_items, without_terminal_punctuation, longest_paragraph_words) for the reflowed text
+    - legacy sidecar paragraph_qc (paragraphs, headings, list_items, without_terminal_punctuation, longest_paragraph_words) for the reflowed text, and footnote_lines_dropped (lines removed as page-foot footnote blocks)
     - draft_manifest.jsonl (legacy mode only; corpus_role impostor)
     - private historical candidate receipt (historical mode only; no manifest)
   compute:
     tier: acquisition
     cost_note: legacy mode fetches one CSV plus HTML; historical mode fetches one CSV and at most --metadata-limit per-report JSON records plus selected HTML
     length_floor_words: 1500
-    length_floor_note: legacy mode counts prose only (the body re-cleaned without its data tables)
+    length_floor_note: legacy mode drops data tables from the text, so the floor counts prose only
   registers:
   - policy_brief
   dependencies:

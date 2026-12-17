@@ -82,12 +82,19 @@ The date is the calendar day in the timestamp's own UTC offset, so
 is the earliest timestamp tied to the submission; posting can lag by weeks.
 The value is the latest date by which the comment existed, not a proven
 composition date: the receipt still says authored_date_proven false. Off
-mode has no metadata, so date_written stays absent there.
+mode has no metadata, so date_written stays absent there, and the run
+refuses --date-written-from rather than ignore it.
 
 The custody checks bind the date as well as the text. Processing and
 emission each recompute the date from the verified receipt under the run's
 --date-written-from and skip the item as metadata-custody-mismatch if the
 piece carries any other date.
+
+Because the date is an upper bound on when the comment was written, it
+also checks the asserted era. A date_written in a later era than --era (a
+comment received in 2023 on an older, still-open docket, under the default
+pre_chatgpt) is skipped as era-date-conflict before output. With
+--date-written-from none there is no date and no check.
 
 ## Failure and custody behavior
 
