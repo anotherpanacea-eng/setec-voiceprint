@@ -1077,7 +1077,7 @@ CONSUMER_CASES = [
      "args": ["consumer-input.txt"], "exit": 3},
 ]
 # Consumer IDs with no case yet. Adding a case means deleting its ID here.
-PENDING_CONSUMERS: frozenset[str] = frozenset()
+PENDING_CONSUMERS: frozenset[str] = frozenset({"book_scale_coherence_audit"})
 
 
 def _blank(envelope: dict, dotted: str) -> None:

@@ -1075,11 +1075,11 @@ def _build_agd_move_scan() -> dict[str, Any]:
 
 def _build_book_scale_coherence_audit() -> dict[str, Any]:
     import random
+    import subprocess
     import tempfile
 
-    import book_scale_coherence_audit as m  # type: ignore
-
-    # The REAL _run (run_audit -> build_output + its own claim license) on a
+    # The REAL script (run_audit -> build_output + its own claim license), run
+    # as a subprocess so the generator takes no import edge on it, on a
     # deterministic synthetic target with 20 longer synthetic references, so
     # the golden carries the reference-position block consumers parse.
     def prose(seed: int, n_words: int) -> str:
@@ -1101,10 +1101,12 @@ def _build_book_scale_coherence_audit() -> dict[str, Any]:
         refs.mkdir()
         for i in range(20):
             (refs / f"r{i:02d}.txt").write_text(prose(100 + i, 3_000), encoding="utf-8")
-        args = m.build_parser().parse_args(
-            [str(target), "--reference-dir", str(refs), "--quiet"]
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "book_scale_coherence_audit.py"), str(target),
+             "--reference-dir", str(refs), "--quiet", "--json"],
+            capture_output=True, text=True, encoding="utf-8", timeout=300,
         )
-        envelope = m._run(args)
+        envelope = json.loads(proc.stdout)
     if not envelope.get("available"):
         raise RuntimeError(f"book_scale_coherence_audit contract fixture failed: {envelope.get('reason')}")
     # The top-level `run` block (unit cache counts) is a surface-specific
@@ -1112,7 +1114,6 @@ def _build_book_scale_coherence_audit() -> dict[str, Any]:
     # and the golden pins the contract keys only.
     envelope.pop("run", None)
     return envelope
-
 
 def _build_s5_distance() -> dict[str, Any]:
     import s5_distance as m  # type: ignore
