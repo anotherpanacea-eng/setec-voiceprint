@@ -22,6 +22,9 @@ from setec.paths import scripts_dir
 ROOT = scripts_dir().parents[2]
 CLI = ROOT / "tools/setec_remote.py"
 NOTEBOOK = ROOT / "notebooks/vp_remote_surprisal.ipynb"
+PLUGIN_JSON = ROOT / "plugins/setec-voiceprint/.claude-plugin/plugin.json"
+# The version a release cut writes. Tests follow it, so a cut that skips the notebook fails here.
+VERSION = json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))["version"]
 spec = importlib.util.spec_from_file_location("setec_remote", CLI)
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
@@ -43,13 +46,13 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(socket, "socket", refuse)
     monkeypatch.setenv("setec_hermetic_backend", "stub")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr(cli, "installed", lambda: ("1.133.0", COMMIT))
+    monkeypatch.setattr(cli, "installed", lambda: (VERSION, COMMIT))
 
 
 def options(tool):
     ids = ["gpt2"] if tool == SUR else ["smollm2_360m", "smollm2_360m_instruct"]
     return dict(tool=tool, models=dict(zip(rb.ROLES[tool], map(rb.resolve_model, ids))),
-                provenance="synthetic", setec_version="1.133.0", setec_commit=COMMIT,
+                provenance="synthetic", setec_version=VERSION, setec_commit=COMMIT,
                 confirm_fn=confirm)
 
 
@@ -88,14 +91,15 @@ def test_param_types(tmp_path, tool, params):
         pack(tmp_path, tool, params=params)
 
 
-def test_lapd_rejects_cross_pair_and_accepts_inkling(tmp_path):
+def test_lapd_rejects_cross_pair_and_only_offers_shipped_pairs(tmp_path):
+    from setec.surfaces.lapd_audit import LAPD_MODEL_PAIRS
     models = options(LAP)["models"]
-    models["base"] = rb.resolve_model("inkling_2_mini")
+    models["base"] = rb.resolve_model("qwen25_0_5b")
     with pytest.raises(ValueError, match="pair"):
         pack(tmp_path, LAP, models=models)
-    models["aligned"] = rb.resolve_model("inkling_2_mini_instruct")
-    job, _ = rb.read_bundle(pack(tmp_path, LAP, models=models))
-    assert rb.ALLOWED_MODELS[job["models"]["base"]["id"]]["min_vram_gb"] == 40
+    # A remote pair must be one the shipped LAPD tool curates and loads. Review of
+    # PR 893 found an allowlisted pair that the causal-LM loader cannot load.
+    assert rb.ALLOWED_LAPD_PAIRS == LAPD_MODEL_PAIRS
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -121,9 +125,10 @@ def test_preview_consent_and_anonymous_bytes(tmp_path, capsys, tool):
     job, texts = rb.read_bundle(path)
     assert path.name == f"vp-remote-{job['job_id']}.zip"
     assert job["consent"]["confirmation"] == job["job_id"] and job["consent"]["confirmed_utc"]
-    assert set(texts.values()) == {"One two\r\n"}
+    assert set(texts.values()) == {"One two\n"}
     with ZipFile(path) as z:
         assert sorted(z.namelist()) == ["README.txt", "inputs/input-001.txt", "inputs/input-002.txt", "job.json"]
+        assert z.read("inputs/input-001.txt") == b"One two\r\n"  # The confirmed bytes, unchanged.
         metadata = z.read("job.json") + z.read("README.txt")
         assert not any(x.encode() in metadata for x in (str(tmp_path), "personal-", "another.txt"))
 
@@ -209,7 +214,7 @@ class Model:
 @pytest.fixture
 def fake(monkeypatch):
     monkeypatch.delenv("setec_hermetic_backend")
-    state = SimpleNamespace(loads=[], calls=[], cuda=True, bf16=True)
+    state = SimpleNamespace(loads=[], calls=[], texts=[], cuda=True, bf16=True)
     cuda = SimpleNamespace(is_available=lambda: state.cuda, get_device_name=lambda: "Test T4",
                            is_bf16_supported=lambda: state.bf16, get_device_capability=lambda: (8, 0))
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda, __version__="2.test"))
@@ -229,6 +234,7 @@ def fake(monkeypatch):
         return list(map(math.log, [.2, .3, .5] if "Instruct" in self.model_id else [.5, .3, .2]))
 
     def series(self, text, **kwargs):
+        state.texts.append(text)
         forward(self)
         return [1., 2., 3.]
 
@@ -449,7 +455,7 @@ def test_refuse_host_commit_dtype_and_device_fallback(tmp_path, fake, monkeypatc
     fake.cuda, fake.bf16 = True, False
     assert invoke(bundle, tmp_path) != 0
     fake.bf16 = True
-    for version, commit in [("1.0.0", COMMIT), ("1.133.0", "f" * 40)]:
+    for version, commit in [("1.0.0", COMMIT), (VERSION, "f" * 40)]:
         with monkeypatch.context() as m:
             m.setattr(cli, "installed", lambda: (version, commit))
             assert invoke(bundle, tmp_path) != 0
@@ -471,7 +477,7 @@ def test_failed_scoring_never_published(tmp_path, fake, monkeypatch):
         assert invoke(pack(tmp_path, tool), tmp_path / tool) == 1
         data = archive(tmp_path / tool / "results.zip")
         assert set(data) == {"result.json"}
-        assert [e["status"] for e in data["result.json"]["inputs"]] == ["failed", "pending"]
+        assert [e["status"] for e in data["result.json"]["inputs"]] == ["failed", "failed"]
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -487,6 +493,10 @@ def test_capture_and_compare(tmp_path, fake, tool):
     assert cli.main(["parity", "--cpu", str(cpu_path), "--gpu", str(gpu_path)]) == 0
     cpu, gpu = (json.loads(p.read_bytes()) for p in (cpu_path, gpu_path))
     assert rb.compare_parity(cpu, gpu)
+    # A pass must name the library stack it was measured on.
+    assert all((side["torch"], side["transformers"]) == ("2.test", "4.test") for side in (cpu, gpu))
+    with pytest.raises(ValueError, match="version"):
+        rb.compare_parity(cpu, {k: v for k, v in gpu.items() if k != "transformers"})
     for field, value in (("devices", cpu["devices"]), ("token_ids", [1, 2, 3, 0])):
         with pytest.raises(ValueError):
             rb.compare_parity(cpu, {**gpu, field: value})
@@ -597,6 +607,9 @@ def test_notebook_python_and_preflight(tmp_path, monkeypatch):
                   for r, m in zip(("base", "aligned"), pair)}
         upload(pack(tmp_path, LAP, models=models))
     assert ns["partial"].read_bytes() == partial.read_bytes()
+    # The notebook's stdlib preflight must offer exactly the library's allowlist.
+    assert ns["PINS"] == {model: pin["revision"] for model, pin in rb.ALLOWED_MODELS.items()}
+    assert set(ns["PAIRS"]) == set(rb.ALLOWED_LAPD_PAIRS.values())
     with pytest.raises(ValueError):
         upload(pack(tmp_path, setec_commit=None))
     with zipfile.ZipFile(pack(tmp_path, BIN)) as z:
@@ -605,3 +618,160 @@ def test_notebook_python_and_preflight(tmp_path, monkeypatch):
     job["params"]["threshold_low"] = 1
     with pytest.raises(ValueError):
         upload(save(tmp_path, {**contents, "job.json": job}))
+
+
+def notebook_cells():
+    return {c["id"]: "".join(c["source"]) for c in json.loads(NOTEBOOK.read_bytes())["cells"]}
+
+
+def test_notebook_version_is_the_release_version():
+    # Review of PR 893: the 2.0.0 cut moved plugin.json and not the notebook, so the
+    # 2.0.0 notebook refused every 2.0.0 bundle ("Open the notebook for Voiceprint 2.0.0").
+    ns = {}
+    with pytest.raises(ValueError):  # The empty commit field stops the cell after the pins.
+        exec(notebook_cells()["vp-1"], ns)
+    assert ns["SETEC_VERSION"] == VERSION, (
+        f"plugin.json is {VERSION} but notebooks/vp_remote_surprisal.ipynb cell 1 pins "
+        f"SETEC_VERSION = {ns['SETEC_VERSION']!r}. The release cut must set both.")
+
+
+@pytest.mark.parametrize("raw", [b"Line one.\r\nLine two.\r\n", b"Old Mac.\rLine two.\r",
+                                 b"Mixed.\r\nUnix\nend\r"])
+def test_runner_scores_the_text_the_cli_reads(tmp_path, fake, raw):
+    source = tmp_path / "source.txt"
+    source.write_bytes(raw)
+    bundle = rb.pack_bundle([source], output_dir=tmp_path, **options(SUR))
+    expected = source.read_text(encoding="utf-8")  # How surprisal_audit and the others read input.
+    assert rb.read_bundle(bundle)[1]["input-001.txt"] == expected
+    with ZipFile(bundle) as z:
+        assert z.read("inputs/input-001.txt") == raw
+    assert invoke(bundle, tmp_path) == 0
+    assert fake.texts == [expected]
+
+
+def test_named_protected_list_must_exist_and_may_carry_bom(tmp_path, monkeypatch):
+    folder = tmp_path / "protected"
+    folder.mkdir()
+    private = folder / "sample.txt"
+    private.write_text("Private words")
+    listing = tmp_path / "list.txt"
+    # What Windows PowerShell 5.1 writes for -Encoding UTF8: a BOM and CRLF, here with stray spaces.
+    listing.write_bytes(b"\xef\xbb\xbf" + f"  {folder}  \r\n\r\n".encode())
+    with pytest.raises(ValueError, match="protected"):
+        rb.pack_bundle([private], protected_list=listing, output_dir=tmp_path, **options(SUR))
+    with pytest.raises(FileNotFoundError, match="not found"):
+        rb.pack_bundle([private], protected_list=tmp_path / "lsit.txt", output_dir=tmp_path,
+                       **options(SUR))
+    monkeypatch.setattr(builtins, "input", confirm)
+    assert cli.main(["pack", str(private), "--tool", SUR, "--model", "gpt2", "--provenance",
+                     "synthetic", "--output-dir", str(tmp_path), "--protected-list",
+                     str(tmp_path / "lsit.txt")]) == 1
+    assert not list(tmp_path.glob("*.zip"))
+
+
+def test_pack_refuses_input_without_words(tmp_path):
+    good, blank = tmp_path / "good.txt", tmp_path / "blank.txt"
+    good.write_text("Some words")
+    blank.write_bytes(b" \r\n\t")
+    with pytest.raises(ValueError, match="No words"):
+        rb.pack_bundle([good, blank], output_dir=tmp_path, **options(SUR))
+    assert not list(tmp_path.glob("*.zip"))
+
+
+def test_one_failing_input_does_not_block_the_rest(tmp_path, fake, monkeypatch, capsys):
+    working = cli.SurprisalBackend.score_text
+
+    def flaky(self, text, **kwargs):
+        if "café 1" in text:
+            raise ValueError("tokenizer produced an unexpected shape")
+        return working(self, text, **kwargs)
+
+    monkeypatch.setattr(cli.SurprisalBackend, "score_text", flaky)
+    bundle = pack(tmp_path, count=3)
+    for _ in range(2):  # A rerun retries only the failed input and still reaches the third.
+        assert invoke(bundle, tmp_path) == 1
+        data = archive(tmp_path / "results.zip")
+        assert [e["status"] for e in data["result.json"]["inputs"]] == ["complete", "failed", "complete"]
+        assert set(data) == {"result.json", FIRST, "input-003.json"}
+    err = capsys.readouterr().err
+    assert "1 of 3 inputs failed" in err
+    # surprisal_audit's reason mentions memory for every failure. That is not an OOM.
+    assert "Try a shorter input" not in err
+
+
+def test_memory_hint_on_memory_failure(tmp_path, fake, monkeypatch, capsys):
+    def exhausted(self, text, **kwargs):
+        raise MemoryError()
+
+    monkeypatch.setattr(cli.SurprisalBackend, "score_text", exhausted)
+    assert invoke(pack(tmp_path), tmp_path) == 1
+    assert "Try a shorter input" in capsys.readouterr().err
+
+
+def test_validator_requires_identity_and_uncalibrated_binoculars(completed, tmp_path):
+    bundle, data = completed
+    job, _ = rb.read_bundle(bundle)
+    original = data[FIRST]
+    rb.validate_envelope_for_tool(original, job, "input-001.txt")
+    role = next(iter(job["models"]))
+    damaged = []
+    for key in ("dtype_requested", "dtype_loaded"):
+        env = deepcopy(original)
+        block = env["results"][role]
+        (block if role == "backend" else block["identifier_block"]).pop(key)
+        damaged.append(env)
+    if role != "backend":
+        env = deepcopy(original)
+        env["results"][role].pop("identifier_block")
+        damaged.append(env)
+    if job["tool"] == BIN:
+        for change in ({"verdict_band": "ai_likely"}, {"thresholds": {"low": 1.0, "high": 2.0}},
+                       {"thresholds": None}):
+            env = deepcopy(original)
+            env["results"].update(change)
+            damaged.append(env)
+    for env in damaged:
+        with pytest.raises(ValueError):
+            rb.validate_envelope_for_tool(env, job, "input-001.txt")
+    manifest = deepcopy(data["result.json"])
+    manifest["execution"]["models"][role]["identifier_block"].pop("dtype_loaded")
+    with pytest.raises(ValueError):
+        rb.import_results(save(tmp_path, {**data, "result.json": manifest}), bundle=bundle,
+                          output_dir=tmp_path)
+
+
+def test_import_leaves_nothing_on_failure_and_fails_when_empty(completed, tmp_path, monkeypatch, capsys):
+    bundle, data = completed
+    results, out_dir = tmp_path / "results.zip", tmp_path / "imports"
+    write_text = Path.write_text
+
+    def fail_readme(self, *args, **kwargs):
+        if self.name == "README.txt":
+            raise OSError("disk full")
+        return write_text(self, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "write_text", fail_readme)
+        with pytest.raises(OSError):
+            rb.import_results(results, bundle=bundle, output_dir=out_dir)
+    assert not list(out_dir.iterdir())
+    assert (rb.import_results(results, bundle=bundle, output_dir=out_dir) / FIRST).is_file()
+    broken = save(tmp_path, {**data, FIRST: b"{", SECOND: b"{"})
+    args = ["import", str(broken), "--bundle", str(bundle), "--output-dir", str(tmp_path / "empty")]
+    assert cli.main(args) == 1
+    assert "no complete envelope" in capsys.readouterr().err
+
+
+def test_run_cell_shows_runner_output_and_stops_on_failure(tmp_path, capsys):
+    import subprocess
+    repo = tmp_path / "repo"
+    (repo / "tools").mkdir(parents=True)
+    (repo / "tools/setec_remote.py").write_text(
+        "import sys\nprint('[1/1] Scoring input-001.txt')\n"
+        "print('input-001.txt failed: reason', file=sys.stderr)\nsys.exit(1)\n")
+    ns = dict(sys=sys, subprocess=subprocess, repo=repo, bundle=tmp_path / "bundle.zip", work=tmp_path,
+              partial=tmp_path / "absent.zip", job={"inputs": [None], "models": {}})
+    with pytest.raises(subprocess.CalledProcessError):
+        exec(notebook_cells()["vp-5"], ns)
+    out = capsys.readouterr().out  # Python-level output, which the Colab cell always displays.
+    assert "[1/1] Scoring input-001.txt" in out and "input-001.txt failed: reason" in out
