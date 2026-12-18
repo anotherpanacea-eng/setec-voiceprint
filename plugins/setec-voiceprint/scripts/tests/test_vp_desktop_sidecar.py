@@ -187,7 +187,23 @@ def test_untrusted_prose_has_no_html_execution_or_network_path():
         "default-src 'self'; connect-src 'none'; script-src 'self'; style-src 'self'; "
         "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     )
-    assert all((tauri / path).is_dir() for path in config["bundle"]["resources"])
+    resources = config["bundle"]["resources"]
+    assert all((tauri / path.removesuffix("/*")).is_dir() for path in resources)
+
+
+def test_tauri_resources_bundle_the_plugin_without_its_tests():
+    # Tauri's resource map has no exclude, so the plugin is listed piece by
+    # piece; its tests and fixtures overflow Windows' 260-character paths.
+    tauri = DESKTOP / "src-tauri"
+    resources = json.loads((tauri / "tauri.conf.json").read_text(encoding="utf-8"))["bundle"]["resources"]
+    sources = {(tauri / key.removesuffix("/*")).resolve() for key in resources}
+    plugin, scripts = DESKTOP.parent / "plugins/setec-voiceprint", DESKTOP.parent / "plugins/setec-voiceprint/scripts"
+    assert plugin.resolve() in sources and scripts.resolve() in sources
+    for parent in (plugin, scripts):
+        for child in parent.iterdir():
+            if child.is_dir() and child != scripts and child.name not in {"tests", "__pycache__", ".pytest_cache"}:
+                assert child.resolve() in sources, f"{child} is not bundled"
+    assert (scripts / "tests").resolve() not in sources
 
 
 def test_luar_excludes_draft_copies_before_comparison(writing):

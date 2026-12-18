@@ -16,7 +16,23 @@
     "active": true,
     "resources": {
       "../sidecar": "sidecar",
-      "../../plugins/setec-voiceprint": "plugins/setec-voiceprint"
+      "../../plugins/setec-voiceprint/*": "plugins/setec-voiceprint/",
+      "../../plugins/setec-voiceprint/.claude-plugin": "plugins/setec-voiceprint/.claude-plugin",
+      "../../plugins/setec-voiceprint/capabilities.d": "plugins/setec-voiceprint/capabilities.d",
+      "../../plugins/setec-voiceprint/data": "plugins/setec-voiceprint/data",
+      "../../plugins/setec-voiceprint/references": "plugins/setec-voiceprint/references",
+      "../../plugins/setec-voiceprint/register_tiers.d": "plugins/setec-voiceprint/register_tiers.d",
+      "../../plugins/setec-voiceprint/skills": "plugins/setec-voiceprint/skills",
+      "../../plugins/setec-voiceprint/scripts/*": "plugins/setec-voiceprint/scripts/",
+      "../../plugins/setec-voiceprint/scripts/acquisition_sources": "plugins/setec-voiceprint/scripts/acquisition_sources",
+      "../../plugins/setec-voiceprint/scripts/calibration": "plugins/setec-voiceprint/scripts/calibration",
+      "../../plugins/setec-voiceprint/scripts/claim_license_surfaces": "plugins/setec-voiceprint/scripts/claim_license_surfaces",
+      "../../plugins/setec-voiceprint/scripts/external_mirror": "plugins/setec-voiceprint/scripts/external_mirror",
+      "../../plugins/setec-voiceprint/scripts/oracle": "plugins/setec-voiceprint/scripts/oracle",
+      "../../plugins/setec-voiceprint/scripts/replication": "plugins/setec-voiceprint/scripts/replication",
+      "../../plugins/setec-voiceprint/scripts/runners": "plugins/setec-voiceprint/scripts/runners",
+      "../../plugins/setec-voiceprint/scripts/setec": "plugins/setec-voiceprint/scripts/setec",
+      "../../plugins/setec-voiceprint/scripts/test_data": "plugins/setec-voiceprint/scripts/test_data"
     },
     "icon": ["icons/128x128.png", "icons/32x32.png", "icons/icon.ico", "icons/icon.icns"]
   }

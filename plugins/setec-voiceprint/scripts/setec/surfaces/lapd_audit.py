@@ -384,8 +384,8 @@ def _parse_args(argv):
     parser.add_argument("--aligned")
     parser.add_argument("--base-revision")
     parser.add_argument("--aligned-revision")
-    # fp32 by default: "auto" picks bf16 on CUDA/ROCm, which moved lapd_score by
-    # 0.29 on Code-PC; fp32 agrees across GPU, CPU and MPS within 0.0006.
+    # fp32 by default: "auto" picks bf16 on CUDA/ROCm, which shifts lapd_score
+    # away from CPU and MPS results (specs/vp-offline-app.md, Hardware).
     parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="fp32",
                         help="fp32 by default; lower precision shifts the score")
     parser.add_argument("--device")
