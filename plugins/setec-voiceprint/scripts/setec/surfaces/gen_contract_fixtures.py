@@ -1073,6 +1073,47 @@ def _build_agd_move_scan() -> dict[str, Any]:
     )
 
 
+def _build_book_scale_coherence_audit() -> dict[str, Any]:
+    import random
+    import tempfile
+
+    import book_scale_coherence_audit as m  # type: ignore
+
+    # The REAL _run (run_audit -> build_output + its own claim license) on a
+    # deterministic synthetic target with 20 longer synthetic references, so
+    # the golden carries the reference-position block consumers parse.
+    def prose(seed: int, n_words: int) -> str:
+        rng = random.Random(seed)
+        words = [f"w{seed % 7}{i}" for i in range(400)]
+        weights = [1.0 / (r + 1) for r in range(400)]
+        out, count = [], 0
+        while count < n_words:
+            length = rng.randint(6, 30)
+            out.append(" ".join(rng.choices(words, weights=weights, k=length)).capitalize() + ".")
+            count += length
+        return " ".join(out)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = root / "target.txt"
+        target.write_text(prose(1, 2_500), encoding="utf-8")
+        refs = root / "refs"
+        refs.mkdir()
+        for i in range(20):
+            (refs / f"r{i:02d}.txt").write_text(prose(100 + i, 3_000), encoding="utf-8")
+        args = m.build_parser().parse_args(
+            [str(target), "--reference-dir", str(refs), "--quiet"]
+        )
+        envelope = m._run(args)
+    if not envelope.get("available"):
+        raise RuntimeError(f"book_scale_coherence_audit contract fixture failed: {envelope.get('reason')}")
+    # The top-level `run` block (unit cache counts) is extra run metadata
+    # outside the 12-key contract, as variance_audit's `compression` is; the
+    # golden pins the contract keys only.
+    envelope.pop("run", None)
+    return envelope
+
+
 def _build_s5_distance() -> dict[str, Any]:
     import s5_distance as m  # type: ignore
 
@@ -1160,6 +1201,7 @@ SURFACE_BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
     "argument_decision_audit": _build_argument_decision_audit,
     "position_pair_register": _build_position_pair_register,
     "agd_move_scan": _build_agd_move_scan,
+    "book_scale_coherence_audit": _build_book_scale_coherence_audit,
     "s5_distance": _build_s5_distance,
 }
 

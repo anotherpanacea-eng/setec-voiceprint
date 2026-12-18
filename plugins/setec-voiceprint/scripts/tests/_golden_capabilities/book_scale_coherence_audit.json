@@ -4,7 +4,11 @@
   "surface": "smoothing_diagnosis",
   "status": "heuristic",
   "handoff": "none",
-  "consumers": [],
+  "consumers": [
+    "apodictic"
+  ],
+  "min_setec_version": "2.1.0",
+  "json_delivery": "stdout",
   "family": "book-scale-token-statistics",
   "purpose": "Token statistics of one long text at book scale, after Nhek, Biancolillo and Defenu (arXiv 2612.06971), who found that token statistics (Heaps exponent most strongly, then vocabulary size, Zipf exponent and the median repeat gap) separate generated from human books while scaling and entropy-rate descriptors do not. Reports the token inventory (vocabulary size, type-token ratio, hapax shares, Zipf and Heaps exponents with fit R-squared), token recurrence (repeat gaps, burstiness, gap-bin entropy) and plug-in conditional entropies of order 0 to 4 with undersampling status. With a reference folder it truncates each reference to the target's token count and gives the target's position (x - median) / IQR and percentile. Scale bands by word count (short, long_form, book); under 750 words it abstains. Unit cache with --cache-dir and --resume for long reference runs. Stdlib only by default. Descriptive: no authorship, AI/human or quality call.\n",
   "use_when": [
@@ -17,10 +21,65 @@
     "You want an authorship, AI/human or quality call",
     "You want to compare values across tokenizers"
   ],
-  "inputs": {
-    "target": "one .txt file (a long text)",
-    "reference_dir": "optional folder of reference .txt texts, with an optional reference.json naming tokenizer and provenance"
-  },
+  "inputs": [
+    {
+      "flag": "target",
+      "type": "path",
+      "required": true
+    },
+    {
+      "flag": "--lens",
+      "type": "enum",
+      "required": false,
+      "values": [
+        "tokens"
+      ]
+    },
+    {
+      "flag": "--tokenizer",
+      "type": "enum",
+      "required": false,
+      "values": [
+        "wordpunct-v1",
+        "cl100k"
+      ]
+    },
+    {
+      "flag": "--reference-dir",
+      "type": "path",
+      "required": false
+    },
+    {
+      "flag": "--cache-dir",
+      "type": "path",
+      "required": false
+    },
+    {
+      "flag": "--resume",
+      "type": "bool",
+      "required": false
+    },
+    {
+      "flag": "--quiet",
+      "type": "bool",
+      "required": false
+    },
+    {
+      "flag": "--out",
+      "type": "path",
+      "required": false
+    },
+    {
+      "flag": "--markdown-out",
+      "type": "path",
+      "required": false
+    },
+    {
+      "flag": "--json",
+      "type": "bool",
+      "required": false
+    }
+  ],
   "outputs": {
     "schema_version": "1.0",
     "artifacts": [

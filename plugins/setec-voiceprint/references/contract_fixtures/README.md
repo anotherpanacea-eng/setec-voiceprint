@@ -30,6 +30,7 @@ narrative_decision_audit                                 (task_surface: narrativ
 argument_decision_audit                                  (task_surface: argument_decision_audit)
 position_pair_register                                   (task_surface: position_pair_register)
 agd_move_scan                                            (task_surface: agd_move_scan)
+book_scale_coherence_audit                               (task_surface: smoothing_diagnosis)
 author_corpus_export  gmail_author_pipeline               (task_surface: voice_coherence_acquisition)
 voice_fingerprint                                        (task_surface: authorship_embedding)
 binoculars_audit                                         (task_surface: binoculars_discrimination)
