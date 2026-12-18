@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "tool": "surprisal_audit",
+  "version": "1.0",
+  "available": true,
+  "target": {
+    "path": "austen_opening.txt",
+    "words": 23
+  },
+  "baseline": null,
+  "results": {
+    "n_tokens_scored": 23,
+    "series_length": 22,
+    "summary": {
+      "mean_surprisal_bits": 1.1727272727272728,
+      "sd_surprisal_bits": 1.793156784949731,
+      "variance_surprisal_bits": 3.2154112554112557,
+      "min": 0.1,
+      "max": 7.4,
+      "autocorrelation": {
+        "lag_1": null,
+        "lag_2": null,
+        "lag_3": null,
+        "lag_5": null,
+        "lag_10": null
+      },
+      "skew": 2.3599532338263156,
+      "excess_kurtosis": 4.815896382795486,
+      "position_of_max": 2,
+      "series_too_short_for_acf": true
+    },
+    "top_k_tokens": [
+      {
+        "position": 3,
+        "token_id": null,
+        "token_text": "truth",
+        "surprisal_bits": 7.4
+      },
+      {
+        "position": 4,
+        "token_id": null,
+        "token_text": "universally",
+        "surprisal_bits": 5.2
+      },
+      {
+        "position": 1,
+        "token_id": null,
+        "token_text": "is",
+        "surprisal_bits": 2.3
+      }
+    ],
+    "sliding_window": {
+      "enabled": false
+    },
+    "band": {
+      "band": "indeterminate",
+      "flags": [
+        "mean_surprisal_low"
+      ],
+      "provisional": true,
+      "calibration_anchor": "user-baseline-required",
+      "thresholds_used": {
+        "mean_surprisal_bits": {
+          "flat_below": 3.5,
+          "typical_above": 5.0
+        },
+        "sd_surprisal_bits": {
+          "flat_below": 1.5,
+          "typical_above": 2.5
+        },
+        "acf_lag1": {
+          "smoothed_above": 0.3,
+          "typical_below": 0.1
+        }
+      }
+    }
+  },
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Per-token surprisal series of the input against a causal language model, summarised as mean / SD / autocorrelation / skew / kurtosis / top-k surprising tokens. Surfaces *predictability uniformity*: how evenly the LM's surprise is distributed across the draft.",
+    "does_not_license": "An AI-provenance verdict. Predictability uniformity is one signal among many; AI-edited prose, institutional-voice prose, and formulaic genres all produce comparable patterns. The audit does NOT license a claim that a draft is AI-generated based on surprisal stats alone.",
+    "comparison_set": {
+      "model": null,
+      "revision": null,
+      "n_tokens_scored": 23,
+      "series_length": 22,
+      "band": "indeterminate"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Bands are PROVISIONAL: thresholds are fixture-derived heuristics, not anchored to any labeled corpus. calibration_anchor: user-baseline-required. Users wanting load-bearing thresholds run the §6.4 fixture suite against their own baseline.",
+      "Surprisal values depend on tokenizer choice and model checkpoint. Comparisons across runs require the same model + revision; the backend identifier block records both for reproducibility.",
+      "The model's training data may have been contaminated by AI-generated web content (especially modern LMs). Older / smaller candidates (gpt2, tinyllama) are less likely to be contaminated; the operator chooses the trade-off via --model."
+    ],
+    "references": []
+  },
+  "claim_license_rendered": "## What this result licenses\n\n**Task surface:** AI-prose smoothing diagnosis\n\n**Reports:** Per-token surprisal series of the input against a causal language model, summarised as mean / SD / autocorrelation / skew / kurtosis / top-k surprising tokens. Surfaces *predictability uniformity*: how evenly the LM's surprise is distributed across the draft.\n\n**Does NOT report:** An AI-provenance verdict. Predictability uniformity is one signal among many; AI-edited prose, institutional-voice prose, and formulaic genres all produce comparable patterns. The audit does NOT license a claim that a draft is AI-generated based on surprisal stats alone.\n\n### Comparison context\n\n- **band:** indeterminate\n- **model:** None\n- **n tokens scored:** 23\n- **revision:** None\n- **series length:** 22\n\n### Caveats\n\n- Bands are PROVISIONAL: thresholds are fixture-derived heuristics, not anchored to any labeled corpus. calibration_anchor: user-baseline-required. Users wanting load-bearing thresholds run the §6.4 fixture suite against their own baseline.\n- Surprisal values depend on tokenizer choice and model checkpoint. Comparisons across runs require the same model + revision; the backend identifier block records both for reproducibility.\n- The model's training data may have been contaminated by AI-generated web content (especially modern LMs). Older / smaller candidates (gpt2, tinyllama) are less likely to be contaminated; the operator chooses the trade-off via --model.",
+  "warnings": [],
+  "ai_status": null,
+  "_illustrative_note": "ILLUSTRATIVE: the series is 22 hand-written values, one per word after the first; no language model was run. Summary statistics, band and license come from the real surprisal_audit code applied to those values."
+}

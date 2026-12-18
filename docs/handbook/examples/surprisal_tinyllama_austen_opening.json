@@ -1,0 +1,258 @@
+{
+  "ai_status": null,
+  "available": true,
+  "baseline": null,
+  "claim_license": {
+    "additional_caveats": [
+      "Bands are PROVISIONAL: thresholds are fixture-derived heuristics, not anchored to any labeled corpus. calibration_anchor: user-baseline-required. Users wanting load-bearing thresholds run the \u00a76.4 fixture suite against their own baseline.",
+      "Surprisal values depend on tokenizer choice and model checkpoint. Comparisons across runs require the same model + revision; the backend identifier block records both for reproducibility.",
+      "The model's training data may have been contaminated by AI-generated web content (especially modern LMs). Older / smaller candidates (gpt2, tinyllama) are less likely to be contaminated; the operator chooses the trade-off via --model."
+    ],
+    "comparison_set": {
+      "band": "indeterminate",
+      "model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "n_tokens_scored": 28,
+      "revision": "59f6f375b26bde864a6ca194a9a3044570490064",
+      "series_length": 27
+    },
+    "confidence_interval_95": null,
+    "does_not_license": "An AI-provenance verdict. Predictability uniformity is one signal among many; AI-edited prose, institutional-voice prose, and formulaic genres all produce comparable patterns. The audit does NOT license a claim that a draft is AI-generated based on surprisal stats alone.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Per-token surprisal series of the input against a causal language model, summarised as mean / SD / autocorrelation / skew / kurtosis / top-k surprising tokens. Surfaces *predictability uniformity*: how evenly the LM's surprise is distributed across the draft.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "smoothing_diagnosis"
+  },
+  "claim_license_rendered": "## What this result licenses\n\n**Task surface:** AI-prose smoothing diagnosis\n\n**Reports:** Per-token surprisal series of the input against a causal language model, summarised as mean / SD / autocorrelation / skew / kurtosis / top-k surprising tokens. Surfaces *predictability uniformity*: how evenly the LM's surprise is distributed across the draft.\n\n**Does NOT report:** An AI-provenance verdict. Predictability uniformity is one signal among many; AI-edited prose, institutional-voice prose, and formulaic genres all produce comparable patterns. The audit does NOT license a claim that a draft is AI-generated based on surprisal stats alone.\n\n### Comparison context\n\n- **band:** indeterminate\n- **model:** TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T\n- **n tokens scored:** 28\n- **revision:** 59f6f375b26bde864a6ca194a9a3044570490064\n- **series length:** 27\n\n### Caveats\n\n- Bands are PROVISIONAL: thresholds are fixture-derived heuristics, not anchored to any labeled corpus. calibration_anchor: user-baseline-required. Users wanting load-bearing thresholds run the \u00a76.4 fixture suite against their own baseline.\n- Surprisal values depend on tokenizer choice and model checkpoint. Comparisons across runs require the same model + revision; the backend identifier block records both for reproducibility.\n- The model's training data may have been contaminated by AI-generated web content (especially modern LMs). Older / smaller candidates (gpt2, tinyllama) are less likely to be contaminated; the operator chooses the trade-off via --model.",
+  "results": {
+    "backend": {
+      "alias": "tinyllama",
+      "deterministic_mode": true,
+      "dtype_loaded": "fp32",
+      "dtype_requested": "fp32",
+      "id": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "method": "transformers-causal-lm",
+      "revision": "59f6f375b26bde864a6ca194a9a3044570490064"
+    },
+    "band": {
+      "band": "indeterminate",
+      "calibration_anchor": "user-baseline-required",
+      "flags": [
+        "mean_surprisal_low"
+      ],
+      "provisional": true,
+      "thresholds_used": {
+        "acf_lag1": {
+          "smoothed_above": 0.3,
+          "typical_below": 0.1
+        },
+        "mean_surprisal_bits": {
+          "flat_below": 3.5,
+          "typical_above": 5.0
+        },
+        "sd_surprisal_bits": {
+          "flat_below": 1.5,
+          "typical_above": 2.5
+        }
+      }
+    },
+    "n_tokens_scored": 28,
+    "series_length": 27,
+    "sliding_window": {
+      "enabled": false
+    },
+    "summary": {
+      "autocorrelation": {
+        "lag_1": null,
+        "lag_10": null,
+        "lag_2": null,
+        "lag_3": null,
+        "lag_5": null
+      },
+      "excess_kurtosis": 9.188360932716128,
+      "max": 17.121376037597656,
+      "mean_surprisal_bits": 1.5312361663241905,
+      "min": 0.0009584848303347826,
+      "position_of_max": 0,
+      "sd_surprisal_bits": 3.76600292737117,
+      "series_too_short_for_acf": true,
+      "skew": 3.1243549140093174,
+      "variance_surprisal_bits": 14.182778048968222
+    },
+    "top_k_tokens": [
+      {
+        "position": 1,
+        "surprisal_bits": 17.121376037597656,
+        "token_id": 739,
+        "token_text": "It"
+      },
+      {
+        "position": 4,
+        "surprisal_bits": 10.690934181213379,
+        "token_id": 8760,
+        "token_text": "truth"
+      },
+      {
+        "position": 3,
+        "surprisal_bits": 2.594642400741577,
+        "token_id": 263,
+        "token_text": "a"
+      },
+      {
+        "position": 9,
+        "surprisal_bits": 2.5747029781341553,
+        "token_id": 29892,
+        "token_text": ","
+      },
+      {
+        "position": 2,
+        "surprisal_bits": 2.4205918312072754,
+        "token_id": 338,
+        "token_text": "is"
+      },
+      {
+        "position": 20,
+        "surprisal_bits": 1.6978849172592163,
+        "token_id": 1818,
+        "token_text": "must"
+      },
+      {
+        "position": 5,
+        "surprisal_bits": 1.1438127756118774,
+        "token_id": 4946,
+        "token_text": "univers"
+      },
+      {
+        "position": 12,
+        "surprisal_bits": 0.6413503885269165,
+        "token_id": 2323,
+        "token_text": "single"
+      },
+      {
+        "position": 19,
+        "surprisal_bits": 0.4883219003677368,
+        "token_id": 19717,
+        "token_text": "fortune"
+      },
+      {
+        "position": 13,
+        "surprisal_bits": 0.48821574449539185,
+        "token_id": 767,
+        "token_text": "man"
+      },
+      {
+        "position": 27,
+        "surprisal_bits": 0.3764317035675049,
+        "token_id": 29889,
+        "token_text": "."
+      },
+      {
+        "position": 18,
+        "surprisal_bits": 0.281156450510025,
+        "token_id": 1781,
+        "token_text": "good"
+      },
+      {
+        "position": 11,
+        "surprisal_bits": 0.2360512614250183,
+        "token_id": 263,
+        "token_text": "a"
+      },
+      {
+        "position": 26,
+        "surprisal_bits": 0.12407002598047256,
+        "token_id": 6532,
+        "token_text": "wife"
+      },
+      {
+        "position": 7,
+        "surprisal_bits": 0.0939587652683258,
+        "token_id": 24084,
+        "token_text": "acknowled"
+      },
+      {
+        "position": 17,
+        "surprisal_bits": 0.08060074597597122,
+        "token_id": 263,
+        "token_text": "a"
+      },
+      {
+        "position": 14,
+        "surprisal_bits": 0.07513030618429184,
+        "token_id": 297,
+        "token_text": "in"
+      },
+      {
+        "position": 10,
+        "surprisal_bits": 0.06890912353992462,
+        "token_id": 393,
+        "token_text": "that"
+      },
+      {
+        "position": 15,
+        "surprisal_bits": 0.043576210737228394,
+        "token_id": 17715,
+        "token_text": "possession"
+      },
+      {
+        "position": 25,
+        "surprisal_bits": 0.02584957517683506,
+        "token_id": 263,
+        "token_text": "a"
+      },
+      {
+        "position": 23,
+        "surprisal_bits": 0.0203599464148283,
+        "token_id": 864,
+        "token_text": "want"
+      },
+      {
+        "position": 21,
+        "surprisal_bits": 0.01801929995417595,
+        "token_id": 367,
+        "token_text": "be"
+      },
+      {
+        "position": 22,
+        "surprisal_bits": 0.014448078349232674,
+        "token_id": 297,
+        "token_text": "in"
+      },
+      {
+        "position": 16,
+        "surprisal_bits": 0.011527054943144321,
+        "token_id": 310,
+        "token_text": "of"
+      },
+      {
+        "position": 24,
+        "surprisal_bits": 0.009308219887316227,
+        "token_id": 310,
+        "token_text": "of"
+      },
+      {
+        "position": 6,
+        "surprisal_bits": 0.001188082853332162,
+        "token_id": 635,
+        "token_text": "ally"
+      },
+      {
+        "position": 8,
+        "surprisal_bits": 0.0009584848303347826,
+        "token_id": 3192,
+        "token_text": "ged"
+      }
+    ]
+  },
+  "schema_version": "1.0",
+  "target": {
+    "path": "inputs\\austen_opening_nonl.txt",
+    "words": 28
+  },
+  "task_surface": "smoothing_diagnosis",
+  "tool": "surprisal_audit",
+  "version": "1.0",
+  "warnings": []
+}

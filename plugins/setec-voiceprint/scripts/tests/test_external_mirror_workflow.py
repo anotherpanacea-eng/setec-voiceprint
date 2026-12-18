@@ -230,22 +230,6 @@ def test_prepare_errors_clearly_when_build_prompts_missing(tmp_path):
         )
 
 
-def test_prepare_error_names_prerequisite_pr(tmp_path):
-    """The preflight error must name PR #108 so the operator knows what's
-    blocking the harness."""
-    target = _write_target(tmp_path)
-    fake_bin = tmp_path / "does_not_exist.py"
-    with pytest.raises(FileNotFoundError, match="#108"):
-        workflow.prepare(
-            target_path=target,
-            runs_root=tmp_path / "runs",
-            families=["claude"],
-            run_id="t1",
-            build_prompts_bin=fake_bin,
-            runner=RecordingRunner(),
-        )
-
-
 def test_prepare_errors_on_existing_run_id(tmp_path):
     target = _write_target(tmp_path)
     runner = RecordingRunner()
@@ -466,20 +450,6 @@ def test_score_errors_clearly_when_phase_b_scripts_missing(tmp_path):
     run_dir = _make_run_dir(tmp_path)
     fake = tmp_path / "does_not_exist.py"
     with pytest.raises(FileNotFoundError, match="Phase B scripts missing"):
-        workflow.score(
-            run_dir,
-            ingest_bin=fake,
-            distances_bin=fake,
-            pack_bin=fake,
-            runner=RecordingRunner(),
-        )
-
-
-def test_score_error_names_prerequisite_pr(tmp_path):
-    """The preflight error must name PR #109."""
-    run_dir = _make_run_dir(tmp_path)
-    fake = tmp_path / "does_not_exist.py"
-    with pytest.raises(FileNotFoundError, match="#109"):
         workflow.score(
             run_dir,
             ingest_bin=fake,

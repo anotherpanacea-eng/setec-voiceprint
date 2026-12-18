@@ -134,7 +134,8 @@ goal is **first-pass-clean**.
 anchor before asserting it, stop if absent (the one build-TIME-irreducible rule; deferring it
 to review means the build is already wasted). The full 9-mode list is the *reviewer's*
 checklist — the build→panel lenses run it against the diff, and re-run it on every fix (*a fix
-is a build*). See the fleet `BUILD-PREFLIGHT.md` → "Reader split."
+is a build*). See the fleet `BUILD-PREFLIGHT.md` → "Reader split." (its tree-hygiene rule
+is superseded by § Automated-build tree hygiene below.)
 
 **Root cause (~40% of P1s):** the spec/build *asserts* something about existing source —
 an API, a field, a `file:line`, an env-var, a compute tier, a sibling spec, an invariant —
@@ -174,10 +175,15 @@ the single biggest defect source.
 the fix against modes 1–7 (a fix that adds a field can introduce a mode-1/2/4 defect), re-run
 the suite, *then* push. Round 2 should be empty because you caught the regression, not Codex.
 
-**Automated-build tree hygiene:** an agent that builds on a feature branch must restore main with
-`git reset --hard origin/main`, never a bare `git checkout main` — git carries the build's
-uncommitted/staged diff across a checkout, leaving the whole build as residue on the main worktree
-(recurred 2026-06-21/22). Commit + push the branch first, then reset-hard. (Fleet `BUILD-PREFLIGHT.md` → "Reader split.")
+**Automated-build tree hygiene:** build in your own worktree: new work from
+`git fetch origin && git worktree add --no-track -b <branch> <dir> origin/main`; fixes to
+an existing PR, or work on an unlanded dependency, from that branch freshly fetched, never
+from whatever HEAD the checkout holds. Commit this build's files by explicit path and
+`git push -u origin <branch>`; if you cannot push, report the branch and SHA. Never
+switch, stash, `add -A`, reset, restore, clean, force-checkout or force-remove anything
+this build did not create, and leave the primary checkout and local `main` as you found
+them. If something is in the way, stop and report. This supersedes the fleet
+`BUILD-PREFLIGHT.md` rule to `git reset --hard origin/main`.
 
 ## Fleet backlog
 
@@ -429,9 +435,8 @@ and Claude fixed) get both.
 After a merge commit lands on `main`:
 
 ```bash
-git checkout main
-git pull
-git tag v1.<MAJOR>.<MINOR>
+git fetch origin main
+git tag v1.<MAJOR>.<MINOR> <verified-commit-on-main>
 git push origin v1.<MAJOR>.<MINOR>
 ```
 

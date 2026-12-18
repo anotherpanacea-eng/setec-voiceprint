@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0",
+  "task_surface": "authorship_embedding",
+  "tool": "voice_fingerprint",
+  "version": "1.0",
+  "available": true,
+  "target": {
+    "path": "fixtures\\federalist_hamilton\\drafts\\other_author_madison_10.txt",
+    "words": 3003
+  },
+  "baseline": {
+    "n_files": 8,
+    "words": 17129,
+    "role": "voice_centroid_source"
+  },
+  "results": {
+    "mode": "two_corpus",
+    "n_windows": 22,
+    "n_baseline_windows": 99,
+    "cosine_distribution": {
+      "n": 22,
+      "mean": 0.8811253444714979,
+      "sd": 0.0856401734590107,
+      "min": 0.655549943447113,
+      "p10": 0.7686303079128265,
+      "p50": 0.9163355231285095,
+      "p90": 0.9619918644428254
+    },
+    "per_window": [
+      0.960022,
+      0.79364,
+      0.746737,
+      0.841864,
+      0.921535,
+      0.96492,
+      0.937687,
+      0.839934,
+      0.65555,
+      0.953289,
+      0.808161,
+      0.911136,
+      0.923428,
+      0.765851,
+      0.963629,
+      0.940571,
+      0.88646,
+      0.878348,
+      0.962211,
+      0.951509,
+      0.950623,
+      0.827652
+    ],
+    "model_id": "rrivera1849/LUAR-MUD",
+    "windowing": {
+      "strategy": "paragraph",
+      "window_size": null
+    }
+  },
+  "claim_license": {
+    "task_surface": "authorship_embedding",
+    "licenses": "These passages are stylistically consistent / divergent at the reported cosine distance D under model `rrivera1849/LUAR-MUD`'s learned style manifold. Reports the cosine-similarity DISTRIBUTION (mean, sd, min, p10, p50, p90) across windows \u2014 internal consistency (single), consistency with a baseline voice centroid (two-corpus), or where the target's candidate-similarity falls relative to an impostor pool (n-way, descriptive only).",
+    "does_not_license": "That these passages are by the SAME PERSON. That they are by a DIFFERENT AUTHOR. That the text is AI-generated or human-written. The surface emits no binary call and no threshold: a high cosine is consistency evidence on this model's manifold, not an identity verdict; a low cosine is divergence evidence, not a different-author verdict. The n-way mode reports distributions, NOT a general-imposters win/loss proportion \u2014 it is the embedding analogue, not a GI replacement.",
+    "comparison_set": {
+      "model_id": "rrivera1849/LUAR-MUD",
+      "mode": "two_corpus",
+      "calibration_status": "PROVISIONAL \u2014 cosine distances are absolute measurements; any consistent/divergent banding is illustrative and uncalibrated. Calibration (a per-register impostor-pool study giving an empirical same-author cosine distribution) is future work."
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Content control: LUAR (`rrivera1849/LUAR-MUD`) is trained on Reddit / social-media authorship data, so its style manifold carries REGISTER SKEW \u2014 cosines between two registers (e.g., literary fiction vs. an email) may read as 'divergent' on topic/register grounds rather than authorship. The Wegmann (`AnnaWegmann/Style-Embedding`) cross-check is more content-controlled but, per its own STEL analysis, captures mostly punctuation / casing / contraction style \u2014 a narrower notion of voice.",
+      "Short-text fragility: style embeddings are unstable on short windows. Treat per-window cosines from <~100-token windows as noisy; prefer the distribution over any single window's value.",
+      "Cross-model incomparability: cosines from LUAR, Wegmann, StyleDistance and mUAR (or any two models) are NOT directly comparable. Compare like model to like model. The recorded `model_id` is the provenance that makes a later cross-encoder comparison flag itself rather than silently mix manifolds."
+    ],
+    "references": [
+      "specs/02-voice-fingerprint-embedding.md",
+      "specs/28-styledistance-encoder-upgrade.md",
+      "LUAR \u2014 Rivera-Soto et al., EMNLP 2021 (https://aclanthology.org/2021.emnlp-main.70/); weights rrivera1849/LUAR-MUD (Apache-2.0).",
+      "Wegmann et al. 2022, 'Same Author or Just Same Topic?' (https://aclanthology.org/2022.repl4nlp-1.26/); weights AnnaWegmann/Style-Embedding.",
+      "StyleDistance \u2014 content-independent style embeddings via synthetic near-paraphrase contrastive training (arXiv:2410.12757); weights StyleDistance/styledistance.",
+      "mUAR \u2014 Multilingual Universal Authorship Representation (arXiv:2509.16531); weights rrivera1849/mUAR."
+    ]
+  },
+  "claim_license_rendered": "## What this result licenses\n\n**Task surface:** style-embedding voice fingerprint (LUAR / Wegmann learned style manifold; cosine-similarity distribution, no verdict)\n\n**Reports:** These passages are stylistically consistent / divergent at the reported cosine distance D under model `rrivera1849/LUAR-MUD`'s learned style manifold. Reports the cosine-similarity DISTRIBUTION (mean, sd, min, p10, p50, p90) across windows \u2014 internal consistency (single), consistency with a baseline voice centroid (two-corpus), or where the target's candidate-similarity falls relative to an impostor pool (n-way, descriptive only).\n\n**Does NOT report:** That these passages are by the SAME PERSON. That they are by a DIFFERENT AUTHOR. That the text is AI-generated or human-written. The surface emits no binary call and no threshold: a high cosine is consistency evidence on this model's manifold, not an identity verdict; a low cosine is divergence evidence, not a different-author verdict. The n-way mode reports distributions, NOT a general-imposters win/loss proportion \u2014 it is the embedding analogue, not a GI replacement.\n\n### Comparison context\n\n- **calibration status:** PROVISIONAL \u2014 cosine distances are absolute measurements; any consistent/divergent banding is illustrative and uncalibrated. Calibration (a per-register impostor-pool study giving an empirical same-author cosine distribution) is future work.\n- **mode:** two_corpus\n- **model id:** rrivera1849/LUAR-MUD\n\n### Caveats\n\n- Content control: LUAR (`rrivera1849/LUAR-MUD`) is trained on Reddit / social-media authorship data, so its style manifold carries REGISTER SKEW \u2014 cosines between two registers (e.g., literary fiction vs. an email) may read as 'divergent' on topic/register grounds rather than authorship. The Wegmann (`AnnaWegmann/Style-Embedding`) cross-check is more content-controlled but, per its own STEL analysis, captures mostly punctuation / casing / contraction style \u2014 a narrower notion of voice.\n- Short-text fragility: style embeddings are unstable on short windows. Treat per-window cosines from <~100-token windows as noisy; prefer the distribution over any single window's value.\n- Cross-model incomparability: cosines from LUAR, Wegmann, StyleDistance and mUAR (or any two models) are NOT directly comparable. Compare like model to like model. The recorded `model_id` is the provenance that makes a later cross-encoder comparison flag itself rather than silently mix manifolds.\n\n### References\n\n- specs/02-voice-fingerprint-embedding.md\n- specs/28-styledistance-encoder-upgrade.md\n- LUAR \u2014 Rivera-Soto et al., EMNLP 2021 (https://aclanthology.org/2021.emnlp-main.70/); weights rrivera1849/LUAR-MUD (Apache-2.0).\n- Wegmann et al. 2022, 'Same Author or Just Same Topic?' (https://aclanthology.org/2022.repl4nlp-1.26/); weights AnnaWegmann/Style-Embedding.\n- StyleDistance \u2014 content-independent style embeddings via synthetic near-paraphrase contrastive training (arXiv:2410.12757); weights StyleDistance/styledistance.\n- mUAR \u2014 Multilingual Universal Authorship Representation (arXiv:2509.16531); weights rrivera1849/mUAR.",
+  "warnings": [],
+  "ai_status": null
+}

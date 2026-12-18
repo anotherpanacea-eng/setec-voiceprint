@@ -1,0 +1,3 @@
+### Added
+
+- `scripts/vp_offline_prototype.py` (VP-APP-1 prototype; spec `specs/vp-offline-prototype.md`): one command takes a baseline folder and a draft, runs the parent spec's first-workflow tools unchanged (`voice_fingerprint` with LuAR, `voice_distance`, `punctuation_cadence_audit`, then `explain.py` on each envelope) with Hugging Face offline mode forced, and writes the envelopes, a `run.json` record and a plain-language `report.md` with the measurements, warnings, claim licenses and a fixed limits section. It computes no measurement and no combined score, and it is not alpha acceptance: surprisal and LAPD are not run.

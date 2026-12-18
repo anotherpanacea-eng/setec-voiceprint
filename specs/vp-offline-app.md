@@ -5,7 +5,7 @@
 - **Status:** Draft, planning only. Fleet card VP-APP-1.
 - **Authority:**
   - **Owner, Nov 6:** a usable offline app rather than a toolkit users must point Claude at. LuAR, LAPD and surprisal are minimum alpha requirements, not the full arsenal or final acceptance. Unresolved readiness blocks alpha acceptance; it does not move a required tool to Future.
-  - **The card's gate:** planning only. No model runs, paid services, private-text egress, implementation, publication or release. Architecture and final alpha acceptance remain owner decisions.
+  - **The card's gate:** planning only. No model runs, paid services, private-text egress, implementation, publication or release. Architecture and final alpha acceptance remain owner decisions. The owner later authorized the decision-4 hardware measurement run (2026-12-09), on public-domain text only.
 - **Linked specs:**
   - VP-HBK-1, `vp-offline-handbook.md`, the handbook
   - VP-VID-1, `vp-explainer-videos.md`, the videos
@@ -71,18 +71,94 @@ Until these blockers are resolved and its offline implementation passes acceptan
 - **Runtime:** no network. Models load from the app's local store only, never a remote hub at run time.
 - **Testing without models:** the built hermetic mode (`setec_hermetic_backend=stub`) already refuses the judge, embedding and surprisal backends before import, and CB-13 closes the remaining construction sites. App CI uses it. Hermetic tests prove refusals and plumbing, not real-model behavior.
 
-## Hardware (measured before alpha; not measured here)
+## Hardware (Code-PC measured 2026-12-09; Apple silicon measured 2026-12-10)
 
-This card authorizes no model runs, so every figure below is **unmeasured**. A separate, authorized measurement run fills the table before alpha acceptance.
+The owner authorized the measurement run (decision 4) on 2026-12-09. Code-PC, the Windows x86 reference machine, is measured below. The Apple-silicon laptop (Code-Mac) is measured in its own section below, and LAPD cannot be measured until it exists. Figures are wall time per run (process start to exit), median of three repeats, with 4 CPU threads (see the notes). Memory is in GiB (2^30 bytes), the maximum over the repeats.
 
-| Tool | Disk | Peak RAM | Time per 1,000 words, CPU only | Reference machines |
+| Tool | Disk | Peak RAM (Code-PC) | Time per 1,000 words, CPU only (Code-PC) | Reference machines |
 |---|---|---|---|---|
-| `voice_fingerprint` (LUAR-MUD) | weights about 330 MB, plus the runtime | unmeasured | unmeasured | an Apple-silicon laptop (Code-Mac class) and a Windows x86 desktop (Code-PC class) |
-| `surprisal_audit` (TinyLlama 1.1B) | weights about 4.4 GB, plus the runtime | unmeasured | unmeasured | same |
-| LAPD (required, blocked) | unknown pending verified artifacts | unmeasured | unmeasured | same; measurement awaits registration, weights and licensing resolution |
-| first-workflow `core` tools | small | unmeasured | unmeasured | same |
+| `voice_fingerprint` (LUAR-MUD) | weights 330 MB (`model.safetensors`; the cache also holds a 330 MB `pytorch_model.bin` the tool does not need), plus the runtime | CPU: 3.1 GiB at 1,000 and 5,000 words, 6.5 GiB at 20,000. GPU: 1.1 GiB RAM and 3.1 to 5.5 GiB GPU memory | about 1.8 s per added 1,000 draft words, plus about 25 s fixed (a straight-line fit to the three medians; the fixed part covers start-up, model load and embedding the 12,600-word baseline) | Code-PC and Code-Mac measured |
+| `surprisal_audit` (TinyLlama 1.1B) | weights 4.4 GB (fp32 `model.safetensors`), plus the runtime | CPU: 5.0 to 5.6 GiB. GPU: 6.7 GiB RAM and 2.8 to 3.5 GiB GPU memory | about 11 s per 1,000 words, plus about 8 s fixed (straight-line fit; 1,000 words of this text is about 1,600 tokens) | Code-PC and Code-Mac measured |
+| LAPD (required, blocked) | unknown pending verified artifacts | not measured: blocked | not measured: blocked | measurement awaits registration, weights and licensing resolution; nothing stands in for it |
+| first-workflow `core` tools | `voice_distance`: spaCy 90 MB plus `en_core_web_sm` 15 MB. `punctuation_cadence_audit`: standard library only | `voice_distance` 0.7 to 1.1 GiB; `punctuation_cadence_audit` under 0.05 GiB | `voice_distance` (recomputes stylometric features for draft and baseline; no neural model) about 0.4 s per added 1,000 draft words plus about 23 s fixed (straight-line fit); `punctuation_cadence_audit` 0.3 s per run at every size | Code-PC and Code-Mac measured |
 
-**Measurement protocol** (for the authorized run):
+### Code-PC results
+
+**Machine:** Ryzen 7 7800X3D (8 cores, 16 threads), 31 GB RAM, Radeon RX 7900 XT (20 GB), Windows 11 (10.0.26300). GPU runs: Python 3.12.10, torch 2.9.1 ROCm build (rocmsdk 2026-01-16), transformers 5.5.4. CPU-only model runs: Python 3.13.14, torch 2.12.0 CPU build, transformers 5.8.1. spaCy 3.8.14 with `en_core_web_sm` 3.8.0. Every run used `HF_HUB_OFFLINE=1` and loaded from the local cache.
+
+**Inputs:** public-domain text only. Drafts of exactly 1,000, 5,000 and 20,000 words from Oliphant's *Merkland* (Project Gutenberg #43811). Baseline for the two-corpus tools: eight excerpts from four other Oliphant novels (12,614 words), the same baseline as the prototype run.
+
+**Per run, median of three repeats (wall seconds, from process start to exit; memory is the maximum over repeats, GiB). Where both devices were measured, the GPU case ran first, then the CPU case, for each size and repeat:**
+
+| Tool | Device | 1,000 words | 5,000 words | 20,000 words | Peak RAM (GiB, by size) | Peak GPU memory reserved (GiB) |
+|---|---|---|---|---|---|---|
+| `voice_fingerprint` | CPU | 26.8 | 34.4 | 61.9 | 3.1 / 3.1 / 6.5 | |
+| `voice_fingerprint` | GPU | 15.5 | 15.8 | 18.5 | 1.1 | 3.1 / 3.5 / 5.5 |
+| `surprisal_audit` | CPU | 18.8 | 62.9 | 227.8 | 5.0 / 5.5 / 5.6 | |
+| `surprisal_audit` | GPU | 14.5 | 15.0 | 16.3 | 6.7 | 2.8 / 3.5 / 3.5 |
+| `voice_distance` | CPU | 23.1 | 25.3 | 31.1 | 0.7 / 0.8 / 1.1 | |
+| `punctuation_cadence_audit` | CPU | 0.3 | 0.3 | 0.3 | under 0.05 | |
+
+All 54 tool runs exited 0 with `available: true`. Repeats agreed within 7 percent (spread = (max - min) / median of the wall times), with two exceptions: the first `punctuation_cadence_audit` run (0.5 s against 0.3 s, interpreter start-up) and one CPU `surprisal_audit` run at 20,000 words (302 s against 225 and 228 s), while other sessions' jobs shared the machine; the causes were not isolated. The tool envelopes record that `surprisal_audit` scored 1,621, 8,081 and 31,890 tokens at the three sizes (`results.n_tokens_scored`) and loaded TinyLlama in bf16 on the GPU and fp32 on the CPU (`results.backend.dtype_loaded`).
+
+**Model load alone** (import, `from_pretrained`, move to device; three separate processes each; times are end-to-end process wall time):
+
+| Model | Device | First load in the session | Later loads | Peak RAM (GiB) | Peak GPU memory reserved (GiB) |
+|---|---|---|---|---|---|
+| LUAR-MUD | GPU | 19.2 s | 14.0, 14.5 s | 0.9 | 0.34 |
+| LUAR-MUD | CPU build | 18.8 s | 6.8, 6.8 s | 0.4 | |
+| TinyLlama | GPU (bf16) | 38.1 s | 26.5, 14.0 s | 6.7 | 2.1 |
+| TinyLlama | CPU build (fp32) | 6.3 s | 6.3, 6.3 s | 0.5 | |
+
+The CPU TinyLlama load figures understate the real cost, possibly because the fp32 weights are memory-mapped and read only when inference touches them (the probes record no paging evidence); the full CPU runs above, at 5.0 to 5.6 GiB, show the cost. The GPU load peaks at 6.7 GiB of RAM, consistent with the fp32 file being read and converted to bf16 in RAM before the move; the probes record the requested dtype and the peak, not the phases. "First load in the session" is not a true cold start: the weights may already have been in the OS file cache, and emptying that cache needs a reboot. Every tool run is a fresh process; importing torch and transformers took 6.6 to 10.2 s in the later GPU load probes.
+
+**Runtime disk** (installed size on Code-PC, from `du`, MiB): CPU torch build 528; ROCm torch build 1,209 plus 3,430 of ROCm SDK libraries; transformers about 100; spaCy 90 plus `en_core_web_sm` 15; numpy, SciPy and scikit-learn about 195.
+
+**Notes and limits.**
+- CPU figures use 4 threads (`OMP_NUM_THREADS=4`), half the physical cores, because this machine has powered off under sustained all-core load. A full-thread CPU run would likely be faster.
+- **The GPU torch build was far slower on the CPU in the one case tried.** A single `voice_fingerprint` run at 1,000 words on the ROCm build's CPU path took 608 s, against a 26.8 s median on the CPU torch build. The two stacks also differ in Python (3.12 and 3.13) and transformers (5.5.4 and 5.8.1); the ROCm build reports "MKL not found" in its build configuration, a candidate cause that was not isolated. That is why the CPU-only rows use a separate CPU torch build, as a CPU-only user would install. Packaging should plan a CPU-tuned torch for machines without a supported GPU and check this before relying on a GPU build's CPU path.
+- `voice_fingerprint` and `voice_distance` re-read and re-embed the whole baseline on every run, so their fixed cost grows with the baseline. The per-1,000-word figures in the table above are the extra time for a longer draft.
+- GPU memory is the torch allocator's peak reservation. The driver's own overhead is not included.
+- Other sessions' CPU-light jobs ran on the machine during the measurements, as normal on this box. One set of load timings, taken while a disk-size scan ran, was discarded and repeated.
+- **A later check gave longer times.** A one-repeat check of the committed harness (`tools/vp_hw_measure`), about an hour later, covered the core and surprisal phases while two test suites and several other jobs ran. Every peak-memory figure matched within 0.01 GiB. Wall times were longer: surprisal by 39 to 117 percent (CPU at 20,000 words, 316 s against the 228 s median), `voice_distance` by 34 to 53 percent, and punctuation 0.3 to 0.8 s. The driver and the concurrent workload both differed, so the cause is not isolated. The table above is from the earlier, quieter run.
+
+### Code-Mac (Apple silicon) results
+
+**Machine:** Apple M3 (8 cores), 16 GiB unified memory, macOS 27.3. Python 3.12.15, torch 2.15.0 (default macOS wheel, CPU and MPS in one), transformers 4.55.4 (follows the `<5` pin), tokenizers 0.21.4, spaCy 3.8.21 with `en_core_web_sm`. Cached `main` of both models matched Code-PC. Same inputs and harness, `HF_HUB_OFFLINE=1`, 4 threads.
+
+**Per run, median of three repeats (wall seconds; memory is the maximum over repeats, GiB):**
+
+| Tool | Device | 1,000 words | 5,000 words | 20,000 words | Peak RAM (GiB, by size) | MPS allocated at exit (GiB; not a peak) |
+|---|---|---|---|---|---|---|
+| `voice_fingerprint` | CPU | 12.5 | 14.8 | 24.2 | 3.5 / 4.5 / 5.9 | |
+| `voice_fingerprint` | MPS | fails | fails | fails | | |
+| `surprisal_audit` | CPU | 20.5 | 31.5 | 87.3 | 5.0 / 5.7 / 5.8 | |
+| `surprisal_audit` | MPS | 11.4 | 17.1 | 44.4 | 0.4 (MPS memory not in RSS) | 5.0 / 6.0 / 6.0 |
+| `voice_distance` | CPU | 5.7 | 6.2 | 8.6 | 0.5 / 0.6 / 1.0 | |
+| `punctuation_cadence_audit` | CPU | 0.3 | 0.3 | 0.3 | under 0.05 | |
+
+**Model load alone:** LUAR-MUD 5.5 s CPU, 5.7 s MPS; TinyLlama 7.3 s CPU, 11.4 s MPS (fp32; 5.0 GiB MPS at exit). Load-phase RSS (0.4 GiB) understates the cost, as on Code-PC.
+
+**Notes and limits.**
+- **LUAR-MUD does not run on MPS.** Its remote model code (the model repo's own `mean_pooling` function) calls `.type(token_embeddings.type())`, which raises `ValueError: invalid type: 'torch.mps.FloatTensor'` on the first forward pass; load succeeds. All three MPS cases failed; the CPU path works. Packaging must either run LuAR on the CPU on Macs or ship a patched copy of that file (`.to(token_embeddings.dtype)`).
+- `surprisal_audit` loads fp32 on MPS (bf16 on the Radeon), and its memory comes out of the shared 16 GiB; process RSS does not show it. Tokens scored matched Code-PC (1,621 / 8,081 / 31,890).
+- In the first one-repeat smoke run, the harness's 1 GiB free-memory stop killed the TinyLlama MPS load and the LuAR 20,000-word MPS case on this 16 GiB machine with ordinary apps open; the full run had no stops.
+- `snapshot_download` of either repo fetches both `model.safetensors` and `pytorch_model.bin` (TinyLlama 8.2 GB, LuAR 634 MB in cache); a model pack should fetch the safetensors only.
+- Runtime disk: torch 566 MiB, transformers 52, spaCy 22 plus `en_core_web_sm` 15.
+- Plan coverage: load, core and surprisal with `--accelerator mps` and LuAR with `--accelerator none` each exited 0 with three successful repeats of every case.
+
+**Still needed before the table is complete:**
+- **Apple-silicon laptop (Code-Mac class): done 2026-12-10, results above; steps kept for reruns.** Exactly:
+  1. Copy the inputs from the Dropbox card folder `VP-APP-1/HARDWARE/inputs/` (`baseline/` with eight files and 12,614 words, and the three drafts of exactly 1,000, 5,000 and 20,000 words; the folder's MANIFEST.txt lists the files and word counts to check against).
+  2. Install `plugins/setec-voiceprint/requirements.txt` and `requirements-surprisal.txt`, plus `einops`, `psutil` and `en_core_web_sm`. Code-PC ran transformers 5.x although `requirements-surprisal.txt` pins `<5`; record which one the Mac uses.
+  3. While online, download both models into the Hugging Face cache. The tools load each model's `main`, which on Code-PC resolved to `rrivera1849/LUAR-MUD` at `f1db50251805ed69b43cf4f72ea2f0e231f36a1c` (it runs custom model code) and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T` at `59f6f375b26bde864a6ca194a9a3044570490064`. The harness records the cached `main` of each in its machine record; if either differs, note it with the results.
+  4. Offline, smoke-test first: `python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT-smoke --accelerator mps --repeats 1 --phase load`, then the same command with `--phase core` and `--phase surprisal`, and LuAR on the CPU only: `--accelerator none --repeats 1 --phase luar` (LuAR fails on MPS; see the notes above).
+  5. Then the full run into a new folder, as the same four phase commands without `--repeats 1`: `--accelerator mps` with `--phase load`, `--phase core` and `--phase surprisal`, and `--accelerator none --phase luar`. Rerun each until it exits 0 (three successful repeats of every case). The harness refuses a rerun into a folder whose inputs, scripts, cached model snapshots or package versions, thread cap or `--cpu-python` changed (`run_config.json`; see the harness README); start a new folder instead. Then summarize each phase with its own command plus `--summarize` (for example `--accelerator none --phase luar --summarize`). A summary covers only the plan its flags describe and overwrites `summary.md`, so copy each one aside before the next.
+  MPS has no peak memory counter. The harness records the MPS allocations at exit, which are not peaks, and RAM and GPU memory are shared on Apple silicon.
+- **LAPD**, on both machines, once it is registered and its weights and license are verified.
+- A true cold-start load (after a reboot) on each machine, if the owner wants it; not measured here.
+
+**Measurement protocol** (followed above):
 - public-domain text only, at 1,000, 5,000 and 20,000 words;
 - three repeats each;
 - peak resident memory and wall time, CPU only, then GPU or Apple-silicon acceleration where present;
@@ -120,13 +196,13 @@ On a clean machine with networking **disabled** before install:
 | 1 | Packaging | A, a desktop shell with a Python sidecar |
 | 2 | Install route | (b) base app plus model packs, with an offline file option |
 | 3 | Additional alpha membership | Minimum fixed by the owner: LuAR, LAPD and surprisal. Proposed additions: the first workflow's core tools. Resolve LAPD readiness before alpha acceptance; it is not deferred. |
-| 4 | Authorize the hardware measurement run | A separate go, public-domain text only |
+| 4 | Authorize the hardware measurement run | **Decided 2026-12-09: authorized.** Code-PC measured 2026-12-09 and Code-Mac (Apple silicon) 2026-12-10, with LuAR on the Mac measured on the CPU only, since it fails on MPS (see Hardware); LAPD remains |
 | 5 | Acceptance bar | Disconnected real-model acceptance as above |
 
 ## Not in scope
 
 - Building the app.
-- Running models.
+- Running models, beyond the authorized decision-4 measurement run.
 - Registering LAPD.
 - Writing handbook entries or videos.
 - Publishing or releasing anything.
