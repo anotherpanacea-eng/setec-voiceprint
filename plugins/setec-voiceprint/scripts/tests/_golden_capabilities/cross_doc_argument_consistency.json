@@ -3,7 +3,7 @@
   "script_path": "plugins/setec-voiceprint/scripts/cross_doc_argument_consistency.py",
   "surface": "argument_consistency",
   "status": "heuristic",
-  "handoff": "none",
+  "handoff": "experimental",
   "consumers": [
     "apodictic"
   ],
