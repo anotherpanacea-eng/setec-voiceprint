@@ -2,6 +2,18 @@
 
 The architectural narrative and the path from MVP to validated framework. Internal working notes (session logs, design discussions, private corpus references) live separately.
 
+## Status reconciliation (2026-12-17)
+
+- **Spec 84 book-scale coherence audit (VP-BOOK-1), M1 and M2 built.**
+  `book_scale_coherence_audit` describes a long text's vocabulary growth,
+  token inventory, recurrence and local predictability, and its semantic lens
+  reports how self-similar the text's meaning is and how far it keeps moving
+  at 2,048-, 8,000- and 40,000-character windows (after arXiv 2612.06971).
+  Values are read against an operator-supplied same-length reference; there is
+  no verdict, and downstream use is outside the claim license. The semantic
+  lens runs from `book_scale_semantic_lens.py` until `--lens semantic` is wired
+  into the token lens's script. M3 replication is operator-gated.
+
 ## Status reconciliation (2026-12-13)
 
 - **VP-APP-1 local hardening.** The [desktop shell](desktop/README.md)

@@ -45,6 +45,8 @@ Each entry block carries the signal's metadata on a single line:
 - [Stance / modality signals](#stance-modality-signals)
 - [Bigram-KL signals](#bigram-kl-signals)
 - [Repetition signals](#repetition-signals)
+- [Book-scale token signals](#book-scale-token-signals)
+- [Book-scale semantic signals](#book-scale-semantic-signals)
 - [Narrative-decision signals](#narrative-decision-signals)
 - [Argument-decision signals](#argument-decision-signals)
 - [AGD move-scan observations](#agd-move-scan-observations)
@@ -586,6 +588,54 @@ From `repetition_audit.py`. Vocabulary over-representation vs. baseline.
 `repetition_audit:candidates[i].cluster_max` · repetition · ↑ · **heuristic**
 
 Maximum occurrences of a word in any 300-token sliding window. Diagnostic for concentrated vs. distributed repetition.
+
+---
+
+## Book-scale token signals
+
+From `book_scale_coherence_audit.py` (Spec 84, M1 token lens), after Nhek, Biancolillo and Defenu, *Natural in form, artificial in meaning: AI writing at book scale* (arXiv 2612.06971). Length floor 750 words; the paper's validated range starts at about 75,000 words (100,000 cl100k tokens). Every value is read against same-length references (`--reference-dir`), never alone. The polarity arrows carry the paper's direction of difference (its table S4: one 7B generator at high temperature against Project Gutenberg books, offsets in natural-book IQRs) for orientation only; they are not calibrated here and may move with generator, decoding and editing. The same tool reports more token descriptors (type-token ratio, hapax shares, burstiness, conditional entropies S0 to S4) without a glossary polarity.
+
+### Heaps exponent
+
+`book_scale_coherence_audit:tokens.distribution.heaps_exponent.value` · book-scale-tokens · ↓ · **heuristic**
+
+Slope of log vocabulary against log prefix length over up to 32 prefixes from 1,000 tokens to the end. Lower = vocabulary grows more slowly. The paper's strongest separator (generated books -2.29 IQR). Flagged `short_range` under 10,000 tokens.
+
+### Vocabulary size
+
+`book_scale_coherence_audit:tokens.distribution.vocabulary_size.value` · book-scale-tokens · ↓ · **heuristic**
+
+Distinct tokens in the text. Length-dependent: compare only at matched length. Paper: generated books -1.19 IQR.
+
+### Zipf exponent
+
+`book_scale_coherence_audit:tokens.distribution.zipf_exponent.value` · book-scale-tokens · ↑ · **heuristic**
+
+Negated slope of log frequency on log rank over types seen at least twice. Higher = steeper rank-frequency curve, a narrower working inventory. Paper: generated books +1.29 IQR.
+
+### Median repeat gap (log2)
+
+`book_scale_coherence_audit:tokens.recurrence.median_log2_gap.value` · book-scale-tokens · ↑ · **heuristic**
+
+Median log2 distance from each repeated token to its previous occurrence. Higher = tokens come back after longer, more regular intervals. Paper: generated books +1.66 IQR, and less bursty.
+
+---
+
+## Book-scale semantic signals
+
+From the semantic lens of `book_scale_coherence_audit` (Spec 84, M2), after the same paper; it runs from `book_scale_semantic_lens.py` until `--lens semantic` is wired into the token lens's script. Windows of 2,048, 8,000 and 40,000 characters are embedded as sub-windows of at most 1,024 characters (so the embedder must read at least 512 tokens per input), and each scale is summarized from the windows' cosine matrix in reading order; a scale needs at least 8 windows. Values from different embedders are not comparable, and the default embedder is not the paper's (gte-Qwen2-7B-instruct). As for the token family, read every value against same-length references; the arrows carry the paper's table S4 directions for orientation only. The lens also reports `similarity_to_past`, `local_flow`, the full novelty series and its quartiles, and an exploratory paragraph lens, without a glossary polarity.
+
+### Global similarity
+
+`book_scale_coherence_audit:semantic.scales.<scale>.global_similarity` · book-scale-semantic · ↑ · **heuristic**
+
+Mean cosine between every pair of distinct windows at one scale. Higher = the text keeps returning to the same meaning. Paper: generated books +0.71 to +0.82 IQR at all three scales.
+
+### Novelty at 40,000 characters
+
+`book_scale_coherence_audit:semantic.scales.40000.novelty.mean` · book-scale-semantic · ↓ · **heuristic**
+
+Mean, over every window after the first, of one minus its largest cosine to any earlier window. Lower = later windows reach less new territory. Separates only at this scale (generated books -0.65 IQR; -0.45 at 8,000 characters and -0.02, no separation, at 2,048). High novelty can also mean wandering.
 
 ---
 
