@@ -162,12 +162,13 @@ _FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
 _QUOTE_MARK = re.compile(r'["“”]')
 # Marks that can close a quotation opened by each mark (readers often mix the two styles).
 _CLOSERS = {'"': '"”', "“": '”"', "”": "”"}
+_LINE_FIELD = re.compile(r"\n[ \t]*" + _FIELD_RE.pattern)
 _CLEAN_TAIL = re.compile(r"[\s.,;:!?]*(?:" + _FIELD_RE.pattern + r"|\Z)")
 
 
 def _opener_shaped(chunk: str, i: int, start: int) -> bool:
     """A straight mark with space (or the outer mark) before it and text after it opens."""
-    before = chunk[i - 1] if i > 0 else " "
+    before = chunk[i - 1]
     after = chunk[i + 1] if i + 1 < len(chunk) else " "
     return (before.isspace() or i - 1 == start) and not after.isspace()
 
@@ -183,6 +184,10 @@ def _quoted_value(chunk: str, pos: int) -> tuple[str, int, str | None]:
     first = None
     for t in _QUOTE_MARK.finditer(chunk, pos + 1):
         i = t.start()
+        # A field after a closing mark, or one that starts a line, ends the quotation.
+        if (first is not None and _FIELD_RE.search(chunk, first, i)) or _LINE_FIELD.search(
+                chunk, pos, i):
+            break
         if t.group() not in _CLOSERS[chunk[pos]] or (
                 t.group() == '"' and _opener_shaped(chunk, i, pos)):
             continue
@@ -225,8 +230,8 @@ def _split_fields(chunk: str) -> tuple[dict[str, list[str]], list[str]]:
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
     # Items end where the reasoning section begins, so the last item's WHY stays its own.
-    stop = re.search(r"(?m)^\s*REASONING\b", block)
-    block = block[: stop.start()] if stop else block
+    end = re.search(r"(?m)^\s*REASONING\b", block)
+    block = block[: end.start()] if end else block
     starts = list(re.finditer(rf"(?m)^\s*(?:\d+[.)]\s*)?{head}:", block))
     items = []
     for i, m in enumerate(starts):

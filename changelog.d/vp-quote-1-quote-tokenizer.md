@@ -10,4 +10,5 @@
   quotation that never closes is read up to the next field, with a warning.
   Every cited quote still reaches the quote check, and the read is no longer
   refused over quote marks.
-- A quote wrapped in two sets of marks (`"“…”"`) is now found in the target.
+- The quote check strips curly marks (`“”‘’`) at fragment edges as well as
+  straight ones, so `‘the keeper laughed’` is found in the target.

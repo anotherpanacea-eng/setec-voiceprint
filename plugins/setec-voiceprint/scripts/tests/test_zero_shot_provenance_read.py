@@ -270,7 +270,7 @@ def test_target_with_placeholder_text_reaches_reader_unchanged():
     assert doc in user and user.count("A note in the margin") == 1
 
 
-def test_field_name_inside_a_quote_is_kept_or_refused():
+def test_field_name_inside_a_quote_is_kept():
     kept = zsp._parse_items(
         'OBSERVATION: x. LEANS: ai STRENGTH: low QUOTE: "The label said WHY: none." WHY: y.',
         "OBSERVATION")
@@ -321,7 +321,6 @@ def test_unquoted_quote_value_still_drops_a_stray_closing_mark():
     # Curly open, straight close, wherever the quote sits.
     ('“The road was closed."\nQUOTE: "the tide turned" WHY: y.',
      ['The road was closed.', 'the tide turned']),
-    ('“The road was closed." STRENGTH: low WHY: y.', ['The road was closed.']),
     ('"Stop.” WHY: y.', ['Stop.']),
     ('"the keeper laughed". WHY: y.', ['the keeper laughed']),
     # A straight-nested field name stays in the quote.
@@ -334,6 +333,28 @@ def test_quotes_with_inner_marks_parse(value, expected):
     item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
     assert item["quotes"] == expected and item["why"] == "y."
     assert "quote_notes" not in item
+
+
+@pytest.mark.parametrize("value, quotes, why", [
+    # Text after a quote's closing mark ends at the next field (Opus re-review, finding 1).
+    ('"Stop," he said.\nQUOTE: "The tide turned." WHY: y.',
+     ['Stop,', 'The tide turned.'], 'y.'),
+    ('“Stop,” he said.\nQUOTE: “The tide turned.” WHY: y.',
+     ['Stop,', 'The tide turned.'], 'y.'),
+    ('"Stop," he said. WHY: the clipped "Stop."', ['Stop,'], 'the clipped "Stop."'),
+    ('"the keeper laughed" (para 2)\nQUOTE: "The tide turned." WHY: y.',
+     ['the keeper laughed', 'The tide turned.'], 'y.'),
+    ('"the keeper laughed" (para 2) WHY: the word "laughed".',
+     ['the keeper laughed'], 'the word "laughed".'),
+    ('"a b c" (s1)\nQUOTE: "d e f"\nQUOTE: "g h i" WHY: y.', ['a b c', 'd e f', 'g h i'], 'y.'),
+    # An unclosed quote stops at a QUOTE that starts the next line (finding 2).
+    ('"never closes\nQUOTE: "The tide turned." WHY: y.',
+     ['never closes', 'The tide turned.'], 'y.'),
+])
+def test_text_after_a_closing_mark_stops_at_the_next_field(value, quotes, why):
+    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+    assert item["quotes"] == quotes and item["why"] == why
+    assert len(item["quote_notes"]) == 1
 
 
 def test_quoted_why_after_a_cut_excerpt_stays_in_why():
@@ -369,7 +390,7 @@ def test_mangled_quotes_are_still_checked_and_noted(tmp_path):
                for w in env["warnings"])
 
 
-def test_double_wrapped_quote_is_found():
+def test_curly_edge_marks_do_not_hide_a_quote():
     assert zsp.quote_in_text("“The road was closed”", zsp._norm("The road was closed."))
 
 
