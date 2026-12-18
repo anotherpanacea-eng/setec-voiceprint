@@ -1107,9 +1107,9 @@ def _build_book_scale_coherence_audit() -> dict[str, Any]:
         envelope = m._run(args)
     if not envelope.get("available"):
         raise RuntimeError(f"book_scale_coherence_audit contract fixture failed: {envelope.get('reason')}")
-    # The top-level `run` block (unit cache counts) is extra run metadata
-    # outside the 12-key contract, as variance_audit's `compression` is; the
-    # golden pins the contract keys only.
+    # The top-level `run` block (unit cache counts) is a surface-specific
+    # extension outside the 12 contract keys; consumers tolerate extensions,
+    # and the golden pins the contract keys only.
     envelope.pop("run", None)
     return envelope
 

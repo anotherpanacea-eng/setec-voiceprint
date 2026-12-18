@@ -65,16 +65,6 @@
       "required": false
     },
     {
-      "flag": "--out",
-      "type": "path",
-      "required": false
-    },
-    {
-      "flag": "--markdown-out",
-      "type": "path",
-      "required": false
-    },
-    {
       "flag": "--json",
       "type": "bool",
       "required": false
