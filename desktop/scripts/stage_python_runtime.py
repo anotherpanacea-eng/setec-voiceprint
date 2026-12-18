@@ -12,6 +12,7 @@ import hashlib
 import json
 import platform
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -63,11 +64,27 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def tls_context():
+    # Some Windows Pythons verify against no CA store and fail with
+    # CERTIFICATE_VERIFY_FAILED. Prefer the OS trust store, then certifi.
+    # The archive's SHA-256 is checked either way.
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        pass
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return None
+
+
 def fetch(target, archive, workdir):
     if archive is None:
         archive = workdir / archive_name(target)
         url = URL.format(release=RELEASE, name=archive_name(target))
-        with urllib.request.urlopen(url) as response, open(archive, "wb") as out:
+        with urllib.request.urlopen(url, context=tls_context()) as response, open(archive, "wb") as out:
             shutil.copyfileobj(response, out)
     actual = sha256(archive)
     if actual != TARGETS[target]["sha256"]:

@@ -134,7 +134,9 @@ installs the core requirements, the `en_core_web_sm` pipeline and
 einops for LuAR, surprisal and LAPD) with that interpreter's own pip. Run it on the platform you stage for: macOS arm64, or
 Windows x64 (where the runtime holds `python.exe`). `--archive PATH` uses an
 already downloaded archive, and `--requirements FILE` (repeatable) replaces
-both requirements files, for example to stage the core runtime alone.
+both requirements files, for example to stage the core runtime alone. The download uses the OS trust store when
+`truststore` is installed, or `certifi`; if it fails with
+`CERTIFICATE_VERIFY_FAILED` (seen on Windows), install one of them first.
 
 ```sh
 python3 desktop/scripts/stage_python_runtime.py --out-dir "$STAGING"
