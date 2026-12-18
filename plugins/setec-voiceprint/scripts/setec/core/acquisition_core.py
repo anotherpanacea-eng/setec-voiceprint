@@ -657,6 +657,33 @@ class FixtureFetcher(Fetcher):
         return path.read_bytes()
 
 
+_QUERY_IN_TEXT_RE = re.compile(r"\?[^\s'\"<>)\]]*")
+
+
+def url_without_query(url: str) -> str:
+    """``url`` with its query string and fragment dropped, for log lines and
+    stored locators.
+
+    Keyed APIs (CORE, OpenAlex, GovInfo) carry the key as a query parameter,
+    so a printed query string would put the key in the operator's terminal.
+    """
+    try:
+        return urllib.parse.urlsplit(url)._replace(query="", fragment="").geturl()
+    except ValueError:
+        return _QUERY_IN_TEXT_RE.sub("", url)
+
+
+def _network_error_line(url: str, exc: BaseException) -> str:
+    """The stderr line for a failed request, with no query string anywhere.
+
+    ``requests`` exception messages quote the request path with its query
+    ("Max retries exceeded with url: /v3/search?...&api_key=..."), so the
+    message is scrubbed as well as the URL.
+    """
+    message = _QUERY_IN_TEXT_RE.sub("?[query removed]", str(exc))
+    return f"  network error: {url_without_query(url)}: {type(exc).__name__}: {message}\n"
+
+
 def make_requests_fetcher(
     *,
     version: str = "0.0.0",
@@ -703,7 +730,7 @@ def make_requests_fetcher(
                     allow_redirects=True,
                 )
             except Exception as exc:
-                sys.stderr.write(f"  network error: {url}: {exc}\n")
+                sys.stderr.write(_network_error_line(url, exc))
                 return FetchResult(
                     url=url, status=0, text="", final_url=url,
                 )
@@ -732,7 +759,7 @@ def make_requests_fetcher(
                     allow_redirects=True,
                 )
             except Exception as exc:
-                sys.stderr.write(f"  network error: {url}: {exc}\n")
+                sys.stderr.write(_network_error_line(url, exc))
                 return None
             if not (200 <= resp.status_code < 300):
                 return None
@@ -851,7 +878,7 @@ class RunSummary:
         lines = [
             f"Acquired: {self.acquired} files",
             f"Skipped (paid-only): {self.skipped_paid}",
-            f"Skipped (duplicate hash): {self.skipped_duplicate}",
+            f"Skipped (duplicate): {self.skipped_duplicate}",
             f"Skipped (parse error): {self.skipped_parse_error}",
             f"Skipped (network error): {self.skipped_network_error}",
             f"Skipped (filter): {self.skipped_filtered}",
@@ -986,12 +1013,24 @@ def write_piece(
     return text_path, meta_path
 
 
+def _has_cleaning_record(meta: dict[str, Any], cleaning_policy: str | None) -> bool:
+    """Whether a sidecar records the cleaning guard's result under
+    ``cleaning_policy`` (``cleaning_record``); always true when no policy is
+    asked for."""
+    if cleaning_policy is None:
+        return True
+    record = meta.get("cleaning")
+    return isinstance(record, dict) and record.get("policy") == cleaning_policy
+
+
 def content_hash_already_present(
-    content_hash: str, output_dir: Path,
+    content_hash: str, output_dir: Path, *, cleaning_policy: str | None = None,
 ) -> Path | None:
     """Scan ``output_dir`` for an existing ``.meta.json`` whose paired
     ``.txt`` *currently* hashes to ``content_hash``. Returns the
-    matching meta path, or ``None`` if not found.
+    matching meta path, or ``None`` if not found. With
+    ``cleaning_policy``, a sidecar without the cleaning guard's record under
+    that policy does not count (see ``source_url_already_present``).
 
     The sidecar's recorded ``content_hash`` is a hint, not proof:
     nothing re-verifies it against the paired ``.txt`` after
@@ -1017,47 +1056,241 @@ def content_hash_already_present(
             data = json.loads(meta_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if data.get("content_hash") != content_hash:
-            continue
-        # The recorded hash matches the incoming piece — but re-derive
-        # it from the paired .txt's actual current bytes before
-        # treating this as a duplicate.
-        txt_file = meta_file.parent / (
-            meta_file.name[: -len(".meta.json")] + ".txt"
-        )
-        try:
-            stored_bytes = txt_file.read_bytes()
-            stored_text = stored_bytes.decode("utf-8")
-            actual_hash = compute_content_hash(stored_text)
-        except (OSError, UnicodeDecodeError):
-            # Paired .txt missing/unreadable: the recorded content is
-            # not actually on disk. Fail open (let the caller
-            # re-acquire) rather than silently drop the incoming piece.
-            continue
-        if actual_hash == content_hash:
-            return meta_file
-        # Compatibility for artifacts written by the old Windows text-mode
-        # writer: metadata hashed the logical LF text, then ``write_text``
-        # translated LF to CRLF on disk.  The former ``read_text`` dedupe path
-        # reversed that translation through universal-newline handling.  Keep
-        # recognizing only that narrow legacy representation; new writes are
-        # still verified against their exact UTF-8 bytes above.  Lone CR is not
-        # a Windows newline translation and therefore fails open for reacquire.
-        newline_remainder = stored_bytes.replace(b"\r\n", b"")
+        # The recorded hash matching is not enough: the paired .txt's
+        # current bytes must hash to it too. A missing, unreadable or edited
+        # .txt is not a duplicate (fail open: the caller re-acquires).
         if (
-            b"\r\n" in stored_bytes
-            and b"\r" not in newline_remainder
-            and b"\n" not in newline_remainder
+            isinstance(data, dict)
+            and data.get("content_hash") == content_hash
+            and _has_cleaning_record(data, cleaning_policy)
+            and _stored_text(meta_file, content_hash) is not None
         ):
-            legacy_lf_text = stored_bytes.replace(b"\r\n", b"\n").decode(
-                "utf-8"
-            )
-            if compute_content_hash(legacy_lf_text) == content_hash:
-                return meta_file
-        # Stale/edited sidecar: the .txt's real bytes no longer hash to
-        # the recorded value, so this on-disk doc does NOT hold the
-        # incoming content. Not a duplicate — keep scanning.
+            return meta_file
     return None
+
+
+def _paired_text(meta_file: Path) -> Path:
+    """The ``.txt`` written beside ``meta_file`` by ``write_piece``."""
+    return meta_file.parent / (meta_file.name[: -len(".meta.json")] + ".txt")
+
+
+def _stored_text(meta_file: Path, content_hash: str) -> str | None:
+    """The text of ``meta_file``'s paired ``.txt`` if its current bytes hash
+    to ``content_hash``; ``None`` when it is missing, unreadable or changed."""
+    try:
+        stored_bytes = _paired_text(meta_file).read_bytes()
+        stored_text = stored_bytes.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if compute_content_hash(stored_text) == content_hash:
+        return stored_text
+    # Compatibility for artifacts written by the old Windows text-mode
+    # writer: metadata hashed the logical LF text, then ``write_text``
+    # translated LF to CRLF on disk.  The former ``read_text`` dedupe path
+    # reversed that translation through universal-newline handling.  Keep
+    # recognizing only that narrow legacy representation; new writes are
+    # still verified against their exact UTF-8 bytes above.  Lone CR is not
+    # a Windows newline translation and therefore fails open for reacquire.
+    newline_remainder = stored_bytes.replace(b"\r\n", b"")
+    if (
+        b"\r\n" in stored_bytes
+        and b"\r" not in newline_remainder
+        and b"\n" not in newline_remainder
+    ):
+        legacy_lf_text = stored_bytes.replace(b"\r\n", b"\n").decode("utf-8")
+        if compute_content_hash(legacy_lf_text) == content_hash:
+            return legacy_lf_text
+    return None
+
+
+def source_url_already_present(
+    source_url: str, output_dir: Path, *, cleaning_policy: str | None = None,
+) -> Path | None:
+    """Return a ``.meta.json`` in ``output_dir`` already recording ``source_url``.
+
+    The content-hash gate cannot see a document acquired by an earlier
+    scraper version whose cleaning differs: the same source hashes
+    differently, so a rerun into the same directory would write it twice.
+    Acquirers whose ``source_url`` names one document call this before
+    fetching it, so a rerun neither refetches nor rewrites the document. A
+    sidecar counts only while its paired ``.txt`` still hashes to the
+    sidecar's own ``content_hash`` (as in ``content_hash_already_present``),
+    so a missing, empty or edited text is fetched again. With
+    ``cleaning_policy`` (acquirers held to the over-cleaning guard), it also
+    counts only when it records the guard's result under that policy: a
+    copy acquired before the guard, or under an older policy, is fetched and
+    cleaned again so the guard checks it. Before skipping the document, call
+    ``restore_manifest_entry`` so its manifest entry is there too.
+    """
+    if not source_url or not output_dir.exists():
+        return None
+    for meta_file in output_dir.glob("*.meta.json"):
+        try:
+            data = json.loads(meta_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict) or data.get("source_url") != source_url:
+            continue
+        if not _has_cleaning_record(data, cleaning_policy):
+            continue
+        recorded = data.get("content_hash")
+        if isinstance(recorded, str) and _stored_text(meta_file, recorded) is not None:
+            return meta_file
+    return None
+
+
+def _manifest_row(line: bytes) -> dict[str, Any] | None:
+    """One JSONL manifest line as a dict, or ``None`` if it is not one."""
+    try:
+        row = json.loads(line)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return row if isinstance(row, dict) else None
+
+
+def _row_target(manifest_path: Path, row: dict[str, Any]) -> Path | None:
+    """The file a manifest row's ``path`` names, read the way
+    ``compose_manifest_entry`` writes it: absolute, or relative to the
+    manifest's directory."""
+    raw = row.get("path")
+    if not isinstance(raw, str) or not raw:
+        return None
+    path = Path(raw)
+    return path if path.is_absolute() else manifest_path.parent / path
+
+
+def _same_file(a: Path | None, b: Path) -> bool:
+    """Whether ``a`` and ``b`` are one existing file or directory."""
+    try:
+        return a is not None and os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _manifest_lists(
+    manifest_path: Path, text_path: Path, source: str, content_hash: str,
+) -> bool:
+    """Whether a parseable manifest row records this very copy: its
+    ``source``, its ``content_hash`` and a ``path`` naming ``text_path``.
+    The hash alone is not enough: a row for an earlier, damaged copy of the
+    same document carries the same hash but points at the damaged file."""
+    try:
+        raw = manifest_path.read_bytes()
+    except FileNotFoundError:
+        return False
+    for line in raw.splitlines():
+        row = _manifest_row(line)
+        if (
+            row is not None
+            and row.get("source") == source
+            and row.get("content_hash") == content_hash
+            and _same_file(_row_target(manifest_path, row), text_path)
+        ):
+            return True
+    return False
+
+
+def end_manifest_on_newline(manifest_path: Path) -> None:
+    """Make the manifest end on a newline before an append.
+
+    Only an unterminated final line can be an interrupted append: it is
+    dropped unless it parses, when it only lacked its newline. A complete
+    malformed line is left for the manifest validator to report. A resumable
+    acquirer that appends its own entries calls this once before the first.
+    """
+    try:
+        data = manifest_path.read_bytes()
+    except FileNotFoundError:
+        return
+    if not data or data.endswith(b"\n"):
+        return
+    head, newline, tail = data.rpartition(b"\n")
+    try:
+        json.loads(tail.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        data = head + newline
+    else:
+        data += b"\n"
+    _write_bytes_atomic(manifest_path, data)
+
+
+def restore_manifest_entry(
+    meta_file: Path,
+    manifest_path: Path,
+    *,
+    persona: str,
+    register: str,
+    consent_status: str,
+    era: str,
+    register_match: str = "high",
+    topic_match: str = "medium",
+    impostor_for: list[str] | None = None,
+    acquired_via: str = "",
+    language_status: str = "native",
+    refuse: Callable[[dict[str, Any], str], str | None] | None = None,
+) -> bool | str:
+    """Write back the manifest entry of an already-acquired piece if missing.
+
+    An acquirer that skips a document already in the output directory
+    (``source_url_already_present``) calls this first, so a run killed
+    between ``write_piece`` and ``append_manifest_entry``, a torn final line
+    or a lost manifest is repaired instead of reported complete. The entry
+    is rebuilt from the sidecar (title, author, date, source, and its
+    ``scraper`` as ``acquired_via``) and the verified ``.txt``, with the
+    run's persona, register and impostor fields; ``acquired_via`` is used
+    only for a sidecar without ``scraper``. The entry counts as present only
+    when a row names this copy: its source, its ``content_hash`` and a path
+    to this very ``.txt`` (a row for an earlier, damaged copy of the same
+    document has the same hash but another path). A restored entry replaces
+    such rows (``replace_manifest_entry``).
+
+    The entry pairs stored facts with this run's assertions, so the run's
+    own admission checks must pass first: ``refuse`` gets the sidecar and
+    the verified text and returns why fresh acquisition under this run's
+    options would not have written the piece, or ``None``. A refused entry
+    is not written and the reason is returned. Otherwise returns True when
+    an entry was written, False when it was already there or the stored
+    piece cannot be read.
+    """
+    try:
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    recorded = meta.get("content_hash") if isinstance(meta, dict) else None
+    text = _stored_text(meta_file, recorded) if isinstance(recorded, str) else None
+    text_path = _paired_text(meta_file)
+    if text is None or _manifest_lists(
+        manifest_path, text_path, str(meta.get("source_url") or ""), recorded,
+    ):
+        return False
+    refusal = refuse(meta, text) if refuse is not None else None
+    if refusal:
+        return refusal
+    piece = AcquiredPiece(
+        title=str(meta.get("title") or ""),
+        author=str(meta.get("author") or ""),
+        persona=persona,
+        register=register,
+        date_written=parse_iso_date(meta.get("date_written")),
+        source_url=str(meta.get("source_url") or ""),
+        cleaned_text=text,
+        # Only the fields a manifest entry carries matter here.
+        raw_byte_length=0,
+        preprocessing_meta={},
+        acquired_via=str(meta.get("scraper") or acquired_via),
+        consent_status=consent_status,
+        era=era,
+        register_match=register_match,
+        topic_match=topic_match,
+        impostor_for=list(impostor_for or []),
+    )
+    entry = compose_manifest_entry(
+        piece, text_path=text_path,
+        manifest_relative_to=manifest_path.parent,
+        language_status=language_status,
+    )
+    replace_manifest_entry(manifest_path, entry)
+    return True
 
 
 def compose_manifest_entry(
@@ -1165,6 +1398,51 @@ def append_manifest_entry(
         if fsync:
             f.flush()
             os.fsync(f.fileno())
+
+
+def replace_manifest_entry(manifest_path: Path, entry: dict[str, Any]) -> None:
+    """Append ``entry`` as its output directory's only row for its ``source``.
+
+    For acquirers that keep one copy of a document per output directory
+    (``source_url_already_present``). A row for the same source whose text
+    sits in the entry's directory names an earlier copy there, found damaged
+    (empty, edited or missing) or unverified and acquired again, so it is
+    dropped rather than left pointing at the wrong text; a torn final line
+    goes too. A row for the same source in another output directory (a
+    manifest shared by several runs) is another acquisition and is kept. A
+    kept row with the entry's ``id`` is an identity conflict: both rows are
+    kept and the conflict is written to stderr. Every other line is kept
+    byte for byte, and the earlier copy's files are left in place.
+    """
+    end_manifest_on_newline(manifest_path)
+    source = entry.get("source")
+    target = _row_target(manifest_path, entry)
+    try:
+        lines = manifest_path.read_bytes().splitlines(keepends=True)
+    except FileNotFoundError:
+        lines = []
+    kept: list[bytes] = []
+    conflicts: list[dict[str, Any]] = []
+    for line in lines:
+        row = _manifest_row(line)
+        row_target = _row_target(manifest_path, row) if row is not None else None
+        if (
+            source and row_target is not None and target is not None
+            and row.get("source") == source
+            and _same_file(row_target.parent, target.parent)
+        ):
+            continue
+        kept.append(line)
+        if row is not None and row.get("id") == entry.get("id"):
+            conflicts.append(row)
+    if len(kept) != len(lines):
+        _write_bytes_atomic(manifest_path, b"".join(kept))
+    append_manifest_entry(manifest_path, entry)
+    for row in conflicts:
+        sys.stderr.write(
+            f"  manifest conflict: id {entry.get('id')} is also the row for "
+            f"{row.get('path')}; both rows kept\n"
+        )
 
 
 def normalize_extracted_whitespace(text: str) -> str:
@@ -1400,6 +1678,326 @@ def html_text_is_clean(text: str) -> bool:
     if re.search(r"</?[a-zA-Z][a-zA-Z0-9]*[\s/>]", text):
         return False
     return True
+
+
+# ---- Hard-wrap reflow (PDF-derived text) ------------------------------
+#
+# Shared by the acquirers whose source text comes out of a PDF: the legacy
+# EveryCRSReport HTML and the Mirrulations pdfminer text. Stdlib only.
+
+# A line ends a sentence: terminal punctuation, optionally closed by quotes or
+# brackets, optionally followed by a 1-3 digit footnote marker glued to it
+# ("concedes.12", "rule.”7"). The marker form needs a letter or closer before
+# the punctuation, so "a rate of 1.5" is not read as a sentence end.
+_TERMINAL_END_RE = re.compile(
+    r"(?:[.!?:;][\"'”’)\]]*"
+    r"|(?<=[A-Za-z\"'”’)\]])[.!?][\"'”’)\]]*\d{1,3})$"
+)
+# A line that stops mid-sentence: a trailing comma or a lowercase function
+# word. Case-sensitive, so "Portland, OR" and "Exhibit A" do not match.
+_CONNECTOR_WORD_END_RE = re.compile(
+    r"\b(?:a|an|and|are|as|at|be|between|but|by|for|from|in|into|is|"
+    r"its|nor|of|on|or|over|than|that|the|their|these|this|to|under|was|"
+    r"were|which|who|with)$"
+)
+_CONNECTOR_END_RE = re.compile(r",$|" + _CONNECTOR_WORD_END_RE.pattern)
+_LIST_ITEM_RE = re.compile(
+    r"^(?:[•▪◦●·*–—-]\s|\(?\d{1,2}[.)]\s|\([a-z]{1,3}\)\s)"
+)
+# Glyph bullets are unambiguous; "(ii)", "1." or a dash can also open a
+# wrapped line in the middle of a sentence.
+_BULLET_GLYPH_RE = re.compile(r"^[•▪◦●]\s")
+# A line holding only a page number ("7", "Page 7", "7 of 12", "- 7 -") or a
+# footnote-reference marker split out of its sentence.
+_BARE_NUMBER_LINE_RE = re.compile(
+    r"^(?:(?:page\s+)?\d{1,3}(?:\s+of\s+\d{1,3})?|-\s*\d{1,3}\s*-)$", re.IGNORECASE,
+)
+_HEADING_MAX_WORDS = 12
+# Above this 80th-percentile line length the text is not hard-wrapped (each
+# line is already a paragraph), so a newline after a sentence is a break.
+_UNWRAPPED_LINE_CHARS = 160
+
+
+def _looks_like_heading(line: str, next_line: str | None, max_chars: float) -> bool:
+    """Short, capitalised, unpunctuated, and not followed by a lowercase run-on."""
+    if _TERMINAL_END_RE.search(line) or _CONNECTOR_END_RE.search(line):
+        return False
+    if len(line.split()) > _HEADING_MAX_WORDS or len(line) >= max_chars:
+        return False
+    if not (line[0].isupper() or line[0].isdigit()):
+        return False
+    return next_line is None or not next_line[0].islower()
+
+
+def _heading_block(current: list[str], next_line: str, max_chars: float) -> bool:
+    """The lines gathered so far form a heading (possibly wrapped over lines)."""
+    if any(len(line) >= max_chars for line in current):
+        return False
+    return _looks_like_heading(" ".join(current), next_line, float("inf"))
+
+
+def reflow_hard_wraps(text: str) -> str:
+    """Join hard-wrapped lines into paragraphs, one blank line between them.
+
+    A blank line is a paragraph break unless the text plainly runs on across
+    it: the line before does not end a sentence and the line after starts in
+    lowercase, or the line before ends in a lowercase function word ("the",
+    "of") or a hyphen before a lowercase continuation.
+
+    Within a run of lines (no blank between), a line joins the previous one
+    when the previous line stops mid-sentence: no terminal punctuation, a
+    trailing comma or function word, or a hyphen. A break is kept before a
+    list item that follows a sentence end (or a list), before a heading-like
+    line (short, capitalised, no terminal punctuation), and after a heading,
+    including a heading wrapped over two lines. A sentence end breaks
+    when its line is visibly short of the wrap width (a paragraph's last
+    line) or far longer than it (a line that was never wrapped).
+    Punctuation followed by a 1-3 digit footnote marker counts as a
+    sentence end.
+
+    Text that is not hard-wrapped (80th-percentile line length above
+    ``_UNWRAPPED_LINE_CHARS``) already has one paragraph per line, so every
+    newline is treated as a blank line. So is a newline on either side of a
+    single line longer than ``_UNWRAPPED_LINE_CHARS`` (an HTML block beside
+    many short table cells or list items, which pull the wrap-width
+    estimate down). Lines holding only a page number or footnote marker
+    are dropped.
+    """
+    entries: list[tuple[str, bool]] = []
+    gap = False
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            gap = True
+            continue
+        if _BARE_NUMBER_LINE_RE.match(line):
+            continue
+        entries.append((line, gap))
+        gap = False
+    if not entries:
+        return ""
+    widths = sorted(len(line) for line, _ in entries if len(line.split()) >= 4)
+    wrap_width = widths[int(0.8 * (len(widths) - 1))] if widths else 0
+    hard_wrapped = 0 < wrap_width <= _UNWRAPPED_LINE_CHARS
+    max_heading_chars = 0.85 * wrap_width if hard_wrapped else float("inf")
+
+    def runs_on_across_gap(prev: str, line: str) -> bool:
+        if _CONNECTOR_WORD_END_RE.search(prev):
+            return True
+        return line[0].islower() and not _TERMINAL_END_RE.search(prev)
+
+    def continues(current: list[str], line: str, nxt: str | None, gap_before: bool) -> bool:
+        prev = current[-1]
+        if _LIST_ITEM_RE.match(line) and (
+            gap_before or _BULLET_GLYPH_RE.match(line)
+            or _TERMINAL_END_RE.search(prev) or _LIST_ITEM_RE.match(current[0])
+        ):
+            return False
+        if gap_before:
+            return runs_on_across_gap(prev, line)
+        if _CONNECTOR_END_RE.search(prev):
+            return True
+        if _heading_block(current, line, max_heading_chars):
+            return False
+        if _looks_like_heading(line, nxt, max_heading_chars):
+            return False
+        if not _TERMINAL_END_RE.search(prev):
+            return True
+        return 0.7 * wrap_width <= len(prev) <= 1.5 * wrap_width
+
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for i, (line, gap_before) in enumerate(entries):
+        nxt = entries[i + 1][0] if i + 1 < len(entries) else None
+        if current and continues(
+            current, line, nxt,
+            gap_before or not hard_wrapped
+            or max(len(current[-1]), len(line)) > _UNWRAPPED_LINE_CHARS,
+        ):
+            prev = current[-1]
+            if prev.endswith("-") and not prev.endswith(" -") and line[0].islower():
+                current[-1] = prev + line
+            else:
+                current.append(line)
+            continue
+        if current:
+            paragraphs.append(" ".join(current))
+        current = [line]
+    paragraphs.append(" ".join(current))
+    return "\n\n".join(paragraphs)
+
+
+def _qc_heading(paragraph: str) -> bool:
+    """A heading for QC: heading-shaped, and either at most three words or
+    title case (most words of four or more letters capitalised). A short
+    sentence-case fragment such as "The rule was proposed in 2019 and then"
+    is a split paragraph, not a heading."""
+    if not _looks_like_heading(paragraph, None, float("inf")):
+        return False
+    words = paragraph.split()
+    if len(words) <= 3:
+        return True
+    long_words = [w for w in words if len(w) >= 4 and w.isalpha()]
+    return bool(long_words) and 2 * sum(w[0].isupper() for w in long_words) > len(long_words)
+
+
+def paragraph_qc(text: str) -> dict[str, int]:
+    """Paragraph counts for the run plan's reflow QC.
+
+    ``without_terminal_punctuation`` counts body paragraphs that do not end a
+    sentence (a sign of a paragraph split mid-sentence); headings (short or
+    title-case, unpunctuated) and list items are counted separately and
+    excluded from it. A very large ``longest_paragraph_words`` is the sign of
+    the opposite failure, real paragraphs merged into one.
+    """
+    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
+    headings = list_items = unterminated = 0
+    for p in paragraphs:
+        if _qc_heading(p):
+            headings += 1
+        elif _LIST_ITEM_RE.match(p):
+            list_items += 1
+        elif not _TERMINAL_END_RE.search(p):
+            unterminated += 1
+    return {
+        "paragraphs": len(paragraphs),
+        "headings": headings,
+        "list_items": list_items,
+        "without_terminal_punctuation": unterminated,
+        "longest_paragraph_words": max((len(p.split()) for p in paragraphs), default=0),
+    }
+
+
+# ---- Over-cleaning guard ----------------------------------------------
+
+# The largest share of a document's extracted words that its source cleaner
+# (page furniture, footnote blocks, trailers, appendices, letters, reflow)
+# may remove. A cleaner that removes more, or leaves no words, has more
+# likely cut body prose than found that much furniture, so the document is
+# refused. The shared preprocessing gate is not counted; it reports its own
+# strip counts.
+MAX_CLEANING_LOSS = 0.4
+
+# A paragraph of at least this many words is substantive; a heading, list
+# item, caption, contents line or address line is not.
+SUBSTANTIVE_PARAGRAPH_WORDS = 40
+
+# Consecutive words a cleaned paragraph shares with the body to count as
+# coming from it.
+_TRACE_WORDS = 8
+
+# The categories an acquirer reports its cleaner's removals under; "back
+# matter" includes agency letters.
+CLEANING_CATEGORIES = (
+    "cover", "contents", "contacts", "back_matter", "footnotes", "furniture",
+)
+
+# The guard's rules (MAX_CLEANING_LOSS and the body check), named in each
+# sidecar's ``cleaning`` record. Change it when a rule changes: a stored copy
+# recorded under another policy is then fetched and checked again
+# (``source_url_already_present``).
+CLEANING_POLICY = "cleaning-guard/1"
+
+
+def _paragraphs(text: str) -> list[list[str]]:
+    return [p.split() for p in re.split(r"\n\s*\n", text) if p.strip()]
+
+
+def _by_category(removed: dict[str, int]) -> dict[str, int]:
+    """``removed`` in ``CLEANING_CATEGORIES`` order; an unknown name raises."""
+    unknown = sorted(set(removed) - set(CLEANING_CATEGORIES))
+    if unknown:
+        raise ValueError(f"unknown cleaning categories: {unknown}")
+    return {name: removed[name] for name in CLEANING_CATEGORIES if name in removed}
+
+
+def _body_survives(body: str, cleaned: str) -> bool:
+    """Whether a substantive paragraph of ``body`` survives in ``cleaned``.
+
+    True when the body has no substantive paragraph to lose. A cleaned
+    paragraph comes from the body when at least half of its runs of
+    ``_TRACE_WORDS`` words occur there, so a retained appendix does not
+    stand in for a lost main body. The body is reflowed first, as the
+    cleaned text was, so a rejoined hyphenation still matches.
+    """
+    body = reflow_hard_wraps(body)
+    if all(len(p) < SUBSTANTIVE_PARAGRAPH_WORDS for p in _paragraphs(body)):
+        return True
+    words = body.split()
+    runs = {tuple(words[i:i + _TRACE_WORDS]) for i in range(len(words) - _TRACE_WORDS + 1)}
+    for paragraph in _paragraphs(cleaned):
+        if len(paragraph) < SUBSTANTIVE_PARAGRAPH_WORDS:
+            continue
+        own = [tuple(paragraph[i:i + _TRACE_WORDS])
+               for i in range(len(paragraph) - _TRACE_WORDS + 1)]
+        if 2 * sum(run in runs for run in own) >= len(own):
+            return True
+    return False
+
+
+def over_cleaning(
+    extracted: str, cleaned: str, *,
+    body: str | None = None, removed: dict[str, int] | None = None,
+) -> str | None:
+    """Why ``cleaned`` cannot stand for ``extracted``, or ``None``.
+
+    Counts whitespace-separated words, so a reflow that only re-spaces the
+    text removes nothing. Returns a short detail when cleaning left no words
+    of a non-empty extraction, or removed more than ``MAX_CLEANING_LOSS`` of
+    them. Given ``body``, the extracted text before the back matter, it also
+    refuses when no substantive paragraph of the body survives though the
+    body had one: a document can keep a long appendix while losing its main
+    body, which a share of words cannot show. ``removed``, the words removed
+    by category, is added to the detail. The acquirer skips the document as
+    ``over-cleaned`` with that detail and ends the run with a non-zero exit.
+    """
+    before = len(re.findall(r"\S+", extracted))
+    after = len(re.findall(r"\S+", cleaned))
+    if not before:
+        return None
+    categories = ", ".join(
+        f"{name} {words}" for name, words in _by_category(removed or {}).items() if words
+    )
+    categories = f" ({categories})" if categories else ""
+    if not after:
+        return f"cleaning left no text of {before} extracted words{categories}"
+    loss = f"cleaning removed {before - after} of {before} extracted words{categories}"
+    if before - after > MAX_CLEANING_LOSS * before:
+        return f"{loss}, more than {MAX_CLEANING_LOSS:.0%}"
+    if body is not None and not _body_survives(body, cleaned):
+        return f"{loss} and left no substantive paragraph of the report body"
+    return None
+
+
+def cleaning_record(extracted: str, cleaned: str, removed: dict[str, int]) -> dict[str, Any]:
+    """The sidecar's ``cleaning`` record for a document the guard passed.
+
+    Names the guard's policy and gives the words before and after the source
+    cleaner and the words it removed by category (``CLEANING_CATEGORIES``),
+    so an operator can see which cleaner took what.
+    """
+    return {
+        "policy": CLEANING_POLICY,
+        "extracted_words": len(re.findall(r"\S+", extracted)),
+        "cleaned_words": len(re.findall(r"\S+", cleaned)),
+        "removed_words": _by_category(removed),
+    }
+
+
+def report_over_cleaned(summary: RunSummary, noun: str) -> int:
+    """Name every document the guard refused, with its loss, on stderr.
+
+    The run's own output, so it holds whether or not a summary file was
+    written. Returns how many were refused; the acquirer then exits 1.
+    """
+    refused = [s for s in summary.skip_log if s.get("reason") == "over-cleaned"]
+    if refused:
+        sys.stderr.write(f"{len(refused)} {noun}(s) refused as over-cleaned:\n")
+        for skip in refused:
+            sys.stderr.write(
+                f"  {url_without_query(str(skip.get('url') or ''))}: {skip.get('detail')}\n"
+            )
+    return len(refused)
 
 
 def add_user_agent_arg(parser: argparse.ArgumentParser) -> None:

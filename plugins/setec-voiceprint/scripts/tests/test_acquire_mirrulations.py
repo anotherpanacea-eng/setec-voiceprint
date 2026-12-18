@@ -451,7 +451,9 @@ def test_zero_output_exit_code(tmp_path):
 # ------------------- Opt-in metadata custody ----------------------
 
 
-def test_standard_mode_emits_bound_source_dates_without_authored_date(tmp_path):
+def test_standard_mode_emits_bound_source_dates_and_received_date_written(tmp_path):
+    """Smoke: standard mode verified June 2014 dates but left date_written
+    null (files named undated_*). The received date now carries through."""
     output_dir = tmp_path / "ai-prose-baselines-private" / "standard"
     manifest_path = output_dir / "draft.jsonl"
     store = standard_store()
@@ -462,11 +464,14 @@ def test_standard_mode_emits_bound_source_dates_without_authored_date(tmp_path):
     assert mr.run(args, store=store) == 0
     assert store.metadata_got_keys == [STANDARD_METADATA_KEY]
     entry = read_manifest(manifest_path)[0]
-    sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
-    assert sidecar["scraper_version"] == "1.2"
+    sidecar_path = next(output_dir.glob("*.meta.json"))
+    sidecar = json.loads(sidecar_path.read_bytes())
+    assert sidecar["scraper_version"] == mr.SCRAPER_VERSION
     receipt = sidecar["source_metadata"]
-    assert "date_written" not in entry
-    assert sidecar["date_written"] is None
+    assert entry["date_written"] == "2014-06-02"
+    assert sidecar["date_written"] == "2014-06-02"
+    assert sidecar["date_written_basis"] == "received"
+    assert sidecar_path.name.startswith("2014-06-02_")
     assert receipt["schema"] == "setec.mirrulations_source_metadata.v1"
     assert receipt["status"] == "binding_verified"
     assert receipt["text_object_key"] == entry["source"] == STANDARD_TEXT_KEY
@@ -558,7 +563,7 @@ def test_standard_custom_bucket_and_invalid_mode_reject_before_fetch(tmp_path):
         ("postedDate", "2014-06-20T09:00:00+02:00", "valid"),
     ],
 )
-def test_date_fields_are_independent_and_never_infer_authored_date(
+def test_date_fields_are_independent_and_date_written_prefers_received(
     tmp_path, field, value, expected,
 ):
     payload = metadata_payload()
@@ -577,7 +582,409 @@ def test_date_fields_are_independent_and_never_infer_authored_date(
     assert receipt["reported_dates"][date_name]["value"] == (
         value if expected == "valid" else None
     )
-    assert "date_written" not in read_manifest(output_dir / "draft.jsonl")[0]
+    # An unusable received date falls back to the posted date (2014-06-20).
+    received_ok = field == "postedDate" or expected == "valid"
+    assert read_manifest(output_dir / "draft.jsonl")[0]["date_written"] == (
+        "2014-06-02" if received_ok else "2014-06-20"
+    )
+
+
+@pytest.mark.parametrize("preference,expected,basis", [
+    ("posted", "2014-06-20", "posted"),
+    ("none", None, None),
+])
+def test_date_written_from_option(tmp_path, preference, expected, basis):
+    output_dir = tmp_path / "ai-prose-baselines-private" / preference
+    args = make_args(
+        prefixes=[STANDARD_PREFIX], metadata_mode="standard",
+        date_written_from=preference,
+        output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+    )
+    assert mr.run(args, store=standard_store()) == 0
+    entry = read_manifest(output_dir / "d.jsonl")[0]
+    sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
+    assert entry.get("date_written") == expected
+    assert sidecar["date_written_basis"] == basis
+
+
+def test_date_written_day_is_taken_in_the_timestamps_own_offset():
+    late_evening = {"reported_dates": {
+        "received": {"status": "valid", "value": "2014-06-02T23:30:00-04:00"},
+    }}
+    assert mr.date_written_from_metadata(late_evening, "received") == (
+        __import__("datetime").date(2014, 6, 2), "received",
+    )
+
+
+def test_a_date_after_the_asserted_era_is_skipped(tmp_path):
+    """Third review, finding 3: a comment received in 2023 on an old docket
+    was written as date_written 2023 with era pre_chatgpt."""
+    payload = metadata_payload()
+    payload["data"]["attributes"]["receiveDate"] = "2023-03-01T12:00:00Z"
+    payload["data"]["attributes"]["postedDate"] = "2023-03-08T12:00:00Z"
+
+    def run(name, **overrides):
+        output_dir = tmp_path / "ai-prose-baselines-private" / name
+        out = tmp_path / f"{name}.json"
+        args = make_args(
+            prefixes=[STANDARD_PREFIX], metadata_mode="standard", out=str(out),
+            output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+            **overrides,
+        )
+        rc = mr.run(args, store=standard_store(payload))
+        return rc, json.loads(out.read_text(encoding="utf-8")), output_dir
+
+    rc, summary, output_dir = run("default-era")
+    assert rc == 1   # nothing written, and not a dedupe-only rerun
+    assert [(s["reason"], s["detail"]) for s in summary["skip_log"]] == [(
+        "era-date-conflict",
+        "date_written=2023-03-01 is pre_ai_widespread, after --era pre_chatgpt",
+    )]
+    assert summary["skipped_filtered"] == 1
+    assert not output_dir.exists() or not list(output_dir.glob("*.txt"))
+
+    rc, _summary_doc, output_dir = run("later-era", era="pre_ai_widespread")
+    assert rc == 0
+    assert read_manifest(output_dir / "d.jsonl")[0]["date_written"] == "2023-03-01"
+
+
+def test_date_written_from_is_refused_in_off_mode(tmp_path):
+    """Third review, finding 5: off mode reads no source dates, so the flag
+    was silently ignored."""
+    store = make_store()
+    output_dir = tmp_path / "ai-prose-baselines-private" / "off"
+    args = make_args(date_written_from="posted", output_dir=str(output_dir))
+    with pytest.raises(ValueError, match="--date-written-from"):
+        mr.run(args, store=store)
+    assert store.listed_prefixes == []
+    with pytest.raises(SystemExit) as exc:
+        mr.main([
+            "--prefix", PREFIX, "--impostor-for", "x",
+            "--register", "regulatory_comment", "--consent-status", "public_record",
+            "--date-written-from", "posted", "--output-dir", str(output_dir),
+        ])
+    assert exc.value.code == 2
+
+
+_WRAPPER = (
+    "From: Pat Example <pat.example@example.net>\n"
+    "Sent: Monday, June 2, 2014 9:14 AM\n"
+    "To: Docket Center\n"
+    "Subject: Comment on proposed carbon rule\n\n"
+) + _C2
+
+_WHITE_PAPER = (
+    "Grid Reliability Under Accelerated Retirement\n\nA White Paper\n\n"
+    "Copyright 2013 Example Energy Consulting. All rights reserved.\n\n"
+    "Abstract\n\n" + _C1.replace("we submit these comments on the proposed rule",
+                                 "we examine reliability")
+    + "\n\nReferences\n\nSmith, J. (2012). Capacity margins.\n"
+)
+
+_MEMO_LETTER = (
+    "Example Association | 100 Main St | policy@example.org\n\n"
+    "To: EPA Docket Center\nFrom: Example Association\nDate: June 2, 2014\n"
+    "Subject: Comments on the carbon pollution proposal\n\n" + _C2
+)
+
+_LETTER_WITH_REFERENCES = (
+    "Re: Docket ID No. EPA-HQ-OAR-2013-0602\n\nDear Administrator:\n\n" + _C1
+    + "\n\nCopyright 2014 Example Association.\n\nReferences\n\nSmith (2012).\n"
+)
+
+
+def _filter_run(tmp_path, name, objects, **overrides):
+    output_dir = tmp_path / "ai-prose-baselines-private" / name
+    out = tmp_path / f"{name}.json"
+    args = make_args(**{
+        "output_dir": str(output_dir), "emit_manifest": str(output_dir / "d.jsonl"),
+        "out": str(out), "min_words": 50, **overrides,
+    })
+    rc = mr.run(args, store=mr.FixtureObjectStore(objects))
+    return rc, json.loads(out.read_text(encoding="utf-8")), output_dir
+
+
+def _key(name):
+    return f"{PREFIX}/derived/comments_extracted_text/{name}_extracted.txt"
+
+
+def test_email_wrapper_and_prior_publication_skipped_with_reason_codes(tmp_path):
+    """Smoke: one hit was a forwarded web-form email with a private
+    individual's name and address; the other an attached white paper."""
+    objects = {
+        _key("wrapper"): _WRAPPER.encode(),
+        _key("paper"): _WHITE_PAPER.encode(),
+        # Negative controls: a memo-format letter (letterhead address, no
+        # address on its header lines) and a letter citing references.
+        _key("letter"): _LETTER_WITH_REFERENCES.encode(),
+        _key("memo"): _MEMO_LETTER.encode(),
+    }
+    rc, summary, output_dir = _filter_run(tmp_path, "filters", objects)
+    assert rc == 0
+    assert sorted(e["source"] for e in read_manifest(output_dir / "d.jsonl")) == [
+        _key("letter"), _key("memo"),
+    ]
+    skips = {s["url"]: s for s in summary["skip_log"]}
+    assert skips[_key("wrapper")]["reason"] == "email-wrapper"
+    assert skips[_key("paper")]["reason"] == "likely-prior-publication"
+    assert summary["skipped_filtered"] == 2
+    # Skip details name matched signals only, never the address or prose.
+    assert "example.net" not in json.dumps(summary)
+    assert "Pat Example" not in json.dumps(summary)
+
+
+_NEUTRAL_BODY = _C1.replace("we submit these comments on the proposed rule",
+                            "we examine reliability")
+
+_OUTLOOK_NO_ADDRESS = (
+    "From: Pat Example\n"
+    "Sent: Monday, June 2, 2014 9:14 AM\n"
+    "To: Docket Center\n"
+    "Subject: Carbon rule\n\n"
+) + _C2
+
+_JOURNAL_ARTICLE = (
+    "Grid Reliability Under Accelerated Retirement\n\nABSTRACT\n\n" + _NEUTRAL_BODY
+    + "\n\nREFERENCES\n\nSmith, J. (2012). Capacity margins. Climatic Change 110, "
+    "DOI 10.1007/s10584-012-0001-1.\n"
+)
+
+_COUNSEL_MEMO = (
+    "To: EPA Docket Center\n"
+    "From: Jane Counsel <jane.counsel@lawfirm.example>\n"
+    "Date: June 2, 2014\n"
+    "Subject: Comments of the Example Coalition\n\n" + _C2
+)
+
+_SCIENTIST_LETTER = (
+    "To Whom It May Concern:\n\n" + _NEUTRAL_BODY
+    + "\n\nReferences\n\nSmith (2012). doi:10.1000/xyz123\n"
+    "Jones (2013). https://doi.org/10.1000/abc456\n"
+)
+
+
+def test_content_filters_review_cases(tmp_path):
+    """Review finding 7: an Outlook printout without addresses and an
+    upper-case journal article were kept; a memo with counsel's address on
+    its From line and a 'To Whom It May Concern' letter citing DOIs were
+    dropped."""
+    objects = {
+        _key("outlook"): _OUTLOOK_NO_ADDRESS.encode(),
+        _key("journal"): _JOURNAL_ARTICLE.encode(),
+        _key("memo"): _COUNSEL_MEMO.encode(),
+        _key("scientist"): _SCIENTIST_LETTER.encode(),
+    }
+    rc, summary, output_dir = _filter_run(tmp_path, "review7", objects)
+    assert rc == 0
+    assert sorted(e["source"] for e in read_manifest(output_dir / "d.jsonl")) == [
+        _key("memo"), _key("scientist"),
+    ]
+    skips = {s["url"]: s for s in summary["skip_log"]}
+    assert skips[_key("outlook")]["reason"] == "email-wrapper"
+    assert skips[_key("journal")]["reason"] == "likely-prior-publication"
+    assert skips[_key("journal")]["detail"] == (
+        "signals=abstract_heading,doi,references_heading"
+    )
+    assert "lawfirm.example" not in json.dumps(summary)
+
+
+def test_email_wrapper_needs_sent_or_addresses_on_from_and_to():
+    """#902 review, P2: the From/To rule also demanded a third header, so a
+    wrapper with only addressed From: and To: lines was acquired."""
+    both = "From: a@x.example\nTo: docket@agency.example\n\nBody."
+    sender_only = "From: a@x.example\nTo: Docket\nSubject: Rule\n\nBody."
+    sent_alone = "From: Pat Example\nSent: Monday, June 2, 2014\n\nBody."
+    assert mr.email_wrapper_headers(both) == ["From", "To"]
+    assert mr.email_wrapper_headers(sender_only) == []
+    assert mr.email_wrapper_headers(sent_alone) == []
+
+
+def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
+    rc, summary, output_dir = _filter_run(
+        tmp_path, "keep", {_key("wrapper"): _WRAPPER.encode()},
+        flagged_content="keep",
+    )
+    assert rc == 0 and summary["skipped_filtered"] == 0
+    sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
+    assert sidecar["content_flags"] == ["email-wrapper"]
+    qc = sidecar["paragraph_qc"]
+    assert set(qc) == {"paragraphs", "headings", "list_items",
+                       "without_terminal_punctuation", "longest_paragraph_words"}
+    # The kept wrapper's header block ("Subject: ...") is one unterminated
+    # paragraph; the comment body itself is terminated.
+    assert qc["paragraphs"] >= 2 and qc["without_terminal_punctuation"] == 1
+
+
+@pytest.mark.parametrize("guarded", [True, False], ids=["guarded", "before-the-guard"])
+def test_rerun_after_a_scraper_version_change_skips_the_same_object(tmp_path, guarded):
+    output_dir = tmp_path / "ai-prose-baselines-private" / "rerun"
+    output_dir.mkdir(parents=True)
+    older = "An older cleaning of the same comment letter. " * 10 + "\n"
+    (output_dir / "old.txt").write_bytes(older.encode("utf-8"))
+    older_hash = ac.compute_content_hash(older)
+    sidecar = {"source_url": _key("letter"), "scraper_version": "1.2",
+               "content_hash": older_hash}
+    if guarded:
+        sidecar["cleaning"] = {"policy": ac.CLEANING_POLICY}
+    (output_dir / "old.meta.json").write_text(json.dumps(sidecar), encoding="utf-8")
+    store = mr.FixtureObjectStore({_key("letter"): _LETTER_WITH_REFERENCES.encode()})
+    out = tmp_path / "rerun.json"
+    args = make_args(output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+                     out=str(out), min_words=50)
+    assert mr.run(args, store=store) == 0
+    summary = json.loads(out.read_text(encoding="utf-8"))
+    if not guarded:
+        # Confirmation review: a copy acquired before the over-cleaning guard
+        # was skipped unread, so the guard never checked it. It is read and
+        # checked again, and the checked copy is the one listed.
+        assert store.got_keys == [_key("letter")]
+        assert summary["acquired"] == 1
+        [row] = read_manifest(output_dir / "d.jsonl")
+        assert row["source"] == _key("letter") and row["content_hash"] != older_hash
+        return
+    assert [s["reason"] for s in summary["skip_log"]] == ["duplicate-source"]
+    assert summary["skipped_duplicate"] == 1
+    # Third review, cut 6: the skip needs only the key, so the object is
+    # not read.
+    assert store.got_keys == []
+    # #902 review, P1: the directory has no manifest, so the skip first
+    # writes the stored comment's entry back.
+    assert [(e["source"], e["content_hash"]) for e in read_manifest(output_dir / "d.jsonl")] == [
+        (_key("letter"), older_hash),
+    ]
+
+
+@pytest.mark.parametrize("case,refusal", [
+    ("era", "era-date-conflict"),
+    ("metadata-mode", "metadata-unverified"),
+    ("date-basis", "date-mismatch"),
+    ("flagged", "flagged-content"),
+    ("floor", "below-min-words"),
+    ("compatible", None),
+])
+def test_manifest_restoration_applies_the_runs_admission_checks(tmp_path, case, refusal):
+    """Confirmation review, P1: a lost manifest entry was written back from
+    the sidecar with this run's era and the stored date, past the checks
+    fresh acquisition applies. A 2023 comment kept under pre_ai_widespread
+    came back as pre_chatgpt; an off-mode comment came back in standard mode
+    with no receipt; a received-date comment came back under
+    --date-written-from posted. Such an entry is now refused, and a run with
+    compatible options still restores it."""
+    payload = metadata_payload()
+    text, first, recovery = None, {}, {}
+    if case == "era":
+        payload["data"]["attributes"]["receiveDate"] = "2023-03-01T12:00:00Z"
+        payload["data"]["attributes"]["postedDate"] = "2023-03-08T12:00:00Z"
+        first = {"era": "pre_ai_widespread"}
+    elif case == "metadata-mode":
+        first = {"metadata_mode": "off"}
+    elif case == "date-basis":
+        recovery = {"date_written_from": "posted"}
+    elif case == "flagged":
+        text = _WRAPPER.encode()
+        first = {"flagged_content": "keep"}
+    elif case == "floor":
+        recovery = {"min_words": 100000}
+    output_dir = tmp_path / "ai-prose-baselines-private" / "restore"
+    manifest = output_dir / "d.jsonl"
+    out = tmp_path / "summary.json"
+
+    def run(**overrides):
+        store = standard_store(payload, text=text)
+        args = make_args(**{
+            "prefixes": [STANDARD_PREFIX], "metadata_mode": "standard",
+            "output_dir": str(output_dir), "emit_manifest": str(manifest),
+            "out": str(out), **overrides,
+        })
+        return mr.run(args, store=store), store
+
+    assert run(**first)[0] == 0
+    original = manifest.read_bytes()
+    manifest.unlink()
+    rc, store = run(**recovery)
+    summary = json.loads(out.read_text(encoding="utf-8"))
+    assert store.got_keys == store.metadata_got_keys == []
+    if refusal is None:
+        assert rc == 0
+        assert manifest.read_bytes() == original
+        return
+    assert rc == 1
+    [skip] = summary["skip_log"]
+    assert skip["reason"] == "restore-refused"
+    assert f".meta.json: {refusal}: " in skip["detail"]
+    assert not manifest.exists()
+
+
+@pytest.mark.parametrize("text,detail", [
+    (_C1 + "\n" + "".join(f"{n}\n" for n in range(1, 301)), "cleaning removed"),
+    ("".join(f"{n}\n" for n in range(1, 301)), "cleaning left no text"),
+], ids=["most-words-removed", "nothing-left"])
+def test_an_over_cleaned_comment_is_refused_and_the_run_exits_1(tmp_path, text, detail):
+    """Over-cleaning guard: a comment whose cleaning (here the reflow, which
+    drops page-number lines) removes more than 40% of its words, or leaves
+    none, is skipped as over-cleaned; the other comments are still written
+    and the run exits 1."""
+    objects = {_key("paged"): text.encode(), _key("letter"): _LETTER_WITH_REFERENCES.encode()}
+    rc, summary, output_dir = _filter_run(tmp_path, "guard", objects)
+    assert rc == 1
+    [skip] = [s for s in summary["skip_log"] if s["url"] == _key("paged")]
+    assert skip["reason"] == "over-cleaned"
+    assert skip["detail"].startswith(detail)
+    assert [e["source"] for e in read_manifest(output_dir / "d.jsonl")] == [_key("letter")]
+
+
+def test_a_refused_comment_is_named_with_its_loss_without_a_summary_file(tmp_path, capsys):
+    """Confirmation review: without --out the run printed only a count of
+    refused comments and pointed to a skip log it had not written. Each
+    refused comment is now named on stderr with its loss by category."""
+    text = _C1 + "\n" + "".join(f"{n}\n" for n in range(1, 301))
+    output_dir = tmp_path / "ai-prose-baselines-private" / "no-out"
+    args = make_args(output_dir=str(output_dir), emit_manifest=str(output_dir / "d.jsonl"),
+                     min_words=50)
+    assert mr.run(args, store=mr.FixtureObjectStore({_key("paged"): text.encode()})) == 1
+    err = capsys.readouterr().err
+    words = len(text.split())
+    assert (
+        "1 comment(s) refused as over-cleaned:\n"
+        f"  {_key('paged')}: cleaning removed 300 of {words} extracted words "
+        "(furniture 300), more than 40%\n"
+    ) in err
+    assert "skip log" not in err
+
+
+def test_pdfminer_hard_wraps_are_reflowed(tmp_path):
+    """Smoke: pdfminer text is hard-wrapped, with blank lines mid-sentence."""
+    wrapped = (
+        "Re: Docket ID No. EPA-HQ-OAR-2013-0602\n\n"
+        "The Association submits these comments on the proposed rule. The\n"
+        "baseline assumes a fleet composition that had already shifted by\n"
+        "\n"
+        "3\n"
+        "\x0c\n"
+        "the time the analysis was run, and the error propagates through every\n"
+        "downstream estimate.\n\n"
+        "We urge the agency to recompute the baseline using the current\n"
+        "inventory and to publish the revised figures for comment.\n"
+    ) * 3
+    _rc, _summary_doc, output_dir = _filter_run(
+        tmp_path, "reflow", {_key("wrapped"): wrapped.encode()}, min_words=20,
+    )
+    text = next(output_dir.glob("*.txt")).read_text(encoding="utf-8")
+    assert (
+        "The baseline assumes a fleet composition that had already shifted by "
+        "the time the analysis was run, and the error propagates through every "
+        "downstream estimate."
+    ) in text
+    assert "\n\nWe urge the agency to recompute the baseline using the current " \
+        "inventory and to publish the revised figures for comment." in text
+    # The brief: the sidecar records the words each cleaner removed, by
+    # category; the reflow's dropped page numbers are furniture.
+    meta = json.loads(next(output_dir.glob("*.meta.json")).read_text(encoding="utf-8"))
+    words = len(wrapped.split())
+    assert meta["cleaning"] == {
+        "policy": ac.CLEANING_POLICY, "extracted_words": words,
+        "cleaned_words": words - 3, "removed_words": {"furniture": 3},
+    }
 
 
 def test_reused_item_clears_receipt_on_failed_text_or_metadata_fetch(tmp_path):
@@ -607,7 +1014,7 @@ def test_raw_and_replacement_decoded_hash_domains_are_distinct(tmp_path):
     ))
     item = mr.ItemMeta(locator=STANDARD_TEXT_KEY)
     body, _title, _author, date = mr.extract_one(item, options, store)
-    assert date is None and body.endswith("\ufffd")
+    assert body.endswith("\ufffd")
     receipt = item.metadata_receipt
     assert receipt is not None and receipt.stage == "fetched"
     assert receipt.raw_text_sha256 == hashlib.sha256(raw).hexdigest()
@@ -817,7 +1224,7 @@ def test_fetched_receipt_rejects_mismatched_manual_processing(
     elif tamper == "raw_hash":
         item.metadata_receipt.raw_text_sha256 = "0" * 64
     elif tamper == "date":
-        date = __import__("datetime").date(2014, 6, 2)
+        date = __import__("datetime").date(1999, 1, 1)
     with pytest.raises(mr.MetadataSkip) as exc:
         mr.process_one_item(
             item, body, title, author, date,
@@ -843,7 +1250,7 @@ def test_processed_receipt_rejects_tampered_piece_before_write(
     elif tamper == "cleaned_text":
         piece.cleaned_text += " changed"
     else:
-        piece.date_written = __import__("datetime").date(2014, 6, 2)
+        piece.date_written = __import__("datetime").date(1999, 1, 1)
     with pytest.raises(mr.MetadataSkip) as exc:
         mr.emit_piece(piece, item=item, options=options, summary=summary)
     assert exc.value.reason == "metadata-custody-mismatch"
