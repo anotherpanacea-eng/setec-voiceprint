@@ -270,13 +270,14 @@ def test_target_with_placeholder_text_reaches_reader_unchanged():
     assert doc in user and user.count("A note in the margin") == 1
 
 
-def test_field_name_inside_a_quote_is_kept_or_refused():
+def test_field_name_inside_a_quote_is_kept():
     kept = zsp._parse_items(
         'OBSERVATION: x. LEANS: ai STRENGTH: low QUOTE: "The label said WHY: none." WHY: y.',
         "OBSERVATION")
     assert kept[0]["quotes"] == ["The label said WHY: none."] and kept[0]["why"] == "y."
-    with pytest.raises(zsp.ReadError):
-        zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
+    unclosed, = zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
+    assert unclosed["quotes"] == ["never closes"] and unclosed["why"] == "y."
+    assert "never closes" in unclosed["quote_notes"][0]
     # Mixed quote styles (curly open, straight close) are common; the WHY after them must
     # stay its own field.
     mixed = zsp._parse_items(
@@ -284,6 +285,113 @@ def test_field_name_inside_a_quote_is_kept_or_refused():
         'explicit.', "OBSERVATION")
     assert mixed[0]["quotes"] == ["The road was closed."]
     assert mixed[0]["why"] == "The phrase “road was closed” is explicit."
+
+
+@pytest.mark.parametrize("value, expected", [
+    ('“The board read "WHY: wait"”', 'The board read "WHY: wait"'),
+    ('"The board read “QUOTE: wait”"', 'The board read “QUOTE: wait”'),
+])
+def test_nested_quotes_keep_literal_fields_and_stop_before_the_next_quote(value, expected):
+    item, = zsp._parse_items(
+        f'OBSERVATION: x. QUOTE: {value} QUOTE: "next" WHY: “wait” repeats.', "OBSERVATION")
+    assert item["quotes"] == [expected, "next"]
+    assert item["why"] == "“wait” repeats."
+
+
+def test_unquoted_quote_value_still_drops_a_stray_closing_mark():
+    item, = zsp._parse_items('OBSERVATION: x. QUOTE: the road was closed” WHY: plain.', "OBSERVATION")
+    assert item["quotes"] == ["the road was closed"]
+
+
+@pytest.mark.parametrize("value, expected", [
+    # Dialogue copied exactly inside a cited passage.
+    ('""You look thin," the boatman said" WHY: y.', ['"You look thin," the boatman said']),
+    ('"He said, "No," and left." WHY: y.', ['He said, "No," and left.']),
+    ('“She said, “wait,” and left.” WHY: y.', ['She said, “wait,” and left.']),
+    ('"said that,” she replied" WHY: y.', ['said that,” she replied']),
+    ('“she replied, "I never did” WHY: y.', ['she replied, "I never did']),
+    # Excerpts cut through dialogue, followed by another QUOTE or a quoted WHY (Opus review
+    # of PR 888, finding 1).
+    ('"He said, "I never did that"\nQUOTE: "The tide turned." WHY: y.',
+     ['He said, "I never did that', 'The tide turned.']),
+    ('"He said, "I never did that"\nQUOTE: "and I never will," she replied" WHY: y.',
+     ['He said, "I never did that', 'and I never will," she replied']),
+    ('“She said, “wait”\nQUOTE: “The tide turned.” WHY: y.',
+     ['She said, “wait', 'The tide turned.']),
+    # Curly open, straight close, wherever the quote sits.
+    ('“The road was closed."\nQUOTE: "the tide turned" WHY: y.',
+     ['The road was closed.', 'the tide turned']),
+    ('"Stop.” WHY: y.', ['Stop.']),
+    ('"the keeper laughed". WHY: y.', ['the keeper laughed']),
+    # A straight-nested field name stays in the quote.
+    ('"The board read "WHY: wait" all day" WHY: y.', ['The board read "WHY: wait" all day']),
+    ('"the form had "QUOTE: none" printed on it" WHY: y.',
+     ['the form had "QUOTE: none" printed on it']),
+    ('”Vägen var stängd” WHY: y.', ['Vägen var stängd']),
+])
+def test_quotes_with_inner_marks_parse(value, expected):
+    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+    assert item["quotes"] == expected and item["why"] == "y."
+    assert "quote_notes" not in item
+
+
+@pytest.mark.parametrize("value, quotes, why", [
+    # Text after a quote's closing mark ends at the next field (Opus re-review, finding 1).
+    ('"Stop," he said.\nQUOTE: "The tide turned." WHY: y.',
+     ['Stop,', 'The tide turned.'], 'y.'),
+    ('“Stop,” he said.\nQUOTE: “The tide turned.” WHY: y.',
+     ['Stop,', 'The tide turned.'], 'y.'),
+    ('"Stop," he said. WHY: the clipped "Stop."', ['Stop,'], 'the clipped "Stop."'),
+    ('"the keeper laughed" (para 2)\nQUOTE: "The tide turned." WHY: y.',
+     ['the keeper laughed', 'The tide turned.'], 'y.'),
+    ('"the keeper laughed" (para 2) WHY: the word "laughed".',
+     ['the keeper laughed'], 'the word "laughed".'),
+    ('"a b c" (s1)\nQUOTE: "d e f"\nQUOTE: "g h i" WHY: y.', ['a b c', 'd e f', 'g h i'], 'y.'),
+    # An unclosed quote stops at a QUOTE that starts the next line (finding 2).
+    ('"never closes\nQUOTE: "The tide turned." WHY: y.',
+     ['never closes', 'The tide turned.'], 'y.'),
+])
+def test_text_after_a_closing_mark_stops_at_the_next_field(value, quotes, why):
+    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+    assert item["quotes"] == quotes and item["why"] == why
+    assert len(item["quote_notes"]) == 1
+
+
+def test_quoted_why_after_a_cut_excerpt_stays_in_why():
+    item, = zsp._parse_items(
+        'OBSERVATION: x. QUOTE: "He said, "I never did that" WHY: it leans on "never"',
+        "OBSERVATION")
+    assert item["quotes"] == ['He said, "I never did that']
+    assert item["why"] == 'it leans on "never"'
+
+
+def test_trailing_text_after_a_quote_is_noted():
+    item, = zsp._parse_items(
+        'OBSERVATION: x. QUOTE: "the keeper laughed" (opening line) WHY: y.', "OBSERVATION")
+    assert item["quotes"] == ["the keeper laughed"] and item["why"] == "y."
+    assert "(opening line)" in item["quote_notes"][0]
+
+
+def test_mangled_quotes_are_still_checked_and_noted(tmp_path):
+    # Opus review finding 2: a quote the parser cannot place must still reach the quote check.
+    answer = IDEAS_PROSE_ANSWER.replace(
+        "OBSERVATION:",
+        'OBSERVATION: x. QUOTE: “a sentence the target never contains" QUOTE: '
+        '"another invented line WHY: z.\nOBSERVATION:', 1)
+    assert answer != IDEAS_PROSE_ANSWER
+    code, env = _run(tmp_path, answer)
+    assert code == 0 and env["available"] is True
+    first = env["results"]["prose"]["evidence"][0]
+    assert first["quotes"] == ["a sentence the target never contains",
+                               "another invented line"]
+    assert first["quotes_found"] == [False, False]
+    assert "quote_notes" not in first
+    assert any(w.startswith("prose item 1: a QUOTE's quotation mark never closes")
+               for w in env["warnings"])
+
+
+def test_curly_edge_marks_do_not_hide_a_quote():
+    assert zsp.quote_in_text("“The road was closed”", zsp._norm("The road was closed."))
 
 
 # ---- RV-1 review fixes ----

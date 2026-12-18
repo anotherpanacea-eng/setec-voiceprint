@@ -145,8 +145,8 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
 
     Each fragment must start after the end of the one before, so reversed or repeated fragments
     do not pass."""
-    parts = [p.strip(" .\"'") for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
-    parts = [_norm(p) for p in parts if p.strip(" .\"'")]
+    parts = [p.strip(" .\"'“”‘’") for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
+    parts = [_norm(p) for p in parts if p]
     if not parts:
         return False
     pos = 0
@@ -158,16 +158,74 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
     return True
 
 
-_FIELD_RE = r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):"
-_CLOSERS = {'"': ('"',), "“": ("”", '"')}
+_FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
+_QUOTE_MARK = re.compile(r'["“”]')
+# Marks that can close a quotation opened by each mark (readers often mix the two styles).
+_CLOSERS = {'"': '"”', "“": '”"', "”": "”"}
+_LINE_FIELD = re.compile(r"\n[ \t]*" + _FIELD_RE.pattern)
+_CLEAN_TAIL = re.compile(r"[\s.,;:!?]*(?:" + _FIELD_RE.pattern + r"|\Z)")
 
 
-def _quote_open(value: str) -> bool:
-    """True when a QUOTE value opens with a quotation mark that has not closed yet."""
-    value = value.lstrip()
-    if not value or value[0] not in _CLOSERS:
-        return False
-    return not any(c in value[1:] for c in _CLOSERS[value[0]])
+def _opener_shaped(chunk: str, i: int, start: int) -> bool:
+    """A straight mark with space (or the outer mark) before it and text after it opens."""
+    before = chunk[i - 1]
+    after = chunk[i + 1] if i + 1 < len(chunk) else " "
+    return (before.isspace() or i - 1 == start) and not after.isspace()
+
+
+def _quoted_value(chunk: str, pos: int) -> tuple[str, int, str | None]:
+    """Read the quoted QUOTE value opened at ``pos``; return ``(quote, next field, note)``.
+
+    The quotation closes at the first closing mark followed only by punctuation and then a
+    field name or the end of the item, so dialogue inside a cited passage, balanced or cut,
+    stays in the quote. Failing that, it closes at the first closing mark and the text after it
+    is reported; with no closing mark at all, the value runs to the next field.
+    """
+    first = None
+    for t in _QUOTE_MARK.finditer(chunk, pos + 1):
+        i = t.start()
+        # A field after a closing mark, or one that starts a line, ends the quotation.
+        if (first is not None and _FIELD_RE.search(chunk, first, i)) or _LINE_FIELD.search(
+                chunk, pos, i):
+            break
+        if t.group() not in _CLOSERS[chunk[pos]] or (
+                t.group() == '"' and _opener_shaped(chunk, i, pos)):
+            continue
+        if _CLEAN_TAIL.match(chunk, i + 1):
+            fm = _FIELD_RE.search(chunk, i + 1)
+            return chunk[pos + 1:i].strip(), (fm.start() if fm else len(chunk)), None
+        if first is None:
+            first = i
+    fm = _FIELD_RE.search(chunk, pos + 1)
+    nxt = fm.start() if fm else len(chunk)
+    if first is None or first > nxt:
+        return (chunk[pos:nxt].strip().strip('"“”').strip(), nxt,
+                "a QUOTE's quotation mark never closes; read up to the next field")
+    tail = chunk[first + 1:nxt].strip()
+    return (chunk[pos + 1:first].strip(), nxt,
+            f"text after a closed quotation was not checked: {tail[:40]!r}")
+
+
+def _split_fields(chunk: str) -> tuple[dict[str, list[str]], list[str]]:
+    fields: dict[str, list[str]] = {"CLAIM": []}
+    notes: list[str] = []
+    key, pos = "CLAIM", 0
+    while True:
+        if key == "QUOTE" and _QUOTE_MARK.match(chunk, pos):
+            value, nxt, note = _quoted_value(chunk, pos)
+            if note:
+                notes.append(note)
+            fm = _FIELD_RE.match(chunk, nxt)
+        else:
+            fm = _FIELD_RE.search(chunk, pos)
+            value = chunk[pos:fm.start() if fm else None].strip()
+            if key == "QUOTE":   # an unquoted value keeps the old stray-mark trim
+                value = value.strip('"“”').strip()
+        fields.setdefault(key, []).append(value)
+        if not fm:
+            break
+        key, pos = fm.group(1), fm.end()
+    return fields, notes
 
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
@@ -178,25 +236,15 @@ def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
     items = []
     for i, m in enumerate(starts):
         chunk = block[m.end(): starts[i + 1].start() if i + 1 < len(starts) else len(block)]
-        fields: dict[str, list[str]] = {"CLAIM": []}
-        key = "CLAIM"
-        pos = 0
-        for fm in re.finditer(_FIELD_RE, chunk):
-            # A field name inside a quoted QUOTE value ("... WHY: ...") is part of the quote.
-            if key == "QUOTE" and _quote_open(chunk[pos: fm.start()]):
-                continue
-            fields.setdefault(key, []).append(chunk[pos: fm.start()].strip())
-            key, pos = fm.group(1), fm.end()
-        if key == "QUOTE" and _quote_open(chunk[pos:]):
-            raise ReadError("a QUOTE in the reader answer never closes its quotation mark")
-        fields.setdefault(key, []).append(chunk[pos:].strip())
-        quotes = [q.strip().strip('"“”').strip() for q in fields.get("QUOTE", [])]
+        fields, notes = _split_fields(chunk)
         item: dict[str, Any] = {
             "claim": " ".join(fields["CLAIM"]).strip(),
             "strength": (fields.get("STRENGTH", [""])[0].split() or [None])[0],
-            "quotes": [q for q in quotes if q],
+            "quotes": [q for q in fields.get("QUOTE", []) if q],
             "why": " ".join(fields.get("WHY", [])).strip() or None,
         }
+        if notes:
+            item["quote_notes"] = notes
         if "LEANS" in fields:
             item["leans"] = (fields["LEANS"][0].split() or [None])[0]
         if "POINTS TO" in fields:
@@ -270,16 +318,20 @@ def parse_which_model(answer: str) -> dict[str, Any]:
     }
 
 
-def check_quotes(parsed: dict[str, Any], text: str) -> dict[str, Any]:
+def check_quotes(parsed: dict[str, Any], text: str) -> tuple[dict[str, Any], list[str]]:
+    """Check each cited quote against the target; return the summary and the parse notes."""
     norm_text = _norm(text)
-    blocks = [parsed[k] for k in ("ideas", "prose") if k in parsed] or [parsed]
+    blocks = [(k, parsed[k]) for k in ("ideas", "prose") if k in parsed] or [(None, parsed)]
     n = found = 0
-    for b in blocks:
-        for item in b.get("evidence", []):
+    notes = []
+    for name, b in blocks:
+        for i, item in enumerate(b.get("evidence", []), 1):
             item["quotes_found"] = [quote_in_text(q, norm_text) for q in item["quotes"]]
             n += len(item["quotes"])
             found += sum(item["quotes_found"])
-    return {"n_quotes": n, "n_found": found, "found_rate": (found / n) if n else None}
+            where = f"{name} item {i}" if name else f"item {i}"
+            notes += [f"{where}: {note}" for note in item.pop("quote_notes", [])]
+    return {"n_quotes": n, "n_found": found, "found_rate": (found / n) if n else None}, notes
 
 
 # ----------------------------------------------------------------- running --------------------
@@ -408,7 +460,7 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
                   else parse_which_model(answer))
     except ReadError as exc:
         return _error(str(exc), "bad_input", target, words)
-    quote_check = check_quotes(parsed, text)
+    quote_check, quote_notes = check_quotes(parsed, text)
 
     warnings = []
     if provenance == "unverified":
@@ -423,6 +475,7 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
     if quote_check["n_quotes"] and quote_check["n_found"] < quote_check["n_quotes"]:
         warnings.append(f"{quote_check['n_quotes'] - quote_check['n_found']} of "
                         f"{quote_check['n_quotes']} cited quotes do not occur in the target")
+    warnings += quote_notes
     if not generator_labs:
         warnings.append("no --generator-lab declared: if the reader's own lab wrote or edited "
                         "this text, the read is self-assessment")
