@@ -79,7 +79,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
 import statistics
 import sys
 from dataclasses import dataclass, field
@@ -99,75 +98,23 @@ from embedding_backend import (  # type: ignore
     MODEL_ALIASES,
     resolve_model_arg,
 )
+# Paragraph windowing (join short paragraphs, split long ones at sentence
+# ends) lives in the text-primitive registry, so the book-scale paragraph
+# lens shares the splitter without importing this surface. The size limits
+# stay importable from here.
+from setec.core.textprims import (  # noqa: F401
+    MAX_PARA_TOKENS,
+    MIN_PARA_TOKENS,
+    _approx_token_count,
+    split_paragraphs_trajectory as _split_paragraphs,
+)
 
 TASK_SURFACE = "voice_coherence"
 TOOL_NAME = "semantic_trajectory_audit"
 SCRIPT_VERSION = "1.0"
 
-# Reasonable defaults for paragraph-level windowing. A paragraph
-# shorter than MIN_PARA_TOKENS is glued onto its neighbor (avoids
-# noisy embeddings from single-line dialogue tags or chapter
-# headings). MAX_PARA_TOKENS caps a long paragraph by splitting at
-# sentence boundaries so window-to-window embedding-mass stays
-# comparable.
-MIN_PARA_TOKENS = 25
-MAX_PARA_TOKENS = 600
-
 
 # --------------- Windowing strategies -----------------------------
-
-
-def _approx_token_count(text: str) -> int:
-    """Whitespace-token approximation. Embeddings are token-level
-    but the script doesn't need exact tokenizer counts — paragraph
-    sizing thresholds are heuristic, not load-bearing. Avoids a
-    hard tokenizer dependency on the windowing path."""
-    return len(text.split())
-
-
-def _split_paragraphs(text: str) -> list[str]:
-    """Split on blank lines, then coalesce short paragraphs into
-    their neighbors and split overly long ones at sentence
-    boundaries."""
-    raw = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    if not raw:
-        return []
-    # Coalesce short paragraphs forward.
-    coalesced: list[str] = []
-    buf = ""
-    for p in raw:
-        candidate = (buf + "\n\n" + p).strip() if buf else p
-        if _approx_token_count(candidate) < MIN_PARA_TOKENS:
-            buf = candidate
-            continue
-        coalesced.append(candidate)
-        buf = ""
-    if buf:
-        if coalesced:
-            coalesced[-1] = (coalesced[-1] + "\n\n" + buf).strip()
-        else:
-            coalesced.append(buf)
-    # Split overly long paragraphs at sentence boundaries.
-    final: list[str] = []
-    for p in coalesced:
-        if _approx_token_count(p) <= MAX_PARA_TOKENS:
-            final.append(p)
-            continue
-        # Sentence-split and accumulate up to MAX_PARA_TOKENS.
-        sents = re.split(r"(?<=[.!?])\s+", p)
-        cur = ""
-        for s in sents:
-            if not s.strip():
-                continue
-            candidate = (cur + " " + s).strip() if cur else s
-            if _approx_token_count(candidate) > MAX_PARA_TOKENS and cur:
-                final.append(cur)
-                cur = s
-            else:
-                cur = candidate
-        if cur:
-            final.append(cur)
-    return final
 
 
 def _split_sentences(text: str) -> list[str]:
