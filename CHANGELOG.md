@@ -7,6 +7,602 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 Unreleased changes accumulate as fragments in [`changelog.d/`](changelog.d/) (one `<slug>.md` per PR). Run
 `python3 tools/assemble_changelog.py --version X.Y.Z --date YYYY-MM-DD` to cut a release section from them.
 
+## [2.0.0] - 2026-12-18
+
+### Added
+
+- `references/aic-model-family-signatures.md`: a candidate catalogue of AI-prose tells keyed to the model family or revision pass that produces them, from a three-vendor reader round robin on one Victorian-pastiche chapter checked against four public-domain Victorian authors. Each tell gives its mechanism, a quote-free signature (a regex where one works), rates against the human maximum, when it is earned and an invented example. It lists the popular tells (em-dash, triad, "as if", correctio, explicitation) that are period habits in that register. `aic-flags.md` gains a pointer section and a Victorian-pastiche calibration note. The nine AIC families are unchanged.
+
+Calibration spec for the ArgScope argument measures (fleet card CAM-06-CAL), in `specs/argscope-calibration.md`. It replaces the never-committed `.argscope-spec/argscope-calibration-SPEC.md` that the register-baseline YAML and loader cite.
+
+- **Label calibration first:** two-family labeler agreement, how adjudication resolved disagreements, measure sensitivity per work, and a blind human audit of agreed units, with pre-registered pass thresholds per register.
+- **The C0 to C3 ladder** for register rows, with the six integration gaps the audit surface must close before C1 to C3 can be read.
+
+Spec only; nothing is built. The register-baseline YAML header now points to the spec instead of restating its schema.
+
+**`book_scale_coherence_audit` — token statistics at book scale (Spec 85 M1, VP-BOOK-1).** A new
+stdlib `smoothing_diagnosis` tool after Nhek, Biancolillo and Defenu (arXiv 2612.06971), who found
+that token statistics separate generated from human books (Heaps exponent most strongly, then
+vocabulary size, Zipf exponent and the median repeat gap) while scaling and entropy-rate
+descriptors do not. It reports the token inventory (vocabulary size, type-token ratio, hapax
+shares, Zipf and Heaps exponents with fit R-squared), token recurrence (repeat gaps, burstiness,
+gap-bin entropy) and plug-in conditional entropies of order 0 to 4, each as `{value, status}`, with
+undefined values left null and undersampled orders marked. `--reference-dir` truncates each
+reference to the target's token count and gives the target's position and percentile (20
+distinct references at least; copies of the target and duplicate references are left out
+with a warning; references stream one file at a time; a declared tokenizer mismatch is refused).
+Positions compare the whole target with prefixes of longer references, the kit's own method, so
+they are not comparable with the paper's IQR offsets. `--cache-dir` and `--resume` make
+long reference runs recoverable unit by unit, with progress on stderr. Texts under 750 words are
+refused (`text_too_short`); results carry a scale band (`short`, `long_form`, `book`). The default
+`wordpunct-v1` tokenizer needs nothing; `--tokenizer cl100k` (the paper's) needs tiktoken.
+Descriptive only: no authorship, AI/human or quality call. The semantic lens (Spec 85 M2) follows.
+
+Draft build contract for CBK-3, in `specs/cbk-3-explicit-baseline-eligibility.md`.
+- **Rule:** an identity baseline is built only from rows that explicitly declare `corpus_role: identity_baseline`.
+- **Where it applies:** general_imposters loading, selection and `run_gi`, which guards programmatic callers, and author_corpus_export document rows.
+- **Unchanged:** profiling defaults, which are kept, and the register-isolation guard.
+- **Tests:** synthetic regressions are named.
+
+Spec only; no behavior changes until the build.
+
+- `lapd_audit` measures raw alignment imprint and its information-weighted
+  discrepancy under a matched base and aligned model pair. It reports
+  uncalibrated measurements with optional per-position contributions.
+  The stdout dispatcher now preserves valid exit-3 contract refusals.
+- `lapd_audit` adds SmolLM2-360M and Qwen2.5-0.5B pairs and
+  `--local-files-only`. The hardware harness can measure a cached pair
+  separately with `--phase lapd`.
+
+**`pov_voice_profile --no-spacy`.** Skips the POS and dependency feature families, as
+`voice_profile --no-spacy` already does, so the surface runs without spaCy or its model.
+
+**`text_distortion_distance` — Stamatatos text-distortion distance to a baseline (VP-TD1).** A new
+stdlib `voice_coherence` tool after Stamatatos (2017): it masks every word outside the shared
+function-word list (or the baseline's top-k words), letter by letter (`dv-ma`, default) or one
+asterisk per word (`dv-sa`), keeps punctuation, and compares character 3-gram profiles of the
+masked target and baseline, pooled and per target document. The default metric is Burrows-style
+Delta (mean absolute z against the baseline documents, three or more needed), because raw cosine is
+swamped by the commonest masked n-grams; `--metric cosine` (and baselines under three documents)
+use cosine to the pooled baseline. With three or more baseline documents it adds a leave-one-out
+spread and a target percentile, and it lists the masked n-grams that differ most. Baseline documents identical to a target are excluded, and the baseline word floor applies after that exclusion. It abstains
+(`text_too_short`) below 300 target or 1,000 baseline words. Descriptive only: not an authorship or
+AI-provenance call. It completes voiceprint's coverage of the four-measure style panel
+(function-word Delta, text distortion, POS n-grams, surface features).
+
+Planning spec for a usable offline Voiceprint app (fleet card VP-APP-1), in `specs/vp-offline-app.md`.
+
+- **First workflow:** "does this draft still sound like me?", against a local baseline.
+- **Tiers:** alpha, optional, future and not-offline, by product scope, with readiness tracked separately.
+- **Minimum alpha requirements:**
+  - LuAR: LUAR-MUD, Apache-2.0, about 330 MB.
+  - Surprisal: TinyLlama 1.1B, Apache-2.0, about 4.4 GB.
+  - LAPD: required for alpha but blocked pending capability registration, verified weights/licensing and offline acceptance. Not implemented or available; not deferred to Future.
+- **Install:** routes using model packs verified by sha256, plus a hardware measurement protocol (unmeasured here, since no model runs are authorized).
+- **Acceptance:** disconnected real-model acceptance.
+- **Packaging:** three options compared, with decisions listed for the owner.
+
+Nothing is built.
+
+**`book_scale_coherence_audit` — semantic lens (Spec 85 M2, VP-BOOK-1).** A new module,
+`book_scale_semantic_lens.py`, measures how far a long text's meaning keeps moving, after Nhek,
+Biancolillo and Defenu (arXiv 2612.06971, S2.3). The text is cut into non-overlapping windows of
+2,048, 8,000 and 40,000 characters (a trailing window under half the scale is dropped and counted in
+`dropped_tail_chars`). Each window is embedded as equal sub-windows of at most 1,024 characters, and
+the window vector is the L2-normalized mean of the L2-normalized sub-window vectors, so every
+sub-window weighs the same whatever the embedder. From the window cosine matrix, each scale reports
+`global_similarity`, `novelty` (one minus a window's largest similarity to any earlier window:
+series, mean, final, quartiles), `similarity_to_past` and `local_flow`. A scale with fewer than 8
+windows reports `below_window_floor`. When no requested scale reaches 8 windows, or the text is
+under 750 words, the run is refused (`text_too_short`); the word floor binds the paragraph lens too.
+`--scale paragraph` adds an exploratory paragraph lens. Its windows come from the paragraph splitter
+`semantic_trajectory_audit` uses, now registered as the text primitive `split_paragraphs_trajectory`,
+applied to the raw text, then normalized. Each row
+gives the window's character offsets in the normalized text and names its most similar earlier
+window, the block counts the blank-line paragraphs, and the results list the five windows most
+similar to an earlier one, with no threshold and no restatement call.
+`--reference-dir` truncates each reference to the target's character count and, as the token lens does, leaves out copies of the target and duplicate references. It gives the target's
+position and percentile when there are at least 20 references (with fewer, none is embedded), and it
+refuses a `reference.json` whose `embedder` differs from the run's, lacks `model_id`, or carries
+unknown keys. `--cache-dir` (which needs `--revision` pinned to a full commit SHA) and `--resume`
+work unit by unit, as in the token lens. The cache binding adds the embedder's model id, revision
+and resolved dtype, and a resumed entry must have every field a fresh block of its status and scale
+has, with finite descriptors (or null below the window floor). A start line and one progress line per unit go to
+stderr, and SIGINT or SIGTERM leaves no partial entry and exits 130. A failure inside the embedder
+is an `internal_error` envelope, and a model that cannot be found is `bad_input`; error messages
+name the failed step and exception type, never the text, a reference file name or a cache binding.
+An error in the lens's own code keeps its traceback. A sub-window longer than the loaded model reads
+is refused before encoding, since sentence-transformers would cut its tail silently (the `minilm`
+alias, 256 tokens, is too short for 1,024-character sub-windows). Whether the backend
+reproduces the paper embedder's last-token pooling (Spec 85 open question 2) is unverified. What
+both lenses share (normalization, scale bands, reference positions, the unit cache, the errors) moves
+from `book_scale_coherence_audit.py` into the library module `setec.core.book_scale_common`, so the
+lens imports no other surface. The module has its own CLI for now (`--scale`,
+`--model`, `--revision`, `--dtype`, `--device`, plus the reference and cache flags). Wiring
+`--lens semantic` into `book_scale_coherence_audit.py` is a later step. Needs numpy and
+sentence-transformers. Descriptive only: no authorship, AI/human or quality call.
+
+Design spec for optional remote GPU on Google Colab (fleet card VP-COLAB-1), in `specs/vp-colab-remote-gpu.md`.
+
+- **Modes:** offline (default), hermetic (tests) and remote (opt-in) stay separate; no local scoring path ever goes remote and the offline acceptance bar is unchanged.
+- **Route:** a user-started Colab notebook for v1. The Google Colab CLI, Colab Enterprise and other GPU hosts are compared and left as follow-ups.
+- **Jobs:** `surprisal_audit` first, then `binoculars_audit`; local stays preferable for small models, short inputs, cheap tools and private text.
+- **Handoff:** a readable job bundle with pinned model revisions and explicit dtype, consent recorded at pack time, labeled results checked on import by a validator that requires each tool's own result fields, and a public-domain parity check with field-by-field criteria before ship. Protected folders are refused by resolved path, and the spec states that hard links and copies outside them are not caught.
+- **Shared section** with the APODICTIC remote model server design (AP-REMOTE-1).
+
+Nothing is built.
+
+- VP-COLAB-1 M1 adds an optional attended Colab notebook and
+  `tools/setec_remote.py` for consent-gated local packing, resumable GPU
+  scoring, validated import and offline parity comparison for
+  `surprisal_audit`, `binoculars_audit` and `lapd_audit`. Only synthetic and
+  public-domain inputs are eligible. GPU parity remains unverified.
+
+- VP-APP-1 (feat) adds normalized stdout dispatch and an R5 fixture for
+  `surprisal_audit`. The `voice_fingerprint` CLI supports revision pinning
+  and cache-only loading.
+- The desktop app verifies pinned sizes and SHA-256 digests for LuAR,
+  TinyLlama and the LAPD Qwen pair. It checks LuAR custom code before
+  execution. A local macOS assembler accepts a prepared Python runtime.
+  Distribution signing and disconnected alpha acceptance remain pending.
+
+**Relocatable Python runtime and third-party notices for the desktop app (VP-APP-1).**
+`desktop/scripts/stage_python_runtime.py` stages the pinned python-build-standalone
+CPython 3.12.16 build (SHA-256 checked) for macOS arm64 or Windows x64 and installs
+the core requirements, `en_core_web_sm` and the model tier (torch, transformers,
+einops; `desktop/requirements-models.txt`) with that interpreter. `package_macos_app.py`
+gains `--stage-python` and `--licenses`. `desktop/scripts/third_party_licenses.py` writes
+`THIRD_PARTY_LICENSES.txt` and CycloneDX SBOMs for the Rust crates (cargo-about,
+cargo-cyclonedx), the CPython build and its bundled libraries, and every installed
+Python package. The assembler no longer copies the plugin's `tests/` tree
+(7.9 MB of fixtures whose paths overflow Windows' 260-character limit). The shell now runs the sidecar with `-B` so a signed bundle is never
+written to, a nonempty `SETEC_PYTHON` now overrides the bundled runtime, and the desktop crate declares `GPL-3.0-or-later`.
+
+- VP-APP-1 (feat) adds an offline Tauri desktop scaffold with a Python
+  sidecar, local pack inventory and SHA-256 checks, question-based tool
+  selection, and separate measurements, warnings, claim limits and explanations.
+  Alpha acceptance is pending.
+
+- Offline handbook builder, local search, two reading chapters, capability and signal links, and a coverage gate. The evidence page identifies worked examples still needed. Updated the setup notes for `surprisal_audit`, `voice_fingerprint` and `cosine_explanation` and corrected glossary definitions. No change to scoring or app availability.
+
+The first offline handbook entries (VP-HBK-1), as draft Markdown in `docs/handbook/`.
+
+- **Entries:** surprisal (`surprisal_audit`) and LuAR style embeddings (`voice_fingerprint`), on the nine-section template from `specs/vp-offline-handbook.md`.
+- **Worked examples** are real runs on public-domain text, and their envelopes are in `docs/handbook/examples/`:
+  - surprisal: TinyLlama on the *Pride and Prejudice* opening and *Federalist* No. 10;
+  - LuAR: *Federalist* papers, in all three modes, with the public-domain input files the runs used in `docs/handbook/examples/federalist_luar_inputs/` and the commands to rerun them.
+- **The first draft's illustrative surprisal example** is kept, marked superseded.
+- **Concepts pages** (`docs/handbook/concepts/`): five pages of signal-level teaching adapted from the maintainer's signals primer, with every number checked against the shipped code or glossary, and the glossary-versus-code disagreements stated.
+- **`BUILD-PLAN.md`** lists the remaining gaps and the discrepancies found between the cards, glossary, scripts catalog and code.
+
+No code, card or behavior changes.
+
+Planning spec for an offline stylometry handbook in the Voiceprint app (fleet card VP-HBK-1), in `specs/vp-offline-handbook.md`.
+
+- **Sources:** it inventories and reconciles the existing ones. The capability cards are authoritative for tools and the glossary for signals. The private primer is not published without the owner's ruling.
+- **Entries:** one per public tool, under a nine-section template that renders metadata from the cards.
+- **Tiers:** alpha, optional, future and not-offline, matched to what the app ships.
+- **Packaging:** offline HTML with a local search index, capability-id anchors and a coverage check.
+
+Nothing is written or built.
+
+- VP-APP-1 hardware measurement (decision 4). `tools/vp_hw_measure/` is a resumable harness that measures the alpha tools that exist today (`voice_fingerprint`, `surprisal_audit`, `voice_distance`, `punctuation_cadence_audit`) at 1,000, 5,000 and 20,000 words, three repeats, CPU only and on an accelerator, with peak RAM, peak GPU memory and bare model-load timings. It runs one process at a time with RAM guards, cooldowns and a thread cap. LAPD is recorded as blocked and nothing stands in for it. The Hardware section of `specs/vp-offline-app.md` now carries the Code-PC measurements (Windows x86, RX 7900 XT) and the Code-Mac measurements (Apple M3; LuAR fails on MPS, so it was measured on the CPU there), and lists what is still needed: LAPD, a fix or CPU fallback for LuAR on MPS, and an optional true cold start. A rerun into an existing output folder is refused when its inputs, scripts, cached model snapshots or package versions (read in each interpreter the cases use), thread cap or CPU interpreter changed, so one folder never pools two configurations.
+
+- `scripts/vp_offline_prototype.py` (VP-APP-1 prototype; spec `specs/vp-offline-prototype.md`): one command takes a baseline folder and a draft, runs the parent spec's first-workflow tools unchanged (`voice_fingerprint` with LuAR, `voice_distance`, `punctuation_cadence_audit`, then `explain.py` on each envelope) with Hugging Face offline mode forced, and writes the envelopes, a `run.json` record and a plain-language `report.md` with the measurements, warnings, claim licenses and a fixed limits section. It computes no measurement and no combined score, and it is not alpha acceptance: surprisal and LAPD are not run.
+
+**`period_ruler` — conformal period-register ruler (Chronologic design, VP-RS1).** A new
+`period_register` surface that measures how far a set of generated passages, each written for a
+target year, sits from real prose of those years. It ports the scoring layer of Chronologic-EN
+(arXiv:2609.23178, MIT): every candidate becomes a percentile against real reference passages in
+the same log-length bin and within ±10 years of its target year, on a date channel (residual of
+the date model's mean year) and an authenticity channel (P(synthetic)). The set is summarised by
+the W1 distance of its date percentiles from uniform and by its mean authenticity percentile, each
+beside a noise floor of 2,000 leave-one-group-out pseudo-models drawn from the reference, with
+0-100 `period_fidelity` / `authenticity_fidelity` scores and their null intervals. The real
+instruments are the released `chronologic/chronologic-date-deberta` (T=1.0551) and
+`chronologic-authenticity-deberta` checkpoints behind a lazy torch/transformers import; rows that
+already carry scores, or a `--score-cache`, run model-free and the cache resumes an interrupted
+scoring run. Validator only: not a reward, not a passage-level detector. The primary channel is the **architecture band** (the p22 panel: Fable's Score A with GPT
+Pro's amendments). It cuts candidates into complete 500-800-word scene windows and reads Spec
+99-style syntax features as percentiles against real windows matched on length, dialogue share
+and narrative mode: in-band share (10th to 90th percentile), signed displacement so an overshoot
+reads as over rather than better, per-feature readings, an energy distance against a
+work-disjoint human-vs-human band, and a stdlib degradation veto whose windows count as failures.
+Date and authenticity are reported as secondary diagnostics. It parses with spaCy
+`en_core_web_sm`, or reads `architecture_features` precomputed on each row. Scene windows never
+exceed the maximum (a run that cannot meet both bounds is dropped and reported), and the
+architecture null draws follow the candidates' full length, dialogue and mode profile.
+
+**`voice_fingerprint` — STAR style encoder (VP-RS3).** `--model star` selects
+`AIDA-UPM/star` (Huertas-Tato et al., arXiv:2310.11081), the style-embedding scorer that the
+2026 author-style-transfer papers report, so our numbers can sit beside theirs. It loads through
+the same seam, dependency gate and envelope as StyleDistance, embeds with `pooler_output` (STAR
+was trained through its pooler) at up to 512 tokens, and carries its own content-control caveat.
+The weights card and code repository declare no license; STAR loads for private research use and
+its caveat names the missing license. The default encoder and every existing envelope are
+unchanged.
+
+**`phrase_overuse_profile` — over-represented phrase profile vs a human reference (VP-RS4).** A
+new stdlib `formulaicity` tool that ports the profiling half of Antislop (arXiv:2510.15061, MIT):
+it counts word n-grams (default 2 and 3, never across sentence punctuation) in a target corpus and
+a human reference, and lists the n-grams the target uses more often, ordered by an add-half
+smoothed frequency ratio, with counts, per-million rates and Dunning G2. N-grams must appear at
+least 3 times and in 2 target documents; function-word-only n-grams are dropped by default. It
+abstains (`text_too_short`) when the reference has fewer than 20,000 word tokens. Descriptive
+only: not an AI-provenance call.
+
+**`meaning_preservation` — MIS and SBERT meaning-preservation reads for rewrite pairs (VP-RS5).**
+A new `craft_restoration` tool that scores each (source, rewrite) pair with the Mutual
+Implication Score (`s-nlp/Mutual_Implication_Score` through the `mutual-implication-score`
+package, loaded at run time; the weights are CC BY-NC-SA 4.0, are not vendored, and the license
+is carried in the output) and with sentence-embedding cosine through the shared embedding backend
+(default `mxbai`). It reports per-pair values and per-channel mean, median, minimum and quartiles,
+drops a channel whose model cannot load with a warning, abstains (`missing_dependency`) only when
+no channel loads, and warns when a pair is long enough to be truncated at 512 tokens.
+
+**`period_lm_contrast` — period-LM vs modern-LM likelihood contrast (VP-RS6).** A new
+`period_register` tool that scores each passage in bits per UTF-8 byte under a period-trained LM
+and its modern-trained twin and reports the contrast (negative means the period LM finds the
+passage easier), with mean, median, the share of period-easier passages and a seeded bootstrap
+interval, plus a candidate-minus-reference gap when real period passages are given. The default
+pair is the Apache-2.0 talkie-lm 1930 and talkie-web 13B bases, which ship custom model code and
+so need `--trust-remote-code`. The typewriter-ai 1913 7B base declares no license; it loads for private
+research use and the envelope carries a license warning. Precomputed scores run
+model-free, and `--score-cache` resumes an interrupted GPU run. Cached scores are keyed by
+model, scoring policy and `--max-tokens` (reported as `scoring_context`), and a run whose rows are
+all cached loads no model. The twins are loaded one at a time, so peak GPU memory is one 13B model.
+
+Planning spec for offline Voiceprint explainer videos (fleet card VP-VID-1), in `specs/vp-explainer-videos.md`.
+
+- It inventories existing media and proposes an alpha set: orientation, LuAR style embeddings, and surprisal, with LAPD waiting until it is a registered capability.
+- It groups the rest of the arsenal into nine later lessons.
+- It sets public-domain and synthetic examples, captions and transcripts, offline playback and a per-video claims ledger.
+- It lists production, licensing and distribution decisions for the owner.
+
+Nothing is produced.
+
+- `zero_shot_provenance_read` (new surface `zero_shot_provenance_read`): one frontier reader's zero-shot provenance account of a single text, using the prompts of *Frontier models need only one text to unmask its human or AI author* (arXiv:2611.26216), vendored verbatim with their MIT license under `references/unmasking-authors-prompts/`. `--task ideas-prose` reports the reader's stated AI share and label for the ideas and for the prose with the evidence it cites; `--task which-model` reports the model and lab it names with its stated confidence. Every cited quote is checked against the target. A saved answer's prompt provenance is recorded as unverified, or as operator-attested when `--prompt-sha256` matches the rendered prompt that `--emit-prompt` printed (a mismatch is refused); the answer's own origin is never verified. Run it free by rendering the prompt (`--emit-prompt`) and passing a saved answer (`--response`), or send it to an Anthropic reader (`--reader anthropic`), whose lab `--reader-lab` cannot override. `--generator-lab` (a lab or model-family name such as `anthropic`, `claude`, `gpt` or `gemini`; an unknown name is an error) refuses a reader from a lab that wrote or edited the target. No verdict and no 0.5 cut; naming a human author (the paper's RQ3) is not wired.
+
+### Changed
+
+**Hermetic stub mode refuses model-backed surfaces at the dispatcher (CB-6).** With
+`setec_hermetic_backend=stub`, `setec_run` refuses a surface whose *required* dependencies include
+`torch`, `transformers` or `sentence_transformers`. It answers with a `missing_dependency` envelope
+that names the mode, whether or not those modules are installed. Surfaces that use them only as
+optional dependencies are not covered (spec §2). The zero-install gate now has cases for
+`pov_voice_profile`, `binoculars_audit` and `voice_fingerprint`, so `PENDING_CONSUMERS` is empty.
+
+Require a declared `corpus_role` wherever an identity baseline is built (CBK-3,
+`specs/cbk-3-explicit-baseline-eligibility.md`). A manifest row with no
+`corpus_role` is no longer read as `identity_baseline` by the baseline builders:
+
+- `general_imposters` keeps a missing role as missing when it loads a manifest,
+  so its candidate pool holds only rows that declare `identity_baseline`.
+  `run_gi` raises `ValueError` (counts only) when a caller passes a candidate
+  without a declared `identity_baseline` or an impostor without a declared
+  `impostor`.
+- `author_corpus_export` refuses a `document_local` manifest row with no
+  `corpus_role`.
+- `prepare_author_document_adapter` refuses a `pre_ai_human` source row with no
+  `corpus_role` before it stamps or attests anything.
+
+To resolve a refused row, declare its role in the manifest under owner review
+and rerun. A corrected `document_local` source manifest goes back through
+`prepare_author_document_adapter` for a fresh attestation. Profiling is
+unchanged: `manifest_validator` still counts a role-less row as
+`identity_baseline` in its warnings and statistics.
+
+- Require changelog coverage, fragment validity and calibration-readiness freshness in local preflight rather than separate hosted invocations. Hosted capability/source and producer-fixture drift, behavioral tests and native checks remain in place.
+
+Move deterministic adversarial fixtures into `setec.surfaces`, retaining every implementation byte and the historical CLI/module alias. Keep the existing separation check on the actual implementation; preserve all transform, RAID, manifest and provenance behavior. No dependency inversion or model-loading change.
+
+Move the complete owner-corrections, author-registry normalization and document
+adapter implementations into `setec.surfaces`, preserving historical launchers,
+scripts-root helper resolution, synthetic acceptance coverage and existing private
+input, publication, provenance and exact-byte policies.
+
+- `calibration_survey`: move its implementation into `setec.calibration`,
+  retaining the historical CLI/import alias and existing calibration helpers.
+  Explicit spawn coverage protects the survey pool across the relocation.
+  GX-A2 / B15 packaging-only change (chore, PATCH).
+
+Relocate the contract-fixture generator into `setec.surfaces`, preserving its script-root resources and generated envelopes. Keep the historical CLI/module alias and preserve the existing generator layering exception through the already verified launcher mapping. No normalization, serialization, golden content or CI policy change.
+
+Move the complete `diveye_signals`, `passage_source_population_commitment`, and
+`passage_lineage_crosswalk` libraries into `setec.core`. Permanent aliases keep
+legacy imports, shared module state and lineage pickle lookup working without
+installation. Implementations, producer/tokenizer bindings and privacy rules
+are unchanged.
+
+Move the complete external-mirror prompt builder and distance worker into
+`setec.external_mirror`, preserving historical helper launchers and workflow
+defaults. Prompt manifests retain executing-builder provenance and explicit
+overrides; distance metrics, optional-backend behavior and scripts-root helper
+resolution remain unchanged.
+
+Relocate the complete `external_mirror_workflow` implementation into
+`setec.external_mirror`, retaining its historical nested launcher and all
+four stay-put helper defaults. Preparation, status, scoring and evidence
+outputs keep their existing behavior; no provider or metric change.
+
+Move the optional Brysbaert fetcher into `setec.surfaces` with its historical
+launcher and unchanged opt-in acquisition/conversion behavior. Resolve its
+default output through the existing plugin data path so the fetcher and loader
+continue sharing the same install location and validation floor.
+
+Relocate the complete Gmail metadata locator-map utility into `setec.surfaces`,
+preserving its historical launcher, strict sidecar join, private output checks,
+no-prose-read contract and exclusive read-back-verified publication.
+
+Relocate the whole image-conjunction detector into `setec.surfaces`, retaining
+its historical launcher and scripts-root helper resolution. Keep optional-data
+and model availability, thresholds, density outputs and existing audit consumers
+unchanged.
+
+Move the complete iMessage review-burst composer into `setec.surfaces` with its
+historical launcher and unchanged burst bytes, source/configuration bindings,
+private publication and outward receipt boundaries. Durable publication remains
+macOS-only; unsupported hosts refuse before accessing source or output paths.
+
+Move the complete `meaning_preservation` implementation into `setec.surfaces`
+with its permanent legacy launcher. Lazy MIS/SBERT loading, channel warnings,
+model-free abstention, truncation and license limits remain unchanged.
+
+Relocate the synthetic Gmail/iMessage fixture builders behind their historical
+script/module aliases. Small main-entry adapters retain each original print
+and build call through the existing launcher contract. Fixture constants,
+content, SQL, default locations and explicit destinations remain unchanged.
+No checked-in fixture or acquisition/privacy policy changes.
+
+Move the existing internal mirror-use guard into `setec.surfaces` with its
+historical launcher. Preserve all evaluation, quote-sidecar, threshold, privacy
+and closed CLI behavior; convert its named test loader to a canonical import.
+This relocation creates or restores no runtime or CI guard.
+
+Relocate the oracle comparison reporter into `setec.oracle`, keeping the
+historical script/module alias and all CSV/report paths under `scripts/oracle`.
+Retain the complete report, numerical comparisons, caveats and missing-input
+behavior. Extend the existing exact nested-launcher recognizer to `oracle`;
+no formula, corpus, R dependency, capability or CI policy changes.
+
+Relocate the Oracle SETEC exporter into `setec.oracle`, keeping the historical
+script/module alias, fixture and results locations, parse TSVs and R interchange.
+Retain all numerical formulas, selected-feature denominators and optional
+parser behavior; no model, dependency, capability or CI policy change.
+
+Move passage Consumer Authority into `setec.surfaces` with its historical launcher.
+Default admission keeps profile, tokenizer data and verifier resources at the
+scripts root while binding the actual executing package-builder bytes. Explicit
+injected adjacency retains its own builder fixture. Checked reads, unresolved
+mint refusal, platform order and terminal source-commitment refusal are unchanged.
+No authority profile is minted or ratified by this relocation.
+
+Relocate the synthetic PDF fixture builder behind its permanent historical
+script/module alias. Generated PDFs retain their historical adjacent paths.
+Admit only this deeper fixture family through the existing exact launcher
+contract. ReportLab remains optional, and generation, metadata and drawing
+behavior stay unchanged; no committed PDF or project dependency changes.
+
+Move the complete `period_lm_contrast` implementation into `setec.surfaces`
+with its permanent legacy launcher. Precomputed and cached BPB scoring,
+context-bound cache identity, sequential model lifecycle and license/remote-code
+consent behavior are unchanged.
+
+Move the complete `phrase_overuse_profile` implementation into `setec.surfaces`
+with its permanent legacy launcher. Phrase counting, smoothing, ordering,
+reference-size abstention and descriptive claim limits are unchanged.
+
+Relocate the complete reconstructibility probe-set builder into `setec.surfaces`
+behind its historical launcher. Preserve actual executing-source identity and
+checkpoint drift refusal; the relocated implementation has its own builder hash
+and revision. Native publication remains Darwin-only, with unsupported-platform
+refusal before private access.
+
+Root the tracked-source Git pathspec at the repository top level. The previous
+repository-relative lookup ran from the source subdirectory and incorrectly
+refused the clean tracked builder. Dirty, untracked or changed producer identity
+continues to fail closed.
+
+Move the complete `evidence_pack` and `explain` report renderers into
+`setec.surfaces` with their permanent historical launchers. Preserve Explain's
+scripts-root label lookup and both tools' existing report content, licensing,
+formatting, warnings and input/output behavior.
+
+Recognize the documented no-TASK launcher in the existing layering admission
+check, while retaining exact launcher matching and rejecting unsupported TASK
+declarations.
+
+- `shard_runner`: relocate into `setec.calibration` with a permanent legacy
+  CLI/import alias. Existing calibration helpers and the mutable task registry
+  keep their identities; copied-plugin checks cover registration, lazy back-
+  imports, spawned workers and completed-state reuse. GX-A2 / B15 packaging-only
+  change (chore, PATCH).
+
+- `train_xgboost`: relocate its implementation to `setec.replication` while
+  preserving the old CLI/import alias, helper identities and lazy optional
+  dependencies. GX-A2 / B15 packaging-only change (chore, PATCH).
+
+The iMessage atomic acquisition spec records the owner's 2026-11-05 ruling on mixed text with object-replacement markers.
+- **Prose:** U+FFFC is stripped from usable sender text, and nothing else changes.
+- **Attachments:** recorded separately, in a sidecar `attachment_evidence` object.
+- **Unchanged:** attachment-only messages stay excluded, and legacy behavior is unchanged.
+- **Scope:** spec text only. No code change and no re-import.
+
+**`argument_certainty_calibration` and `cross_doc_argument_consistency` are now consumer surfaces for apodictic (R1 bundle).** Both fragments list `apodictic` in `consumers`, carry `json_delivery: stdout` and `min_setec_version: "2.0.0"`, and replace the prose `inputs` mapping with typed `inputs[]`: the first requires `--target` in the consumer contract (the positional path still works but is outside the group, so a consumer's group check stays honest) and a `required_groups` entry covers the `--reference-dir` / `--reference-manifest` choice on the second. `setec run <id> --json` now dispatches both. On stdout, both surfaces now emit ASCII-escaped JSON (the parsed envelope is unchanged), so `setec run` no longer fails on native Windows, where the child's stdout is cp1252. `--out` files stay UTF-8.
+
+Both surfaces get R5 golden envelopes in `references/contract_fixtures/`, built by `gen_contract_fixtures.py` through each surface's own `compose_envelope` and deterministic mock judge, using the committed test fixtures. `gen_contract_fixtures.py --write` now writes LF on Windows; before, it rewrote every `-text` golden with CRLF.
+
+`setec run` now passes through a stdout surface's own structured refusal when the script exits nonzero (for example `text_too_short` on a short document), instead of turning it into `internal_error`. The dispatcher's version-floor check now uses the shared client's `meets_floor`, so a prerelease of the floor release (`2.0.0-rc.1` against `2.0.0`) no longer passes, matching the consumers.
+
+**The surprisal tier now accepts transformers 5.x.** `requirements-surprisal.txt`
+allows `transformers>=4.40,<6` and `tokenizers>=0.20,<0.24`. On native-Windows ROCm,
+transformers 4.x fails at import because that torch build has no
+`torch.distributed`; 5.x loads. On Apple silicon, transformers 5.27.1 reproduced
+4.55.4's `voice_fingerprint` (LuAR), `surprisal_audit` and `lapd_audit` outputs
+exactly, and CPU `lapd_audit` scores on Code-PC were bit-identical across 4.55.4
+and 5.8.1.
+
+**`period_ruler`: the architecture noise floor now includes between-author variation (VP-RS1).**
+The first qualification read showed real windows from held-out authors reading beyond reference
+noise, because every pseudo-model was an average over all reference sources and the
+leave-one-out percentiles excluded only the window's own work. When reference rows name an
+`author`, leave-one-out, the human-vs-human energy band and the pseudo-model nulls now block by
+author. Each pseudo-model is drawn from as many real sources as the arm has: its named authors
+when every candidate names one, else `--null-blocks` (default 1, so a generated arm is read as
+one voice). The block reports `null_blocked_by`, `null_sources_per_pseudo_model` and
+`null_sources_from`. Every pseudo-model window is re-ranked against the reference without any
+of the pseudo-model's chosen sources, the way the arm's windows are ranked. On synthetic authors
+whose offsets are five times the within-author spread, unseen 3- and 6-author arms read beyond
+noise in 0 of 20 seeds each (3 of 20 for 6 authors without the re-ranking).
+
+**`period_ruler`: the degradation veto is calibrated on unseen authors and reported beside the
+in-band share (VP-RS1).** The second qualification read found the veto dropping 16-23% of real
+held-out windows and counting them as out of band. The 4-gram repeat count and a now one-sided
+distinct-token-ratio cut (a rich vocabulary is not degradation) are set so reference windows,
+each with its author left out, are vetoed about 5% of the time. Vetoed windows leave the
+in-band share and displacement and are reported as `veto_rate`; an arm with every window vetoed
+has no in-band share and reads beyond noise. The block adds `null_veto_rate_interval_95` and the
+calibrated thresholds under `veto`.
+
+**`period_ruler`: excess vetoing reads beyond noise; uncalibratable ratio veto switches off;
+widened null draws exclude every source they drew from (VP-RS1, Codex review).** A veto rate above
+the pseudo-model null now reads beyond reference noise, so dropping degraded windows can never
+improve an arm's reading. When no distinct-token-ratio cut meets its budget the ratio veto is
+switched off with a warning, and the block reports `target_real_veto_rate` beside
+`achieved_real_veto_rate`. A pseudo-model whose thin cell widened to other sources re-ranks
+without those sources too. Reference rows passed in memory block by `author` when they name one.
+
+**`period_ruler`: noise is judged on the in-band share with vetoes counted as out of band, and a
+null with no source-disjoint reference fails closed (VP-RS1, Codex re-review).** The block adds
+`in_band_share_with_vetoes`; it, not the clean share, is compared with the pseudo-model floor, so
+vetoing an outlying window can never improve the reading even when a looping reference source
+lifts the null veto ceiling. When excluding a pseudo-model's sources leaves a window nothing to
+rank against, that rank is unavailable, and more than 5% of such draws stops the read.
+
+**`period_ruler`: W1 is judged veto-inclusively too (VP-RS1, Codex re-review rounds 3 and 4).**
+The block adds `w1_from_uniform_with_vetoes`, (1 - a) * W1(unvetoed) + a * 0.5 for a vetoed share
+`a` of ranks, which by convexity of W1 in the measure is at least the W1 the arm would have had
+with any ranks for those windows. Both noise statistics are now veto-inclusive, so a veto can
+never make a reading better.
+
+These are correctness fixes to a `heuristic` instrument. The architecture band is not qualified:
+the fifth qualification read (49 reference authors, 8 fresh held-out authors) failed the
+held-out and null-halves checks, so the band stays report-only.
+
+**`biber_features` — the real Neurobiber tagger is wired in (VP-RS2).** The standalone Biber
+panel no longer abstains unconditionally: with torch and transformers installed it loads
+`Blablablab/neurobiber` and tags the passage in model-card chunks (512 whitespace words, at most
+512 tokens). The 96 feature ids are now the checkpoint's own output labels (biberplus tags with
+the `BIN_` prefix, e.g. `BIN_VBD`, `BIN_NOMZ`), replacing placeholder ids that matched no model;
+the tagger refuses to run if the checkpoint's `id2label` ever differs. Each value is the mean
+per-chunk presence probability, with `detection_share` and `n_chunks` beside it. Without torch or
+the checkpoint the CLI still abstains with `missing_dependency`. New `--chunk-words` and
+`--device` options. `voice_distance` / `voice_profile` keep refusing `--include-biber` for now.
+
+### Fixed
+
+- Provision the synthetic iMessage Compose fixture with owner-private directories so the real Windows reader reaches the retained-row ordinal assertion.
+
+- Keep consumer-authority POSIX filesystem checks on supported hosts while preserving portable profile-refusal ordering and native non-POSIX refusal coverage. The production macOS/POSIX-only admission policy remains unchanged.
+
+- Run synthetic host-command and long-report-path fixtures with native shell
+  quoting and Windows path observation. Keep real host-valid Unicode/space path
+  journeys and POSIX newline-name journeys; add unconditional raw Git-path and
+  workflow-diagnostic checks without requiring Windows to create invalid names.
+  Make the POSIX in-place mutation fixture independent of timestamp tick timing.
+  Production transports, checkers, publication and platform policies are unchanged.
+
+- Enforce owner-private native Windows permissions throughout completed
+  `acquire_imessage_sent_atomic` run validation, retain safe file handles while
+  reading and report unsafe links or permissions through controlled refusals.
+  Create newly owned private native output nodes with protected permissions.
+  Preserve POSIX validation and the live-smoke receipt writer's platform limit.
+
+- Read strict source populations on Windows through retained native directory
+  handles and a read-only leaf descriptor, preserving metadata-first validation,
+  no-link identities and source-change refusals. Protect native SQLite recovery
+  databases and persistent rollback journals without changing user-parent ACLs
+  or truncating hot recovery data. Emit kept manifests and JSON reports as the
+  UTF-8/LF bytes required by the existing exact verifier; human summaries and
+  deduplication decisions are unchanged.
+
+- Verify synthetic authority-package publication and exact-prefix recovery on
+  Windows using retained native handles, strict owner-private permissions and
+  write/delete sharing denial. Preserve POSIX checks, synthetic admission and
+  false training/activation authorization fields; the final consumer CLI's
+  platform policy is unchanged.
+
+- Build passage-remediation privacy fixtures with real native private-node
+  constructors, exercise Windows staging/rename and held-handle refusals, and
+  preserve POSIX recovery checks and frozen artifact/receipt bytes. Emit unchanged
+  static CLI usage as UTF-8/LF bytes on Windows as well as POSIX. The import probe
+  now requires completely empty output without printing its own directory list.
+
+- Fix native Windows shard-worker identity checks with read-only process creation
+times, and serialize state updates with a real Windows byte-range lock. Keep
+unverifiable/reused-PID refusal and POSIX behavior. Use the supported abrupt
+process-stop route for Windows kill-all; Windows terminate-all remains abrupt
+and does not promise cooperative checkpoint flushing. Run existing concurrent
+claim/state tests with synchronized, spawn-safe workers on both platforms.
+
+Fix native Windows Gmail pipeline execution with real owner-only ACL validation
+and protected private creation for requests, logs, receipts, and acquisition
+output. Unsafe caller-provided state is refused without permission repair.
+Shared private writers retain deliberate hardening of owned output nodes,
+exact bytes, append/exclusive/truncate behavior, and atomic replacement. Gmail's
+generated README now uses the private writer on every supported platform.
+
+**`lapd_audit` defaults to fp32.** With `--surprisal-dtype auto`, CUDA and ROCm
+hosts loaded bf16 and `lapd_score` moved by 0.29 against fp32 on the same
+input. fp32 on a GPU matches CPU and Apple-silicon results within 0.0006, so
+fp32 is now the default; `auto`, `fp16` and `bf16` remain available.
+
+**Agent workflow.** This repository's build instructions now start new work in its own worktree from freshly fetched `origin/main` (fixes from the PR's fetched branch), push build branches, and stop and report when something the build did not create is in the way. They no longer allow a hard reset or any other cleanup that could discard uncommitted or unpushed work, and tagging no longer checks out and pulls local `main`.
+
+**`text_distortion_distance` reports non-UTF-8 JSONL input as `bad_input`.** A `.jsonl` target or
+baseline that is not valid UTF-8 now returns the `bad_input` error envelope instead of crashing
+with a traceback.
+
+**Offline comparisons and report metadata.** `voice_distance` includes measured
+zeros in its weighted average and returns a null weighted Delta with an
+unavailable band when no compared feature has estimable baseline variance.
+`punctuation_cadence_audit` withholds comparisons of empty distributions,
+reports zero observed sentence endings without inventing periods, and returns
+null for `comma_period_share` when there are no eligible internal marks.
+
+`surprisal_audit` and computed `cosine_explanation` runs now report input
+words separately from model tokens. The existing surprisal counters are unchanged.
+`explain` shows structured refusals. `vp_offline_prototype` checks claim limits,
+nests explanations under successful comparisons and directs LuAR users on
+Apple silicon to CPU when they request MPS. The `pov_voice_profile` card
+now documents `--no-spacy`.
+
+**`test_setup_launchd.py` passes on native Windows (CB-2).** The good-config fixture and the CLI
+dry-run test now build `python_bin` and `shard_runner` under `tmp_path` instead of POSIX-only
+literals, which Windows treats as rooted but not absolute. Command-builder tests get a stand-in
+uid where `os.getuid` is missing, execute-bit checks run only on POSIX, and the quote round-trip
+test expects the host's own path separators. Test-only; `setup_launchd.py` is unchanged.
+
+**The zero-install gate runs from macOS's default temp folder.** `tools/check_zero_install.py` now
+resolves its scratch root. macOS's temp folder (`/var/folders/...`) is a symlink to `/private/var`, so
+14 structural checks used to fail locally unless TMPDIR pointed under `/private/tmp`.
+
+Give the zero-install export fixture key a private Windows ACL. The bare-copy
+gate now gives its synthetic export key an owner-only Windows ACL, matching the
+exporter's existing test fixture. The real author_corpus_export privacy check
+and expected successful envelope stay unchanged. This repairs the native
+author-export fixture; Gmail pipeline's separate native failure remains open.
+
+### Removed
+
+- The restoration side of the plugin is gone: the `craft-restoration` and
+  `metric-targeted-restoration` skills, the `restoration_packet` surface (script, capability entry, golden and
+  tests), and the `rhetorical-countermoves.md`, `metric-targeted-restoration.md`
+  and `source-triage.md` references. setec-voiceprint now measures; it does not
+  write revision instructions. With them goes `setec_run_set`'s
+  `restoration_handoff` next-action key, replaced by `post_check_handoff`, which
+  carries only the `before_after_restoration` template.
+
 ## [1.133.0] - 2026-10-29
 
 ### Added
