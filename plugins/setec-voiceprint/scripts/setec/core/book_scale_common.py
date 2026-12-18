@@ -1,4 +1,4 @@
-"""book_scale_common.py — what the two lenses of book_scale_coherence_audit share (Spec 84).
+"""book_scale_common.py — what the two lenses of book_scale_coherence_audit share (Spec 85).
 
 The token lens (``book_scale_coherence_audit.py``, M1) and the semantic lens
 (``book_scale_semantic_lens.py``, M2) read a text through this module: the
