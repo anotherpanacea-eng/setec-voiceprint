@@ -59,6 +59,7 @@ EXPECTED_TASK_SURFACE = {
     "argument_decision_audit": "argument_decision_audit",
     "position_pair_register": "position_pair_register",
     "agd_move_scan": "agd_move_scan",
+    "book_scale_coherence_audit": "smoothing_diagnosis",
     "s5_distance": "voice_coherence",
     "gmail_author_pipeline": "voice_coherence_acquisition",
     "argument_certainty_calibration": "argument_calibration",
