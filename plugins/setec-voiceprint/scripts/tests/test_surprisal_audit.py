@@ -704,6 +704,9 @@ class TestCli:
         assert payload["available"] is True
         assert payload["task_surface"] == "smoothing_diagnosis"
         assert payload["tool"] == "surprisal_audit"
+        assert payload["target"]["words"] == 3
+        assert payload["results"]["series_length"] == 100
+        assert payload["results"]["n_tokens_scored"] == 101
         # Backend identifier block lives under results.
         assert payload["results"]["backend"]["id"]  # full HF id resolved
 

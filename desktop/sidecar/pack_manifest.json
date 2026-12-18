@@ -1,0 +1,76 @@
+{
+  "luar_mud": {
+    "license": "Apache-2.0",
+    "approx_size": "330 MB",
+    "models": {
+      "encoder": {
+        "repo": "rrivera1849/LUAR-MUD",
+        "revision": "f1db50251805ed69b43cf4f72ea2f0e231f36a1c",
+        "files": [
+          {
+            "filename": "model.safetensors",
+            "bytes": 330061440,
+            "sha256": "443939bb2df7a31f73890e6013ae20021e1fffed47f6142fe813257e6501e63b"
+          },
+          {
+            "filename": "config.py",
+            "bytes": 701,
+            "sha256": "3488d731d381aeef5b61e8590d67b9cfbcabd59413bfc8d8cb18b3480146ed84",
+            "custom_code": true
+          },
+          {
+            "filename": "model.py",
+            "bytes": 8641,
+            "sha256": "02a9778526e9119c4a083e0f440c419cf793f2cffa97b0041e556b9488a259fd",
+            "custom_code": true
+          }
+        ]
+      }
+    }
+  },
+  "tinyllama_1_1b": {
+    "license": "Apache-2.0",
+    "approx_size": "4.4 GB",
+    "models": {
+      "scorer": {
+        "repo": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+        "revision": "59f6f375b26bde864a6ca194a9a3044570490064",
+        "files": [
+          {
+            "filename": "model.safetensors",
+            "bytes": 4400216536,
+            "sha256": "9dc1c1a8c6b29e153dea7aaf2ed6c4d242163489add0e7c14c23889745437be4"
+          }
+        ]
+      }
+    }
+  },
+  "lapd_qwen25_0_5b": {
+    "license": "Apache-2.0",
+    "approx_size": "1.98 GB",
+    "models": {
+      "base": {
+        "repo": "Qwen/Qwen2.5-0.5B",
+        "revision": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+        "files": [
+          {
+            "filename": "model.safetensors",
+            "bytes": 988097824,
+            "sha256": "88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342"
+          }
+        ]
+      },
+      "aligned": {
+        "repo": "Qwen/Qwen2.5-0.5B-Instruct",
+        "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+        "files": [
+          {
+            "filename": "model.safetensors",
+            "bytes": 988097824,
+            "sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
+          }
+        ]
+      }
+    }
+  }
+}

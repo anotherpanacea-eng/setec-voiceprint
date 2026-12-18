@@ -3,9 +3,7 @@
 
 Implements R5 of ``references/setec-normalized-entrypoint-spec.md`` §6.
 
-For every consumer surface (a fragment in ``capabilities.d/`` that carries
-``min_setec_version`` and lists at least one consumer — the nine apodictic
-surfaces plus the four setec-voicewright fitness surfaces) this module
+For every surface registered in SURFACE_BUILDERS this module
 produces ONE canonical ``schema_version: 1.0`` envelope and writes it to
 ``references/contract_fixtures/<surface>.json``.
 
@@ -754,6 +752,34 @@ def _build_general_imposters() -> dict[str, Any]:
     return m._build_envelope(result)
 
 
+def _build_surprisal_audit() -> dict[str, Any]:
+    from setec.contract.output_schema import build_output
+    from setec.core.surprisal_backend import DEFAULT_MODEL, SurprisalBackend
+    from setec.core.surprisal_report import output_fields, provisional_band
+
+    # Synthetic scores [2, 4, 2, 4, 3]. Use the production band, license and
+    # field selection without importing the CLI or loading the lazy backend.
+    summary = {
+        "mean_surprisal_bits": 3.0,
+        "sd_surprisal_bits": 1.0,
+        "variance_surprisal_bits": 1.0,
+        "min": 2.0, "max": 4.0,
+        "autocorrelation": {f"lag_{k}": None for k in (1, 2, 3, 5, 10)},
+        "skew": 0.0, "excess_kurtosis": -2.2,
+        "position_of_max": 1, "series_too_short_for_acf": True,
+    }
+    backend = SurprisalBackend(model_id=DEFAULT_MODEL, revision="<fixture>")
+    audit = {
+        "n_words": 4, "n_tokens_scored": 6, "series_length": 5,
+        "summary": summary, "top_k_tokens": [], "sliding_window": {"enabled": False},
+        "band": provisional_band(summary), "backend": backend.identifier_block(),
+    }
+    return build_output(
+        tool="surprisal_audit", version=VERSION_SENTINEL, target_path=Path("<fixture>"),
+        **output_fields(audit, task_surface="smoothing_diagnosis"),
+    )
+
+
 def _build_binoculars_audit() -> dict[str, Any]:
     import binoculars_audit as m  # type: ignore
 
@@ -1079,7 +1105,42 @@ def _build_gmail_author_pipeline() -> dict[str, Any]:
     )
 
 
+def _build_argument_certainty_calibration() -> dict[str, Any]:
+    from setec.surfaces import argument_certainty_calibration as m  # type: ignore
+
+    # Drive the REAL compose_envelope with the surface's own deterministic,
+    # marker-driven mock judge (no API) over the committed worked example.
+    target = SCRIPTS_DIR / "tests" / "fixtures" / "argument_calibration" / "worked_example.txt"
+    envelope = m.compose_envelope(target, judge_kind="mock")
+    if not envelope.get("available"):
+        raise RuntimeError(
+            f"argument_certainty_calibration contract fixture failed: {envelope.get('reason')}"
+        )
+    return envelope
+
+
+def _build_cross_doc_argument_consistency() -> dict[str, Any]:
+    from setec.surfaces import cross_doc_argument_consistency as m  # type: ignore
+
+    # The REAL compose_envelope with the mock judge over the committed focal
+    # document and two pool texts (one defended_time, one genuine tension).
+    # Pool entries are passed as (id, text, None) so no path enters the golden.
+    fixtures = SCRIPTS_DIR / "tests" / "fixtures" / "argument_consistency"
+    pool = [
+        (name, (fixtures / f"{name}.txt").read_text(encoding="utf-8"), None)
+        for name in ("pool_defended_time", "pool_genuine")
+    ]
+    envelope = m.compose_envelope(fixtures / "focal.txt", pool, judge_kind="mock")
+    if not envelope.get("available"):
+        raise RuntimeError(
+            f"cross_doc_argument_consistency contract fixture failed: {envelope.get('reason')}"
+        )
+    return envelope
+
+
 SURFACE_BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
+    "argument_certainty_calibration": _build_argument_certainty_calibration,
+    "cross_doc_argument_consistency": _build_cross_doc_argument_consistency,
     "author_corpus_export": _build_author_corpus_export,
     "gmail_author_pipeline": _build_gmail_author_pipeline,
     "variance_audit": _build_variance_audit,
@@ -1094,6 +1155,7 @@ SURFACE_BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
     "voice_fingerprint": _build_voice_fingerprint,
     "mimicry_cosplay_audit": _build_mimicry_cosplay_audit,
     "general_imposters": _build_general_imposters,
+    "surprisal_audit": _build_surprisal_audit,
     "binoculars_audit": _build_binoculars_audit,
     "argument_decision_audit": _build_argument_decision_audit,
     "position_pair_register": _build_position_pair_register,
@@ -1148,7 +1210,9 @@ def write_all() -> list[str]:
     written: list[str] = []
     for surface in surfaces():
         envelope = regenerate_surface(surface)
-        golden_path(surface).write_text(serialize(envelope), encoding="utf-8")
+        # newline="\n": the goldens are `-text` byte contracts (LF), and a
+        # plain write_text would emit CRLF on Windows.
+        golden_path(surface).write_text(serialize(envelope), encoding="utf-8", newline="\n")
         written.append(surface)
     return written
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""book_scale_coherence_audit.py — token statistics at book scale (Spec 84, M1 token lens).
+"""book_scale_coherence_audit.py — token statistics at book scale (Spec 85, M1 token lens).
 
 After Nhek, Biancolillo and Defenu, "Natural in form, artificial in meaning:
 AI writing at book scale" (arXiv 2612.06971). The paper compared about a
@@ -26,7 +26,7 @@ IQR, position = (x - median) / IQR, percentile). ``--cache-dir`` and
 Scale binds. Texts under 750 words are refused; 750 to 7,500 words is the
 ``short`` band, 7,500 to 75,000 ``long_form`` and 75,000 or more ``book`` (the
 paper's validated range). Passage-length reads and pseudo-books stitched from
-unrelated passages are outside the claim license. The semantic lens (Spec 84
+unrelated passages are outside the claim license. The semantic lens (Spec 85
 M2) runs from ``book_scale_semantic_lens.py`` until ``--lens semantic`` is
 wired here; both lenses share ``setec.core.book_scale_common``.
 
@@ -421,7 +421,7 @@ def run_audit(target: Path, *, tokenizer: str = "wordpunct-v1", reference_dir: P
     words = word_count(text)
     if words < MIN_WORDS:
         raise TextTooShort(f"target has {words} words, below the {MIN_WORDS}-word floor; "
-                           "per-passage reads are refused (Spec 84, scale)")
+                           "per-passage reads are refused (Spec 85, scale)")
     cache = UnitCache(cache_dir, resume)
     tokens = tokenize(text, tokenizer)
     n = len(tokens)
@@ -592,7 +592,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="target .txt file (one long text: a chapter, manuscript or book)")
     ap.add_argument("--lens", choices=LENSES, default="tokens",
-                    help="tokens (M1). The semantic lens lands with Spec 84 M2.")
+                    help="tokens (M1). The semantic lens lands with Spec 85 M2.")
     ap.add_argument("--tokenizer", choices=TOKENIZERS, default="wordpunct-v1",
                     help="wordpunct-v1 (stdlib, default) or cl100k (needs tiktoken; the paper's setup; "
                          "the first use downloads the cl100k BPE file unless TIKTOKEN_CACHE_DIR has it)")

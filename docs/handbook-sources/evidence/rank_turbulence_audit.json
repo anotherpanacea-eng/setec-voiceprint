@@ -1,0 +1,26 @@
+{
+  "arguments": "--target essay.txt --baseline-dir baseline --json",
+  "tool": "rank_turbulence_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "mode": "function_words",
+    "n_baseline_docs": 8,
+    "n_vocab": 127
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human or authorship determination: a high RTD is NOT 'different author' and NOT 'AI'. It is a lexical-distribution divergence; topic, genre, and length shift it (especially in --all-words mode, which is topical, not stylometric). It is not a verdict; thresholds are operator-side / PROVISIONAL.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "A rank-based divergence (rank-turbulence divergence, in [0,1]) between the target's and the named baseline's word-rank distributions — by default the function-word distribution — with per-word contributions identifying which words drive it.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}

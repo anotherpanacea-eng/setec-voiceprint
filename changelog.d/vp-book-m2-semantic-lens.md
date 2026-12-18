@@ -1,6 +1,6 @@
 ### Added
 
-**`book_scale_coherence_audit` — semantic lens (Spec 84 M2, VP-BOOK-1).** A new module,
+**`book_scale_coherence_audit` — semantic lens (Spec 85 M2, VP-BOOK-1).** A new module,
 `book_scale_semantic_lens.py`, measures how far a long text's meaning keeps moving, after Nhek,
 Biancolillo and Defenu (arXiv 2612.06971, S2.3). The text is cut into non-overlapping windows of
 2,048, 8,000 and 40,000 characters (a trailing window under half the scale is dropped and counted in
@@ -30,7 +30,7 @@ name the failed step and exception type, never the text, a reference file name o
 An error in the lens's own code keeps its traceback. A sub-window longer than the loaded model reads
 is refused before encoding, since sentence-transformers would cut its tail silently (the `minilm`
 alias, 256 tokens, is too short for 1,024-character sub-windows). Whether the backend
-reproduces the paper embedder's last-token pooling (Spec 84 open question 2) is unverified. What
+reproduces the paper embedder's last-token pooling (Spec 85 open question 2) is unverified. What
 both lenses share (normalization, scale bands, reference positions, the unit cache, the errors) moves
 from `book_scale_coherence_audit.py` into the library module `setec.core.book_scale_common`, so the
 lens imports no other surface. The module has its own CLI for now (`--scale`,

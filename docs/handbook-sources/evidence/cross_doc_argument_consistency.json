@@ -1,0 +1,48 @@
+{
+  "arguments": "--focal hours.txt --reference-dir earlier --judge manifest --judge-manifest cross_doc_argument_consistency.json --length-floor-words 20 --json",
+  "tool": "cross_doc_argument_consistency",
+  "version": "1.0",
+  "task_surface": "argument_consistency",
+  "available": true,
+  "results_excerpt": {
+    "n_docs": 2,
+    "tensions": [
+      {
+        "loci": [
+          {
+            "doc": "hours.txt",
+            "start_char": 0,
+            "end_char": 56,
+            "quote": "We should keep the west branch open on Wednesday nights."
+          },
+          {
+            "doc": "motion.txt",
+            "start_char": 0,
+            "end_char": 52,
+            "quote": "We should close the west branch on Wednesday nights."
+          }
+        ],
+        "topic_ref": "west_hours",
+        "relation": "direct_conflict",
+        "legitimate_variation": "genuine",
+        "rationale": "no legitimate-variation defense fired: none of retraction / time / scope / audience / genre evidence is present in the aligned loci, so the tension is reported as genuine (a surface tension, not an author judgment)",
+        "severity": "Salient",
+        "resolution_class": "distinguish the two senses, or re-scope one claim, so both can hold"
+      }
+    ]
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "argument_consistency",
+    "licenses": "A descriptive cross-document map of where an argument corpus's load-bearing commitments are in tension: per tension, the two verbatim loci (doc + character span + quote), the aligned topic_ref, the apparent relation (tension / direct_conflict), the legitimate-variation verdict (genuine or defended_<reason> with a named defense), a descriptive severity ordinal, and a firewall-safe class of resolution. The tensions are the read.",
+    "does_not_license": "Consistency is a property of a TEXT PAIR, not of the author's character, honesty, or good faith. A tension is NOT a finding of hypocrisy, dishonesty, bad faith, or self-contradiction; a defended tension is NOT an inconsistency; the surface picks NO 'winning' document and renders NO determination of which document is correct. The severity ordinal (Salient/Notable/Minor) measures how load-bearing a tension is to each text's spine — it is descriptive, NOT a rank to sort the author on and NOT a judgment of the author. There is no top-level consistency score and no author score. heuristic / no numeric anchor: there is no measured discrimination. The surface emits no verdict.",
+    "comparison_set": {},
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [],
+    "references": []
+  }
+}

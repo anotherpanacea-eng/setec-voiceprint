@@ -1,0 +1,39 @@
+{
+  "arguments": "hours.txt --judge manifest --judge-manifest argument_certainty_calibration.json --json --length-floor-words 20",
+  "tool": "argument_certainty_calibration",
+  "version": "1.0",
+  "task_surface": "argument_calibration",
+  "available": true,
+  "results_excerpt": {
+    "claims": [
+      {
+        "loci": {
+          "start_char": 81,
+          "end_char": 137,
+          "quote": "A later closing time may give workers a chance to visit."
+        },
+        "topic_ref": "demand",
+        "certainty": "assertive",
+        "support": "gestured",
+        "alignment": "aligned",
+        "defense": "none",
+        "rationale": "",
+        "resolution_class": "none"
+      }
+    ]
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "argument_calibration",
+    "licenses": "A descriptive per-claim certainty-calibration profile of ONE argument-shaped document: for each load-bearing claim, the verbatim locus (character span + exact quote), the DETERMINISTIC expressed certainty (tentative / measured / assertive) from the frozen hedge/booster lexicon over the claim's quote, the judge-derived evidential support (none / gestured / substantiated), the certainty x support alignment (aligned / overclaim / underclaim), and — on a flagged overclaim — an evidence-gated legitimate-strong-claim defense (defended_stipulated / defended_elsewhere) with a firewall-safe class of resolution. The per-claim table IS the read.",
+    "does_not_license": "Certainty↔support ALIGNMENT is a property of a CLAIM PAIRING, not of the author's character. High certainty is NOT arrogance, over-confidence, or Dunning-Kruger; low certainty is NOT weakness. An overclaim is NOT a finding that the author is overconfident, dishonest, sloppy, or that the argument is unsound; a defended claim is NOT an overclaim. This measures certainty↔support alignment, NOT whether a claim is TRUE, NOR the author's character. No claim is ranked; there is no top-level overconfidence score and no calibration score. The two evidence-gated defenses (defended_stipulated / defended_elsewhere) require validated textual evidence; the judgmental defenses (defended_analytic / defended_common_ground) are an M2-only LLM opinion, never a mechanical M1 verdict. heuristic / no numeric anchor: there is no measured discrimination. The surface emits no verdict.",
+    "comparison_set": {},
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [],
+    "references": []
+  }
+}

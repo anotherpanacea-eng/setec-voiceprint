@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0",
+  "task_surface": "embedding_explanation",
+  "tool": "cosine_explanation",
+  "version": "0.1.0",
+  "available": true,
+  "target": {
+    "path": "first.txt",
+    "words": 0
+  },
+  "baseline": null,
+  "results": {
+    "method_version": "cosine_side_by_side_v1",
+    "luar_cosine": 0.959613,
+    "named_feature_comparison": [
+      {
+        "feature": "burstiness_B",
+        "target_value": -0.15140993943176914,
+        "comparison_value": -0.26984057179595383,
+        "feature_similarity": 0.6052,
+        "agreement": "tracks"
+      },
+      {
+        "feature": "mattr",
+        "target_value": 0.7297109826589596,
+        "comparison_value": 0.7596791443850267,
+        "feature_similarity": 0.8002,
+        "agreement": "tracks"
+      },
+      {
+        "feature": "mtld",
+        "target_value": 42.97244094488189,
+        "comparison_value": 56.46584037378949,
+        "feature_similarity": 0.6627,
+        "agreement": "tracks"
+      },
+      {
+        "feature": "function_word_ratio",
+        "target_value": 0.5135135135135135,
+        "comparison_value": 0.5805084745762712,
+        "feature_similarity": 0.3301,
+        "agreement": "diverges"
+      }
+    ],
+    "divergent_features": [
+      "function_word_ratio"
+    ],
+    "n_features": 4,
+    "inputs_source": "injected",
+    "calibration_status": "uncalibrated",
+    "provenance": {
+      "inputs_source": "injected",
+      "inputs_json": "pair.json"
+    }
+  },
+  "claim_license": {
+    "task_surface": "embedding_explanation",
+    "licenses": "Places the authorship_embedding LUAR cosine (from voice_fingerprint) side by side with SETEC's named interpretable stylometric features (burstiness, MATTR, MTLD, function-word ratio, dependency distance), reporting per feature the pair's value on each, a per-feature similarity, and whether the named lens tracks or diverges from the embedding. An interpretation aid that makes the opaque cosine inspectable; the embedding and feature values are sourced from existing audits (read results.provenance).",
+    "does_not_license": "Does NOT license any same-author / different-author / AI-vs-human determination \u2014 it inherits and re-states authorship_embedding's refusals and adds none. A diverging feature does NOT measure authenticity or AI-ness and is NOT a suspicion score; it is an inspection pointer \u2014 the named lens and the embedding disagree there, look closer. The named feature set is a chosen lens, not ground truth. v1 emits no explained/residual fraction: you cannot partition a neural cosine without a fit, and any such number would be fabricated; a corpus-relative OLS split appears only under --fit-baseline. An inputs_source 'injected' run (precomputed --inputs-json) is NOT a production interpretation \u2014 it carries no text and rides no privacy gate. Ships `uncalibrated`: no threshold; the operator reads the side-by-side.",
+    "comparison_set": {
+      "embedding": "LUAR cosine via voice_fingerprint (authorship_embedding)",
+      "named_features": [
+        "burstiness_B",
+        "mattr",
+        "mtld",
+        "function_word_ratio",
+        "mean_dependency_distance"
+      ],
+      "inputs_source": "injected"
+    },
+    "length_range_words": [
+      0,
+      100000
+    ],
+    "register_match": [
+      "register-general (the named scales are provisional)"
+    ],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "inputs_source is `injected` (precomputed --inputs-json): this run carries no text, rides no privacy gate, and is NOT a production interpretation.",
+      "A side-by-side for human review, not a verdict. Diverging features are inspection pointers (the named lens and the embedding disagree there), NOT a measure of authenticity / AI-ness and NOT a score. v1 emits no explained/residual fraction (none is definable without a fit). Ships `uncalibrated`; inherits authorship_embedding's no-author/no-AI refusals."
+    ],
+    "references": [
+      "Zeng, Alipoormolabashi, Mun, Dey, Soni, Balasubramanian, Rambow & Schwartz 2025, 'Residualized Similarity for Faithfully Explainable Authorship Verification' (arXiv:2510.05362)",
+      "Alshomary, Ri, Apidianaki, Patel, Muresan & McKeown 2024, 'Latent Space Interpretation for Stylistic Analysis and Explainable Authorship Attribution' (arXiv:2409.07072)"
+    ]
+  },
+  "claim_license_rendered": "## What this result licenses\n\n**Task surface:** embedding explanation: a named side-by-side of the authorship_embedding LUAR cosine vs interpretable stylometric features (tracks/diverges) \u2014 an interpretation aid for human review, no same-author / AI-vs-human verdict and no fabricated explained/residual number\n\n**Reports:** Places the authorship_embedding LUAR cosine (from voice_fingerprint) side by side with SETEC's named interpretable stylometric features (burstiness, MATTR, MTLD, function-word ratio, dependency distance), reporting per feature the pair's value on each, a per-feature similarity, and whether the named lens tracks or diverges from the embedding. An interpretation aid that makes the opaque cosine inspectable; the embedding and feature values are sourced from existing audits (read results.provenance).\n\n**Does NOT report:** Does NOT license any same-author / different-author / AI-vs-human determination \u2014 it inherits and re-states authorship_embedding's refusals and adds none. A diverging feature does NOT measure authenticity or AI-ness and is NOT a suspicion score; it is an inspection pointer \u2014 the named lens and the embedding disagree there, look closer. The named feature set is a chosen lens, not ground truth. v1 emits no explained/residual fraction: you cannot partition a neural cosine without a fit, and any such number would be fabricated; a corpus-relative OLS split appears only under --fit-baseline. An inputs_source 'injected' run (precomputed --inputs-json) is NOT a production interpretation \u2014 it carries no text and rides no privacy gate. Ships `uncalibrated`: no threshold; the operator reads the side-by-side.\n\n### Comparison context\n\n- **embedding:** LUAR cosine via voice_fingerprint (authorship_embedding)\n- **inputs source:** injected\n- **named features:** ['burstiness_B', 'mattr', 'mtld', 'function_word_ratio', 'mean_dependency_distance']\n- **Length range (words):** 0\u2013100,000\n- **Register match:** `register-general (the named scales are provisional)`\n\n### Caveats\n\n- inputs_source is `injected` (precomputed --inputs-json): this run carries no text, rides no privacy gate, and is NOT a production interpretation.\n- A side-by-side for human review, not a verdict. Diverging features are inspection pointers (the named lens and the embedding disagree there), NOT a measure of authenticity / AI-ness and NOT a score. v1 emits no explained/residual fraction (none is definable without a fit). Ships `uncalibrated`; inherits authorship_embedding's no-author/no-AI refusals.\n\n### References\n\n- Zeng, Alipoormolabashi, Mun, Dey, Soni, Balasubramanian, Rambow & Schwartz 2025, 'Residualized Similarity for Faithfully Explainable Authorship Verification' (arXiv:2510.05362)\n- Alshomary, Ri, Apidianaki, Patel, Muresan & McKeown 2024, 'Latent Space Interpretation for Stylistic Analysis and Explainable Authorship Attribution' (arXiv:2409.07072)",
+  "warnings": [
+    "inputs_source is `injected` (precomputed --inputs-json): this run carries no text, rides no privacy gate, and is NOT a production interpretation.",
+    "A side-by-side for human review, not a verdict. Diverging features are inspection pointers (the named lens and the embedding disagree there), NOT a measure of authenticity / AI-ness and NOT a score. v1 emits no explained/residual fraction (none is definable without a fit). Ships `uncalibrated`; inherits authorship_embedding's no-author/no-AI refusals."
+  ],
+  "ai_status": null
+}

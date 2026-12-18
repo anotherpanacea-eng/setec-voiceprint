@@ -4,7 +4,7 @@ The architectural narrative and the path from MVP to validated framework. Intern
 
 ## Status reconciliation (2026-12-17)
 
-- **Spec 84 book-scale coherence audit (VP-BOOK-1), M1 and M2 built.**
+- **Spec 85 book-scale coherence audit (VP-BOOK-1), M1 and M2 built.**
   `book_scale_coherence_audit` describes a long text's vocabulary growth,
   token inventory, recurrence and local predictability, and its semantic lens
   reports how self-similar the text's meaning is and how far it keeps moving
@@ -13,6 +13,33 @@ The architectural narrative and the path from MVP to validated framework. Intern
   no verdict, and downstream use is outside the claim license. The semantic
   lens runs from `book_scale_semantic_lens.py` until `--lens semantic` is wired
   into the token lens's script. M3 replication is operator-gated.
+
+## Status reconciliation (2026-12-13)
+
+- **VP-APP-1 local hardening.** The [desktop shell](desktop/README.md)
+  dispatches `surprisal_audit`, pins default model revisions, verifies the
+  three local packs on request and checks LuAR code before loading. The
+  macOS assembler can include a supplied relocatable Python runtime.
+  Prepared platform runtimes, Code-PC LAPD measurement, distribution signing
+  and disconnected alpha acceptance remain open.
+- **VP-COLAB-1 M1 built.** The [attended notebook](notebooks/README.md)
+  supports surprisal, Binoculars and LAPD with explicit local consent,
+  checkpoint recovery and validated import. M2/M3 GPU parity awaits
+  owner-authorized Colab sessions. Offline acceptance is unchanged.
+
+## Status reconciliation (2026-12-12)
+
+- **Spec 84 M1 + Code-Mac M2 built.** `lapd_audit` reports raw and standardized
+  information-weighted alignment imprint for matched checkpoints with
+  cache-only loading (`--local-files-only`), five curated Apache-2.0 pairs
+  (lean `smollm2_360m` / `qwen25_0_5b` through 1B–1.7B), and an opt-in
+  `--phase lapd` hardware harness. Code-Mac 3-repeat offline CPU + MPS
+  measurements (`qwen25_0_5b`) and Apache-2.0 weight verification are recorded
+  in `specs/vp-offline-app.md`; Code-PC measurement and disconnected alpha
+  acceptance remain gated.
+- The [offline prototype](specs/vp-offline-prototype.md) compares a draft with a local baseline. Use CPU for LuAR on Apple silicon. The [app plan](specs/vp-offline-app.md) still requires Code-PC LAPD measurement and disconnected real-model acceptance.
+- Voice distance now withholds the overall drift band when no feature has estimable baseline variance. A measured zero still counts. Surprisal and computed cosine reports count input words separately from model tokens.
+- The restoration packet and revision-writing skills have been removed. Revision post-checks remain available for measurement.
 
 ## Status reconciliation (2026-10-30)
 
@@ -598,7 +625,7 @@ The `Stylometric surface expansion` section above catalogues *new things to meas
 
 That is the difference between a detector-shaped tool and a serious writing-forensics / voice-preservation system.
 
-The current suite already encodes much of this discipline at the surface level: every output carries a `task_surface` tag, the `claim_license` block names what the result does and does not entitle, `manifest_validator.py` enforces ESL ratchets, the General Imposters harness has gray-zone refusals, and the metric-targetability taxonomy in `restoration_packet.py` resists naive metric-gaming. The work below is the *systematization* of that discipline — promoting it from per-surface convention into a shared interpretive layer.
+The current suite already encodes much of this discipline at the surface level: every output carries a `task_surface` tag, the `claim_license` block names what the result does and does not entitle, `manifest_validator.py` enforces ESL ratchets, the General Imposters harness has gray-zone refusals, and revision post-checks describe changes without prescribing edits. The work below is the *systematization* of that discipline — promoting it from per-surface convention into a shared interpretive layer.
 
 ### Architectural shape
 

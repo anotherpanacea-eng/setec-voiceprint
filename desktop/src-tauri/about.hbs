@@ -1,0 +1,15 @@
+Rust crates in the SETEC Voiceprint desktop shell
+==================================================
+{{#each overview}}
+{{{name}}} ({{id}}): used by {{count}} crate(s)
+{{/each}}
+{{#each licenses}}
+
+------------------------------------------------------------------------------
+{{{name}}} ({{id}})
+Used by:
+{{#each used_by}}  - {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

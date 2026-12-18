@@ -1,0 +1,26 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "within_doc_segmentation",
+  "version": "1.0",
+  "task_surface": "document_segmentation",
+  "available": true,
+  "results_excerpt": {
+    "n_windows": 49,
+    "window_sentences": 5,
+    "stride_sentences": 2
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "document_segmentation",
+    "licenses": "The within-document register-discontinuity profile of the ONE supplied text under the named lens: the adjacent-window stylometric-distance series, its distribution summary, and the internal boundary loci (character offset, ordinal shift band, and a verbatim excerpt on each side) where the register shifts most.",
+    "does_not_license": "Any authorship or identity claim; any 'different authors' / 'multiple authors' / author-count / 'this section was written by X' determination; any cross-document attribution; any absolute band; any claim that a boundary marks an authorial change rather than a stylistic / register change. A register discontinuity is NOT an authorship boundary — copyedits, translations, quotation, genre-switches, and mode-switches all produce within-author register shifts. The surface never licenses an inference about who wrote any part of the text.",
+    "comparison_set": {},
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [],
+    "references": []
+  }
+}

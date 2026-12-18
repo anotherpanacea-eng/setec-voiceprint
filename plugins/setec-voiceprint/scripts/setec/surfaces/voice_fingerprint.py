@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import sys
 from pathlib import Path
@@ -110,8 +111,7 @@ SCRIPT_VERSION = "1.0"
 # Both ship PROVISIONAL — an encoder swap does NOT promote calibration
 # status and does NOT change the default; DEFAULT_MODEL stays "luar".
 # Their real weight load is the M2 model seam (skipif-gated, never CI);
-# under the unit suite the loader is monkeypatched to a stub, so the
-# new encoder classes are present in code but never executed here.
+# unit tests use stubbed model libraries or synthetic embeddings.
 MODEL_ALIASES: dict[str, str] = {
     "luar": "rrivera1849/LUAR-MUD",
     "wegmann": "AnnaWegmann/Style-Embedding",
@@ -178,14 +178,51 @@ class VoiceFingerprintError(RuntimeError):
 # --------------- Encoder loading (injectable) --------------------
 
 
-class _LUAREncoder:
-    """Real-path LUAR encoder. Constructed lazily by ``_load_encoder``.
+class _Encoder:
+    def __init__(
+        self, model_id: str, device: str | None = None, *,
+        revision: str | None = None, local_files_only: bool = False,
+    ) -> None:
+        self.model_id = model_id
+        self._device = device
+        self._revision = revision
+        self._local_files_only = local_files_only
+        self._model: Any = None
 
-    NOTE: this class exists so the real integration point is present
-    in code, but it is NEVER executed in this task's tests — the test
-    suite monkeypatches ``_load_encoder`` to return a deterministic
-    stub. The maintainer does the GPU smoke-load separately (see the
-    module docstring and the handoff note in the spec).
+    def _pretrained_kwargs(self) -> dict[str, Any]:
+        local = os.environ.get("SETEC_LOCAL_FILES_ONLY", "").strip().lower()
+        kwargs: dict[str, Any] = {
+            "local_files_only": self._local_files_only or local in {"1", "true", "yes"},
+        }
+        if self._revision is not None:
+            kwargs["revision"] = self._revision
+        return kwargs
+
+
+class _TransformersEncoder(_Encoder):
+    trust_remote_code = False
+    _tokenizer: Any = None
+    _torch: Any = None
+
+    def _load(self) -> None:
+        if self._model is not None:
+            return
+        import torch  # type: ignore
+        from transformers import AutoModel, AutoTokenizer  # type: ignore
+
+        kwargs = self._pretrained_kwargs()
+        if self.trust_remote_code:
+            kwargs["trust_remote_code"] = True
+        self._tokenizer = AutoTokenizer.from_pretrained(self.model_id, **kwargs)
+        self._model = AutoModel.from_pretrained(self.model_id, **kwargs)
+        self._model.eval()
+        if self._device:
+            self._model.to(self._device)
+        self._torch = torch
+
+
+class _LUAREncoder(_TransformersEncoder):
+    """Real-path LUAR encoder. Constructed lazily by ``_load_encoder``.
 
     Integration details (LUAR model card):
       * Loaded via ``transformers`` with ``trust_remote_code=True``
@@ -195,31 +232,7 @@ class _LUAREncoder:
         plain dot product.
     """
 
-    def __init__(self, model_id: str, device: str | None = None) -> None:
-        self.model_id = model_id
-        self._device = device
-        self._tokenizer: Any = None
-        self._model: Any = None
-
-    def _load(self) -> None:
-        if self._model is not None:
-            return
-        # Imported lazily so a `--help` invocation (or a test that
-        # never reaches the real path) does not require transformers.
-        import torch  # type: ignore
-        from transformers import AutoModel, AutoTokenizer  # type: ignore
-
-        self._tokenizer = AutoTokenizer.from_pretrained(
-            self.model_id, trust_remote_code=True,
-        )
-        self._model = AutoModel.from_pretrained(
-            self.model_id, trust_remote_code=True,
-        )
-        self._model.eval()
-        if self._device:
-            self._model.to(self._device)
-        # bind torch for encode()
-        self._torch = torch
+    trust_remote_code = True
 
     def encode(self, texts: list[str]) -> Any:
         import numpy as np  # type: ignore
@@ -262,21 +275,16 @@ class _LUAREncoder:
         return _unit_normalize_rows(vecs)
 
 
-class _WegmannEncoder:
+class _WegmannEncoder(_Encoder):
     """Real-path Wegmann (Style-Embedding) encoder via
-    sentence-transformers. Opt-in; also NEVER executed in tests."""
-
-    def __init__(self, model_id: str, device: str | None = None) -> None:
-        self.model_id = model_id
-        self._device = device
-        self._model: Any = None
+    sentence-transformers. Opt-in."""
 
     def _load(self) -> None:
         if self._model is not None:
             return
         from sentence_transformers import SentenceTransformer  # type: ignore
 
-        kwargs: dict[str, Any] = {}
+        kwargs = self._pretrained_kwargs()
         if self._device:
             kwargs["device"] = self._device
         self._model = SentenceTransformer(self.model_id, **kwargs)
@@ -296,12 +304,9 @@ class _WegmannEncoder:
         return np.asarray(vecs, dtype="float32")
 
 
-class _StyleDistanceEncoder:
+class _StyleDistanceEncoder(_TransformersEncoder):
     """Real-path StyleDistance encoder. Constructed lazily by
-    ``_load_encoder``. NEVER executed in this task's tests (the spec-02
-    ``_LUAREncoder`` discipline — the suite monkeypatches
-    ``_load_encoder`` to a stub). The maintainer does the GPU/CPU smoke
-    separately (M2, see spec 28 and the module docstring).
+    ``_load_encoder``. See spec 28 for the separate GPU/CPU smoke test.
 
     StyleDistance (arXiv:2410.12757) is trained on synthetic
     near-paraphrases that vary STYLE while holding CONTENT fixed, so its
@@ -320,31 +325,7 @@ class _StyleDistanceEncoder:
         plain dot product.
     """
 
-    def __init__(self, model_id: str, device: str | None = None) -> None:
-        self.model_id = model_id
-        self._device = device
-        self._tokenizer: Any = None
-        self._model: Any = None
-        self._torch: Any = None
-
-    def _load(self) -> None:
-        if self._model is not None:
-            return
-        import torch  # type: ignore
-        from transformers import AutoModel, AutoTokenizer  # type: ignore
-
-        self._tokenizer = AutoTokenizer.from_pretrained(
-            self.model_id, trust_remote_code=True,
-        )
-        self._model = AutoModel.from_pretrained(
-            self.model_id, trust_remote_code=True,
-        )
-        # Inference mode (no dropout). Called via getattr to keep the
-        # frozen-encoder intent explicit; mirrors _LUAREncoder.
-        getattr(self._model, "eval")()
-        if self._device:
-            self._model.to(self._device)
-        self._torch = torch
+    trust_remote_code = True
 
     def encode(self, texts: list[str]) -> Any:
         import numpy as np  # type: ignore
@@ -385,7 +366,7 @@ class _StyleDistanceEncoder:
         return _unit_normalize_rows(vecs)
 
 
-class _MUAREncoder:
+class _MUAREncoder(_TransformersEncoder):
     """Real-path mUAR (Multilingual Universal Authorship
     Representation) encoder. Constructed lazily by ``_load_encoder``.
     NEVER executed in this task's tests (the spec-02 ``_LUAREncoder``
@@ -412,29 +393,7 @@ class _MUAREncoder:
       * Rows are L2-normalized before return.
     """
 
-    def __init__(self, model_id: str, device: str | None = None) -> None:
-        self.model_id = model_id
-        self._device = device
-        self._tokenizer: Any = None
-        self._model: Any = None
-        self._torch: Any = None
-
-    def _load(self) -> None:
-        if self._model is not None:
-            return
-        import torch  # type: ignore
-        from transformers import AutoModel, AutoTokenizer  # type: ignore
-
-        self._tokenizer = AutoTokenizer.from_pretrained(
-            self.model_id, trust_remote_code=True,
-        )
-        self._model = AutoModel.from_pretrained(
-            self.model_id, trust_remote_code=True,
-        )
-        getattr(self._model, "eval")()
-        if self._device:
-            self._model.to(self._device)
-        self._torch = torch
+    trust_remote_code = True
 
     def encode(self, texts: list[str]) -> Any:
         import numpy as np  # type: ignore
@@ -475,9 +434,9 @@ class _MUAREncoder:
         return _unit_normalize_rows(vecs)
 
 
-class _STAREncoder:
+class _STAREncoder(_TransformersEncoder):
     """Real-path STAR encoder (``AIDA-UPM/star``). Constructed lazily by
-    ``_load_encoder``; NEVER executed in tests (the suite stubs the loader).
+    ``_load_encoder``.
 
     Integration details (model card + github.com/jahuerta92/star model.py):
       * RoBERTa-large ``AutoModel``; the repository ships its tokenizer.
@@ -487,26 +446,6 @@ class _STAREncoder:
       * Inputs truncate at 512 tokens (the training CHUNK_SIZE).
       * Rows are L2-normalized before return.
     """
-
-    def __init__(self, model_id: str, device: str | None = None) -> None:
-        self.model_id = model_id
-        self._device = device
-        self._tokenizer: Any = None
-        self._model: Any = None
-        self._torch: Any = None
-
-    def _load(self) -> None:
-        if self._model is not None:
-            return
-        import torch  # type: ignore
-        from transformers import AutoModel, AutoTokenizer  # type: ignore
-
-        self._tokenizer = AutoTokenizer.from_pretrained(self.model_id)
-        self._model = AutoModel.from_pretrained(self.model_id)
-        getattr(self._model, "eval")()
-        if self._device:
-            self._model.to(self._device)
-        self._torch = torch
 
     def encode(self, texts: list[str]) -> Any:
         import numpy as np  # type: ignore
@@ -533,6 +472,9 @@ class _STAREncoder:
 def _load_encoder(
     model: str,
     device: str | None = None,
+    *,
+    revision: str | None = None,
+    local_files_only: bool = False,
 ) -> StyleEncoder:
     """Return a frozen style encoder for ``model``.
 
@@ -582,6 +524,7 @@ def _load_encoder(
             f"or use --model luar (the calibrated default)."
         )
 
+    options = dict(device=device, revision=revision, local_files_only=local_files_only)
     if is_wegmann:
         try:
             import sentence_transformers  # type: ignore  # noqa: F401
@@ -594,7 +537,7 @@ def _load_encoder(
                 "    pip install sentence-transformers\n"
                 "Or use the default LUAR encoder (--model luar)."
             ) from exc
-        return _WegmannEncoder(resolved, device=device)
+        return _WegmannEncoder(resolved, **options)
     # StyleDistance and mUAR load through the SAME transformers /
     # AutoModel path as LUAR — the alias picks the encoder class; the
     # dispatch, dependency gate, and error text are reused. (StyleDistance
@@ -602,12 +545,12 @@ def _load_encoder(
     # card ships as a sentence-transformers model — a one-line decision
     # gated on the card, see spec 28 Open Questions.)
     if is_styledistance:
-        return _StyleDistanceEncoder(resolved, device=device)
+        return _StyleDistanceEncoder(resolved, **options)
     if is_muar:
-        return _MUAREncoder(resolved, device=device)
+        return _MUAREncoder(resolved, **options)
     if is_star:
-        return _STAREncoder(resolved, device=device)
-    return _LUAREncoder(resolved, device=device)
+        return _STAREncoder(resolved, **options)
+    return _LUAREncoder(resolved, **options)
 
 
 # --------------- Cosine helpers ----------------------------------
@@ -1059,6 +1002,7 @@ def assemble_output(
     window_strategy: str,
     window_size: int,
     encoder: StyleEncoder,
+    revision: str | None = None,
     baseline_texts: list[str] | None = None,
     impostor_texts_by_name: dict[str, list[str]] | None = None,
     baseline_n_files: int = 0,
@@ -1096,6 +1040,8 @@ def assemble_output(
         raise VoiceFingerprintError(f"Unknown mode {mode!r}")
 
     results["model_id"] = model_id
+    if revision is not None:
+        results["revision"] = revision
     results["windowing"] = {
         "strategy": window_strategy,
         "window_size": (
@@ -1195,6 +1141,11 @@ def _build_argparser() -> argparse.ArgumentParser:
             "Default: %(default)s."
         ),
     )
+    p.add_argument("--revision", help="Pin the encoder and tokenizer to a Hugging Face revision.")
+    p.add_argument(
+        "--local-files-only", action="store_true",
+        help="Load only cached files (also enabled by SETEC_LOCAL_FILES_ONLY=1).",
+    )
     p.add_argument(
         "--window-strategy",
         type=str,
@@ -1279,13 +1230,17 @@ def main(argv: list[str] | None = None) -> int:
 
         # Load the encoder LAST, after cheap validation, so a clean
         # error (missing dir, bad mode) doesn't pay the import cost.
-        encoder = _load_encoder(args.model, device=args.device)
+        encoder = _load_encoder(
+            args.model, device=args.device, revision=args.revision,
+            local_files_only=args.local_files_only,
+        )
 
         envelope = assemble_output(
             target_path=target,
             target_text=target_text,
             mode=mode,
             model=args.model,
+            revision=args.revision,
             window_strategy=args.window_strategy,
             window_size=args.window_size,
             encoder=encoder,

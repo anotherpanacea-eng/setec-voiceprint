@@ -1,6 +1,6 @@
 # Stylometry scripts
 
-The scripts in this directory split across five active task surfaces. Most failure modes come from confusing them.
+The scripts in this directory are introduced through six numbered task surfaces below. Most failure modes come from confusing them.
 
 **Discoverability.** Start with `capabilities.py` if you don't know which audit you need:
 
@@ -1812,6 +1812,26 @@ the populated report should look like after the LLM pass.
 
 ---
 
+## voice_fingerprint.py
+
+Run from this directory with the encoder, tokenizer, any required model code and weights already cached for offline use. Check the surprisal dependency group for torch and transformers. Install NumPy and `einops` as well for LUAR-MUD. Use one encoder and windowing strategy throughout a comparison.
+
+```bash
+python3 voice_fingerprint.py essay.txt --json
+python3 voice_fingerprint.py essay.txt --baseline-dir earlier --json
+python3 voice_fingerprint.py essay.txt --baseline-dir earlier --impostor-dir others --json
+```
+
+Single mode compares each pair of windows. Two-corpus mode compares each target window to the baseline centroid. N-way adds comparison documents and requires both directories. Read the distribution and the encoder-specific claim license. Cosine gives no probability of identity.
+
+## cosine_explanation.py
+
+```bash
+python3 cosine_explanation.py essay.txt --comparison other.txt --json
+```
+
+This compares two document vectors using LuAR, alongside named features. The optional dependency-distance row needs a parser. An injected replay with `--inputs-json` cannot stand in for this text run.
+
 ## surprisal_audit.py
 
 Layer A surprisal scoring against a configurable local LLM. Computes per-token surprisal series, summary statistics (mean / sd / lag-1 autocorrelation), and the surface envelope. Tier 4 of `variance_audit`'s signal stack runs on the same backend.
@@ -1827,8 +1847,8 @@ python3 surprisal_audit.py target.txt \
 
 ### Notes
 
-- **Model aliases.** `gpt2`, `llama32_1b`, `llama32_3b`, `olmo2_1b`, `openelm_1b`, `qwen25_1_5b`, `qwen3_1_7b`, `smollm2_1_7b`, `tinyllama`. Resolves to a HuggingFace ID via `surprisal_backend.MODEL_ALIASES`. HF IDs also accepted directly. Aliases without a local cache trigger an offline-mode error rather than a silent download.
-- **Dtype.** `--surprisal-dtype auto` resolves at load time per host capability (CUDA bf16, MPS fp32, CPU fp32). Explicit values (`fp32` / `fp16` / `bf16`) override; useful for cross-host comparison. The `log_softmax` step is always computed in fp32 so the surprisal-series numerical contract is stable across dtype choices (1.93.0+). The Markdown header surfaces `loaded` vs `requested` so operators see resolution decisions inline.
+- **Model aliases.** `gpt2`, `gpt2_medium`, `llama32_1b`, `llama32_3b`, `olmo2_1b`, `openelm_1b`, `qwen25_1_5b`, `qwen3_1_7b`, `smollm2_1_7b`, `tinyllama`. Resolves to a HuggingFace ID via `surprisal_backend.MODEL_ALIASES`. HF IDs also accepted directly. An uncached alias can trigger a first-use download. For offline use, stage the model and tokenizer first and set `HF_HUB_OFFLINE=1`.
+- **Dtype.** `--surprisal-dtype auto` resolves at load time per host capability (CUDA bf16 if supported, otherwise CUDA fp16, MPS fp32, CPU fp32). Explicit values (`fp32` / `fp16` / `bf16`) override; useful for cross-host comparison. The `log_softmax` step is always computed in fp32 so the surprisal-series numerical contract is stable across dtype choices (1.93.0+). The Markdown header surfaces `loaded` vs `requested` so operators see resolution decisions inline.
 - **Output format.** `--json` selects JSON; default is Markdown. `--out` writes to the given path; without it, output goes to stdout. There is no separate `--out-md` — format is selected by `--json`, location by `--out`.
 - **No CLI thresholds.** This script reports the surprisal-series envelope; threshold-band verdicts on derived signals belong to `variance_audit.py` (Tier 4 signals against the calibrated registry) and `binoculars_audit.py` (the discrimination surface). Standalone surprisal audits are descriptive, not adjudicative.
 - **Sliding window** mode emits one record per window; per-section drift visible without re-running over slices.

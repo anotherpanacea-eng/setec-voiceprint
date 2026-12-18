@@ -1,0 +1,39 @@
+{
+  "arguments": "revised.txt --reference essay.txt --json",
+  "tool": "compression_edit_distance_audit",
+  "version": "1.0",
+  "task_surface": "compression_edit_distance",
+  "available": true,
+  "results_excerpt": {
+    "distance_raw": 114.0,
+    "distance_normalized": 0.015986537652503154
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "compression_edit_distance",
+    "licenses": "the informational edit-distance between the two supplied texts as a directional LZ-compression edit-distance (arXiv:2412.17321, stdlib raw LZMA2, 64 MiB dictionary). It reports distance_raw = max(0, C(reference + target) - C(reference)) (the incremental compressed bits to encode the edited target GIVEN the original) and distance_normalized = distance_raw / C(target), plus the two input byte lengths and the compressed sizes they derive from. A small distance means the target is largely a near-copy of the reference (little editing separates them); a large distance means they share little (heavy editing / unrelated content). It is a mechanical, deterministic MEASUREMENT of how much editing separates two SPECIFIC texts the operator supplied — not a verdict.",
+    "does_not_license": "any absolute '% AI-edited' figure, any dosage / amount-of-AI-involvement claim, and any provenance or authorship inference (who wrote or edited either text). It does NOT decide whether the target is AI-edited, AI-generated, or human — that single-input question is the model-based edit_magnitude surface (spec 13), not this one. There is no is_ai / is_human / label / verdict / decision / percent_ai key. The distance is meaningful ONLY as a paired pre/post measurement: this is NOT a single-document detector and the CLI refuses (fails loud) when no --reference is supplied rather than degrade to one. The value does NOT localize edits per sentence and does NOT generalize across corpora (a distance from one pre/post pair licenses no cross-corpus claim). The paper's edit-time correlation (arXiv:2412.17321) is [UNVERIFIED on SETEC's corpus] — a literature anchor, not a SETEC-measured result; no calibration corpus or operating point is shipped (calibration_status: literature_anchored, NOT calibrated).",
+    "comparison_set": {
+      "mode": "paired_pre_post_uncalibrated",
+      "metric": "lzma_compression_edit_distance",
+      "normalization": "directional_over_target_compressed_size"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Paired-input is LOAD-BEARING: the metric is meaningless without a genuine pre/post pair; the CLI fails loud (nonzero exit) when --reference is absent rather than degrade to a single-document mode (that is spec 13's edit_magnitude surface).",
+      "Uncalibrated — literature_anchored, no verdict, no shipped operating point. The paper's edit-time correlation is [UNVERIFIED on SETEC's corpus].",
+      "Directional: distance_raw = C(reference+target) - C(reference) measures edit effort pre->post; it is NOT a symmetric distance and NOT normalized like NCD.",
+      "An identical target yields a small positive distance_raw (the back-reference signalling cost), not exactly 0 — an honest property of compression distance.",
+      "Below the length floor (50 words) the compressed byte counts are noisy at a small denominator; the surface warns and does not over-claim.",
+      "distance is a read-only EVIDENCE value — it never feeds SETEC fitness / selection / scoring."
+    ],
+    "references": [
+      "Assessing Human Editing Effort on LLM-Generated Texts via Compression-Based Edit Distance (Devatine & Abraham), arXiv:2412.17321 (2024; the edit-time correlation is [UNVERIFIED on SETEC's corpus]) — https://arxiv.org/abs/2412.17321",
+      "reference implementation (CC-BY-4.0, reimplemented not vendored): https://github.com/NDV-tiime/CompressionDistance"
+    ]
+  }
+}

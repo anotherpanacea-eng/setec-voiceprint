@@ -1,0 +1,56 @@
+{
+  "arguments": "hours.txt --judge manifest --judge-manifest fallacy_scan.json --json",
+  "tool": "fallacy_scan",
+  "version": "0.1.0",
+  "task_surface": "argument_pattern_scan",
+  "available": true,
+  "results_excerpt": {
+    "n_flags": 1,
+    "rhetorical_move_flags": [
+      {
+        "candidate_type": "faulty_generalization",
+        "paragraph_index": 1,
+        "span_text": "One reader stopped by last Wednesday, so everyone in town will use the extra hours.",
+        "reconstruction": "One visit is offered as evidence of universal demand."
+      }
+    ]
+  },
+  "warnings": [
+    "Passage is short (63 words, below ~120); a candidate scan over so little argument is low-confidence.",
+    "No inferential connectives (because/therefore/however/…) detected — the passage may not be argument-shaped nonfiction; treat any flags as low-confidence and check the register.",
+    "Judge backend is `manifest` — the candidate flags are only as good as whatever produced the manifest, which this surface cannot verify.",
+    "Flags are CANDIDATE rhetorical moves for human review, not a verdict. Ships `uncalibrated`: no soundness / quality / 'bad argument' label, score, or aggregate is emitted. A flagged move may be legitimate in context."
+  ],
+  "claim_license": {
+    "task_surface": "argument_pattern_scan",
+    "licenses": "Flags CANDIDATE rhetorical moves in an argument-shaped nonfiction passage: for each span where a named pattern from the Logic 13-type fallacy taxonomy (Jin et al. 2022) may be operating, reports the candidate type, a verbatim span pointer, and a Flee-the-Flaw implicit-logic reconstruction explaining why the judge flagged it. The flags are judge-derived priors for a human reviewer — evidence to examine, never a ruling. Labels come from a pluggable LLM judge; read judge.judge_identity for provenance.",
+    "does_not_license": "Does NOT license any 'this is a fallacy', 'the argument is fallacious / unsound / weak / bad', or soundness / quality determination — and emits no such label, score, or aggregate. A flagged move may be entirely legitimate in context (an appeal to authority is often valid; a slippery-slope can be a sound causal chain); the candidate_pattern_tally is a convenience rollup of the flags, NOT a fallacy count or a verdict. Ships `uncalibrated`: there is no shipped threshold and no operating point — the LLM judge is a prior for human review, never a standalone fallacy detector. Judge labels are only as reliable as the judge (read judge.judge_identity); a `mock` judge is a test stub. The taxonomy and span pointers do not substitute for a human reading of the argument in context.",
+    "comparison_set": {
+      "taxonomy": "Logic 13-type fallacy taxonomy (Jin et al. 2022, 'Logical Fallacy Detection', arXiv:2202.13758)",
+      "judge_kind": "manifest",
+      "judge_model": "(unspecified)",
+      "judge_host": null,
+      "prompt_fingerprint_sha256": null
+    },
+    "length_range_words": [
+      120,
+      8000
+    ],
+    "register_match": [
+      "argument-shaped nonfiction (op-ed / policy / testimony)"
+    ],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Passage is short (63 words, below ~120); a candidate scan over so little argument is low-confidence.",
+      "No inferential connectives (because/therefore/however/…) detected — the passage may not be argument-shaped nonfiction; treat any flags as low-confidence and check the register.",
+      "Judge backend is `manifest` — the candidate flags are only as good as whatever produced the manifest, which this surface cannot verify.",
+      "Flags are CANDIDATE rhetorical moves for human review, not a verdict. Ships `uncalibrated`: no soundness / quality / 'bad argument' label, score, or aggregate is emitted. A flagged move may be legitimate in context."
+    ],
+    "references": [
+      "Jin, Lalwani, Vaidhya, Shen, Ding, Lyu, Sachan, Mihalcea & Schölkopf 2022, 'Logical Fallacy Detection' (arXiv:2202.13758)",
+      "Hong, Sung, et al. 2024, 'Flee the Flaw' (arXiv:2406.12402)"
+    ]
+  }
+}

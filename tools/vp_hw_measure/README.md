@@ -1,6 +1,6 @@
 # VP-APP-1 hardware measurement harness
 
-Fills the "Hardware" table of `specs/vp-offline-app.md` on one machine. It measures the alpha tools that exist today and records LAPD as blocked: LAPD is not registered, so nothing is measured for it and nothing stands in for it.
+Fills the "Hardware" table of `specs/vp-offline-app.md` on one machine. The default `--phase all` covers the original tools. Run LAPD separately.
 
 What it measures, per the spec's protocol:
 
@@ -15,15 +15,18 @@ What it measures, per the spec's protocol:
 ```
 python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator cuda:0
 python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out OUT --accelerator cuda:0 --summarize
+python3 tools/vp_hw_measure/measure.py --inputs INPUTS --out LAPD_OUT --accelerator mps --phase lapd --lapd-pair qwen25_0_5b
 ```
 
+- `--phase lapd` times each checkpoint load separately, then runs `lapd_audit --local-files-only` on each draft and device. Only the selected pair needs cached Hugging Face snapshots. Choose `--lapd-pair` from `smollm2_360m`, `qwen25_0_5b` (harness default), `olmo2_1b` (audit default), `qwen25_1_5b` or `smollm2_1_7b`. The default `--lapd-max-tokens 1024` scores up to 1,023 next-token predictions per draft. The minimum cap is 2.
+- Give each LAPD pair and token cap its own output folder. Repeat the command with `--summarize` for the timing table. Case JSON also records LAPD, RAI, token counts, load mode, checkpoint IDs and loaded dtypes.
 - On Apple silicon, LuAR fails on MPS, so do not run the default `--phase all` with `--accelerator mps`. Run `--phase load`, `--phase core` and `--phase surprisal` with `--accelerator mps`, and `--phase luar` with `--accelerator none`; the spec's Mac steps give the exact commands.
 - `INPUTS` holds `baseline/` (the eight Oliphant excerpts, about 12,600 words) and `draft_1k.txt`, `draft_5k.txt`, `draft_20k.txt` (Oliphant, *Merkland*, Project Gutenberg #43811). Use the same files on every machine so the figures compare; Code-PC's set is in the Dropbox card folder `VP-APP-1/HARDWARE/inputs/`.
 - Use a new `OUT` folder for each machine and configuration. A rerun into the same folder skips only cases that succeeded (exit 0 and an envelope with `available: true`) and retries the rest; the run exits 0 only when every planned case has succeeded. The first run writes `run_config.json`: each input file's size and modification time; the size and modification time of every script the cases can run and of the harness itself; for the main interpreter and for `--cpu-python`, read in each under the run's environment, each model's cached `main` snapshot and the installed versions of torch, transformers and the other packages the tools use; and the thread cap. A rerun whose values differ is refused with exit 2, as is a folder that has records but no `run_config.json`, so start a new folder after changing any of them. A model phase also refuses to start when either interpreter cannot read a cached snapshot. Plain sizes and times, not content hashes, are compared, so a same-size replacement that keeps its modification time is not noticed. The check is per folder, so a snapshot change for a model the current phase does not use also refuses; that is deliberate. The accelerator and phase are not part of it, since case names carry the device. Wall time is taken when the child exits, not at the next RAM sample. Each case keeps its stderr in `<case>.stderr.log`; `--case-timeout` (default 1,800 s) kills a stuck case.
 - `--accelerator` is `cuda:0`, `mps` or `none` (only the first CUDA device is supported). Accelerator cases run before the CPU cases, as on Code-PC. Use `--phase load|core|luar|surprisal` to run one part at a time; the run resumes where it stopped.
 - `--cpu-python PATH` runs the CPU-only model cases under another interpreter. Use it when the main interpreter's torch is a GPU build with a poor CPU path. On Code-PC the ROCm wheel has no MKL, and LuAR on its CPU path took 608 s for a 1,000-word draft against 27 s on a CPU torch build with MKL, so the CPU-only figures there come from a CPU torch build.
 - `machine.json` records which cached snapshot each model's `main` resolves to; compare it with the revisions in the spec.
-- The weights must already be in the Hugging Face cache (`rrivera1849/LUAR-MUD`, `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T`): every case runs with `HF_HUB_OFFLINE=1`. Needs `torch`, `transformers`, `einops`, `spacy` with `en_core_web_sm`, and `psutil`.
+- Every case runs with `HF_HUB_OFFLINE=1`. LAPD needs `torch`, `transformers`, `huggingface_hub` and `psutil`. For `--phase all`, also install `einops` and `spacy` with `en_core_web_sm`, and cache `rrivera1849/LUAR-MUD` and `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T`.
 
 ## Safety and limits
 

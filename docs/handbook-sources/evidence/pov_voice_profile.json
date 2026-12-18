@@ -1,0 +1,45 @@
+{
+  "arguments": "--manifest federalist_pov_manifest.jsonl --use voice_profile --no-spacy --out pov.md --json-out pov_voice_profile.json --allow-public-output",
+  "tool": "pov_voice_profile",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "n_povs": 2,
+    "voice_collapse_verdict": []
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Per-POV voiceprint summary, pairwise POV voice-distance matrix, POV-vs-corpus-mean distance, top distinguishing features per POV, and a heuristic voice-collapse verdict flagging pairs of POVs whose pairwise Burrows-Delta falls below the configured threshold.",
+    "does_not_license": "AI provenance, authorship attribution across writers, or a claim that the writer's POVs are 'good' or 'bad.' The voice-collapse verdict is a diagnostic flag, not a craft judgment — collapsed POVs may be intentional (close third with limited POV differentiation) or symptomatic (writer's neutral default leaking into multiple characters); the writer's local read decides.",
+    "comparison_set": {
+      "n_povs": 2,
+      "pov_labels": [
+        "Hamilton",
+        "Madison"
+      ],
+      "n_docs_per_pov": {
+        "Hamilton": 3,
+        "Madison": 3
+      },
+      "n_words_per_pov": {
+        "Hamilton": 5888,
+        "Madison": 7848
+      },
+      "n_collapse_flags": 0,
+      "manifest_path": "federalist_pov_manifest.jsonl"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "POV voice-collapse is a heuristic flag, not a craft verdict. Close-third narration with deliberately limited POV differentiation will register as collapsed; the writer's intent matters more than the score.",
+      "Per-POV voiceprints are voice-cloning-grade input. The script enforces a privacy ratchet by refusing public output paths unless `--allow-public-output` is set.",
+      "Burrows Delta between POVs is sensitive to per-POV corpus size. Below ~5K words per POV the comparison becomes noisy; the `--min-words-per-pov` gate is the right place to tune this."
+    ],
+    "references": []
+  }
+}

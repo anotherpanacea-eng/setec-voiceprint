@@ -1,0 +1,32 @@
+{
+  "arguments": "chapters.md --json",
+  "tool": "chapter_distinctiveness_audit",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "n_chapters": 2,
+    "chapters.0.candidates.0.word": "executive",
+    "chapters.0.candidates.0.count": 29
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Per-chapter distinctive-vocabulary report. For each chapter, names the words over-represented relative to the rest of the manuscript (leave-one-out internal baseline). Surfaces thematic anchors, setting props, and POV-specific vocabulary — words that distinguish one chapter from the rest.",
+    "does_not_license": "An authorship verdict. The audit is descriptive of vocabulary distribution within a manuscript and does not license claims about who wrote the manuscript or whether AI is involved. Words can be distinctive for many reasons (close-third POV, scene location, deliberate craft choice); the audit's job is to make them visible, not to judge them.",
+    "comparison_set": {
+      "n_chapters": 2,
+      "total_target_words": 6081
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Manuscript-wide habit-vocabulary will not surface here because the rest-of-manuscript baseline already contains it. Pair with `manuscript_repetition_audit` (external-baseline) to see both patterns.",
+      "Chapters with very short word counts produce noisy ratios; the per-chapter `n_target_words` field documents this."
+    ],
+    "references": []
+  }
+}

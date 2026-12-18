@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behavior tests for book_scale_coherence_audit (Spec 84, M1 token lens).
+"""Behavior tests for book_scale_coherence_audit (Spec 85, M1 token lens).
 
 Numbered as in the spec's test contract. Fixtures are synthetic only."""
 
