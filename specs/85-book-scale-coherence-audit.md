@@ -1,4 +1,4 @@
-# 84-book-scale-coherence-audit
+# 85-book-scale-coherence-audit
 
 > Describe how a long text grows its vocabulary, how regularly its tokens
 > recur, and how far its meaning keeps moving into new territory or circles

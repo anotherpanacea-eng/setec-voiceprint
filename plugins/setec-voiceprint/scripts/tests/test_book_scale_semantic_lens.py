@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behavior tests for book_scale_semantic_lens (Spec 84, M2 semantic lens).
+"""Behavior tests for book_scale_semantic_lens (Spec 85, M2 semantic lens).
 
 No real model is downloaded or loaded: a deterministic bag-of-hashed-words
 embedder stands in, so identical texts embed identically and different texts
@@ -251,7 +251,7 @@ def test_floor_statuses_and_text_too_short(tmp_path):
 
 
 def test_the_word_floor_binds_the_paragraph_lens_too(tmp_path):
-    # Eight 40-word paragraphs (Spec 84 test 10's fixture before the floor ruling) make eight
+    # Eight 40-word paragraphs (Spec 85 test 10's fixture before the floor ruling) make eight
     # paragraph windows, but at 320 words the text is under the 750-word floor, which binds
     # every scale.
     rng = random.Random(10)
@@ -352,7 +352,7 @@ def test_reference_positions_with_twenty_distinct_references(tmp_path):
 
 def test_reference_statuses_zero_iqr_and_too_small(tmp_path):
     target = _write(tmp_path / "t.txt", _prose(6, 3_200))
-    # Twenty copies of one text are one reference (Spec 84 needs distinct texts).
+    # Twenty copies of one text are one reference (Spec 85 needs distinct texts).
     copies = _ref_dir(tmp_path / "a", 20, same_text=True)
     r = _env(target, scales=["2048"], reference_dir=copies)["results"]["reference"]
     assert r["status"] == "reference_too_small" and r["n_skipped_duplicate"] == 19

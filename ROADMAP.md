@@ -4,7 +4,7 @@ The architectural narrative and the path from MVP to validated framework. Intern
 
 ## Status reconciliation (2026-12-17)
 
-- **Spec 84 book-scale coherence audit (VP-BOOK-1), M1 and M2 built.**
+- **Spec 85 book-scale coherence audit (VP-BOOK-1), M1 and M2 built.**
   `book_scale_coherence_audit` describes a long text's vocabulary growth,
   token inventory, recurrence and local predictability, and its semantic lens
   reports how self-similar the text's meaning is and how far it keeps moving

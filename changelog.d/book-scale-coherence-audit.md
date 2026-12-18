@@ -1,6 +1,6 @@
 ### Added
 
-**`book_scale_coherence_audit` — token statistics at book scale (Spec 84 M1, VP-BOOK-1).** A new
+**`book_scale_coherence_audit` — token statistics at book scale (Spec 85 M1, VP-BOOK-1).** A new
 stdlib `smoothing_diagnosis` tool after Nhek, Biancolillo and Defenu (arXiv 2612.06971), who found
 that token statistics separate generated from human books (Heaps exponent most strongly, then
 vocabulary size, Zipf exponent and the median repeat gap) while scaling and entropy-rate
@@ -16,4 +16,4 @@ they are not comparable with the paper's IQR offsets. `--cache-dir` and `--resum
 long reference runs recoverable unit by unit, with progress on stderr. Texts under 750 words are
 refused (`text_too_short`); results carry a scale band (`short`, `long_form`, `book`). The default
 `wordpunct-v1` tokenizer needs nothing; `--tokenizer cl100k` (the paper's) needs tiktoken.
-Descriptive only: no authorship, AI/human or quality call. The semantic lens (Spec 84 M2) follows.
+Descriptive only: no authorship, AI/human or quality call. The semantic lens (Spec 85 M2) follows.

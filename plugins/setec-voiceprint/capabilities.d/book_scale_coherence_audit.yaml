@@ -4,7 +4,7 @@ entries:
   surface: smoothing_diagnosis
   status: heuristic
   handoff: none
-  # consumers: no code importer yet; built from Spec 84 (arXiv 2612.06971) as a book-scale diagnostic (VP-BOOK-1).
+  # consumers: no code importer yet; built from Spec 85 (arXiv 2612.06971) as a book-scale diagnostic (VP-BOOK-1).
   consumers: []
   family: book-scale-token-statistics
   purpose: 'Token statistics of one long text at book scale, after Nhek, Biancolillo and Defenu (arXiv
@@ -40,7 +40,7 @@ entries:
     tier: core
     cost_note: Pure-Python counting, linear in tokens per unit; a reference run measures the target plus every reference at
       least as long. --tokenizer cl100k downloads its BPE file on first use unless TIKTOKEN_CACHE_DIR holds it.
-      The semantic lens (Spec 84 M2, embedding tier) runs from book_scale_semantic_lens.py until --lens semantic is
+      The semantic lens (Spec 85 M2, embedding tier) runs from book_scale_semantic_lens.py until --lens semantic is
       wired here.
     length_floor_words: 750
   registers:
