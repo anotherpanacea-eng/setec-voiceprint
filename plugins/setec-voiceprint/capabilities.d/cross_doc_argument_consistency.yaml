@@ -3,7 +3,7 @@ entries:
   script_path: plugins/setec-voiceprint/scripts/cross_doc_argument_consistency.py
   surface: argument_consistency
   status: heuristic
-  handoff: none
+  handoff: experimental
   consumers:
   - apodictic
   min_setec_version: "2.0.0"
@@ -102,4 +102,4 @@ entries:
     python: []
     python_optional: []
   references:
-  - specs/cross-doc-argument-consistency.md
+  - plugins/setec-voiceprint/references/signals-glossary.md
