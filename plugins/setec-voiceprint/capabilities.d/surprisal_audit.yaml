@@ -8,6 +8,7 @@ entries:
   consumers:
   - diveye_signals
   - variance_audit
+  json_delivery: stdout
   family: surprisal
   purpose: Standalone causal-LM surprisal audit (default TinyLlama). Reports the
     per-token surprisal series summary (mean, SD/variance, lag-k autocorrelation,
@@ -20,7 +21,7 @@ entries:
   - localizing low-surprise stretches with --sliding-window (token-window
     trajectory in the report; sliding_window_heatmap does not accept this output)
   do_not_use_when:
-  - the surprisal tier (transformers + torch, about 1.5 to 2 GB) cannot be installed
+  - the surprisal tier and model cannot be staged (measured TinyLlama weights alone were 4.40 GB on Windows ROCm)
   - you want an authorship or AI verdict; the evidence is about predictability, and
     bands are provisional
   - the text may be in the scoring model's training data (memorization lowers surprisal)

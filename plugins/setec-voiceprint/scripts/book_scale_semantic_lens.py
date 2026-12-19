@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""book_scale_semantic_lens.py — semantic self-similarity and novelty at book scale (Spec 84, M2).
+"""book_scale_semantic_lens.py — semantic self-similarity and novelty at book scale (Spec 85, M2).
 
 The semantic lens of ``book_scale_coherence_audit``, after Nhek, Biancolillo
 and Defenu, "Natural in form, artificial in meaning: AI writing at book scale"
@@ -234,7 +234,7 @@ def sub_windows(window: str, max_chars: int = SUB_WINDOW_MAX_CHARS) -> list[str]
 
 def paragraph_form(raw: str) -> list[str]:
     """Paragraphs split on blank lines in the raw text, stripped but otherwise raw (the splitter
-    sees the text before NFKC or whitespace collapse; Spec 84, method). Blank ones are dropped."""
+    sees the text before NFKC or whitespace collapse; Spec 85, method). Blank ones are dropped."""
     return [p.strip() for p in _BLANK_LINE.split(raw) if normalize(p)]
 
 
@@ -595,7 +595,7 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
     words = word_count(text)
     if words < MIN_WORDS:
         raise TextTooShort(f"target has {words} words, below the {MIN_WORDS}-word floor; "
-                           "per-passage reads are refused (Spec 84, scale)")
+                           "per-passage reads are refused (Spec 85, scale)")
     length = len(text)
     paras = paragraph_form(raw) if PARAGRAPH in wanted else []
 
@@ -625,7 +625,7 @@ def run_semantic_lens(target: Path, *, embedder: Any, scales: list[str] | None =
                                  f"({type(exc).__name__})") from exc
             rtext = normalize(rraw)
             rsha = _sha(rtext)
-            if rsha in seen:   # references must be distinct texts (Spec 84), as in the token lens
+            if rsha in seen:   # references must be distinct texts (Spec 85), as in the token lens
                 if rsha == _sha(text):
                     n_target_copies += 1
                 else:

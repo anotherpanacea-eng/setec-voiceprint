@@ -45,6 +45,7 @@ from typing import Any
 
 from claim_license import ClaimLicense  # type: ignore
 from setec.core.script_console import enable_utf8_stdio
+from setec.core.textprims import count_words_unicode
 from output_schema import build_error_output, build_output  # type: ignore
 
 TASK_SURFACE = "embedding_explanation"
@@ -223,7 +224,9 @@ def _named_features(text: str) -> dict[str, float]:
     return feats
 
 
-def compute_inputs(target: Path, comparison: Path) -> tuple[float, dict[str, Any]]:
+def compute_inputs(
+    target: Path, comparison: Path, *, target_text: str | None = None,
+) -> tuple[float, dict[str, Any]]:
     """Real path: the LUAR document cosine (voice_fingerprint) + named feature values
     (variance_audit), for the target vs the comparison. Raises ``RuntimeError`` when the
     style-embedding tier (transformers + torch / numpy) is absent — surfaced upstream as
@@ -231,7 +234,8 @@ def compute_inputs(target: Path, comparison: Path) -> tuple[float, dict[str, Any
     weights are not CI-available, so the tests exercise this via ``--inputs-json`` or by
     monkeypatching this seam; the production path here computes for real when the tier exists."""
     try:
-        target_text = target.read_text(encoding="utf-8")
+        if target_text is None:
+            target_text = target.read_text(encoding="utf-8")
         comparison_text = comparison.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"cannot read input text: {exc}")
@@ -458,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
               else target_path.with_suffix(target_path.suffix + ".cosine_explanation.md"))
 
     # Resolve inputs: injected (cached, non-production) or computed (gated, LUAR).
+    target_words = 0  # An injected comparison does not read the target.
     if args.inputs_json is not None:
         try:
             cosine, features = load_injected(args.inputs_json)
@@ -473,7 +478,9 @@ def main(argv: list[str] | None = None) -> int:
                 "bad_input", target_path)
             return _emit(env, out_path=out_json, md_path=None, to_stdout=args.json)
         try:
-            cosine, features = compute_inputs(target_path, args.comparison)
+            target_text = target_path.read_text(encoding="utf-8")
+            cosine, features = compute_inputs(target_path, args.comparison, target_text=target_text)
+            target_words = count_words_unicode(target_text)
         except RuntimeError as exc:                          # absent style-embedding tier
             env = _error_envelope(str(exc), "missing_dependency", target_path)
             return _emit(env, out_path=out_json, md_path=None, to_stdout=args.json)
@@ -520,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     if fit_warning:
         results["fit_baseline_warning"] = fit_warning
     envelope = compose_envelope(
-        target_path=target_path, target_words=0, results=results,
+        target_path=target_path, target_words=target_words, results=results,
         licenses_text=args.licenses, does_not_license_text=args.does_not_license,
     )
     return _emit(envelope, out_path=out_json, md_path=out_md, to_stdout=args.json)

@@ -10,7 +10,7 @@
   "min_setec_version": "1.115.0",
   "json_delivery": "stdout",
   "family": "style-embedding",
-  "purpose": "Same-author style-embedding surface. Embeds passages with a frozen style encoder (LUAR default; Wegmann, StyleDistance, mUAR and STAR selectable via --model) and reports the cosine-similarity DISTRIBUTION across windows \u2014 internal consistency (single), consistency with a baseline voice centroid (two-corpus), or where the target's candidate-similarity falls relative to an impostor pool (n-way, descriptive). StyleDistance (arXiv:2410.12757) is a more content-independent manifold than LUAR; mUAR (arXiv:2509.16531) is a multilingual authorship encoder. STAR (arXiv:2310.11081) is the style scorer the author-style-transfer literature reports; its weights declare no license, so it loads for private research use and says so in its caveat. Cross-encoder cosines are NOT comparable. The default stays LUAR (no silent flip). Refuses any identity / AI verdict; ships PROVISIONAL with no threshold, per encoder.\n",
+  "purpose": "Same-author style-embedding surface. Embeds passages with a frozen style encoder (LUAR default; Wegmann, StyleDistance, mUAR and STAR selectable via --model) and reports the cosine-similarity DISTRIBUTION across windows \u2014 internal consistency (single), consistency with a baseline voice centroid (two-corpus), or where the target's candidate-similarity falls relative to an impostor pool (n-way, descriptive). StyleDistance (arXiv:2410.12757) is a more content-independent manifold than LUAR; mUAR (arXiv:2509.16531) is a multilingual authorship encoder. STAR (arXiv:2310.11081) is the style scorer the author-style-transfer literature reports; its weights declare no license, so it loads for private research use and says so in its caveat. Cross-encoder cosines are NOT comparable. The default stays LUAR (no silent flip). Using --impostor-dir requires --baseline-dir. Refuses any identity / AI verdict; ships PROVISIONAL with no threshold, per encoder.\n",
   "use_when": [
     "You want a learned-manifold complement to the scalar voice-coherence signals (voice_distance, idiolect_detector)",
     "You want same-author-consistency evidence that needs no per-deployment training and no threshold",
@@ -44,6 +44,16 @@
       "required": false
     },
     {
+      "flag": "--revision",
+      "type": "string",
+      "required": false
+    },
+    {
+      "flag": "--local-files-only",
+      "type": "bool",
+      "required": false
+    },
+    {
       "flag": "--json",
       "type": "bool",
       "required": false
@@ -57,7 +67,7 @@
   },
   "compute": {
     "tier": "optional",
-    "cost_note": "loads a ~0.5\u20131.4 GB style encoder (LUAR / Wegmann / StyleDistance / mUAR / STAR); CPU-feasible, GPU optional <2 GB VRAM",
+    "cost_note": "loads a style encoder (LUAR / Wegmann / StyleDistance / mUAR / STAR); CPU-feasible, GPU optional. LuAR requires torch, transformers and NumPy. Measured LUAR-MUD weights were 330 MB on Windows ROCm, excluding packages.",
     "length_floor_words": 500
   },
   "registers": [

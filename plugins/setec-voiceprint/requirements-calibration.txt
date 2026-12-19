@@ -16,8 +16,12 @@
 # HF; users must accept the license terms on the HF dataset page
 # before fetch_pangram_editlens.py can pull it. The pin range bounds
 # both the snapshot_download API stability and the gated-dataset auth
-# flow at the time these scripts were written.
-huggingface_hub>=0.23,<1
+# flow at the time these scripts were written. The cap admits 1.x and 2.x
+# because transformers 5.x (surprisal tier) needs huggingface_hub>=1.5;
+# a <1 cap made installing both tiers backtrack to transformers 4.x, which
+# Windows ROCm torch cannot import. These scripts use only HfApi(token=),
+# list_repo_files and hf_hub_download(repo_id, filename, repo_type, local_dir, token).
+huggingface_hub>=0.23,<3
 
 # Parquet read for HF dataset payloads. EditLens is distributed as
 # parquet, not CSV. pandas would also work; pyarrow is the lighter

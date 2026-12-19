@@ -1,0 +1,45 @@
+{
+  "arguments": "--manifest federalist_drift_manifest.jsonl --use voice_profile --period-granularity custom --period-boundaries 1787-11-22 --out drift.md --json-out voice_drift_tracker.json --allow-public-output",
+  "tool": "voice_drift_tracker",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "n_periods": 2,
+    "granularity": "custom"
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Per-period voiceprint summary, cross-period voice-distance matrix, and per-feature drift scoring on a date-tagged baseline corpus. The output disaggregates the writer's baseline by time so 'drift between draft and baseline' can be distinguished from 'drift across the writer's own history'.",
+    "does_not_license": "AI provenance, authorship attribution across writers, or a claim that the writer's voice has 'gotten worse' or 'gotten better.' The drift report measures change, not improvement; the writer's local read decides whether observed drift is natural stylistic evolution or symptomatic distortion.",
+    "comparison_set": {
+      "granularity": "custom",
+      "n_periods": 2,
+      "period_labels": [
+        "after_1787-11-22",
+        "before_1787-11-22"
+      ],
+      "n_docs_per_period": {
+        "after_1787-11-22": 3,
+        "before_1787-11-22": 3
+      },
+      "n_words_per_period": {
+        "after_1787-11-22": 7848,
+        "before_1787-11-22": 5888
+      },
+      "manifest_path": "federalist_drift_manifest.jsonl"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Drift is measured against the writer's own corpus, not against an external population. A high drift score means the writer's voice has changed between periods; it does not imply the change is symptomatic or driven by external factors.",
+      "The voice profile is voice-cloning-grade input. The script enforces a privacy ratchet by refusing public output paths unless `--allow-public-output` is set, and the output should be kept under ai-prose-baselines-private/.",
+      "Period granularity is operator-supplied (year, month, etc.). A too-fine granularity with sparse documents per period inflates drift; the script's --min-docs-per-period gate is the right place to tune this."
+    ],
+    "references": []
+  }
+}

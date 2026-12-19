@@ -1,0 +1,34 @@
+{
+  "arguments": "labels.jsonl --json",
+  "tool": "triage_agreement",
+  "version": "1.0",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "n_items": 10,
+    "percent_agreement": 0.8,
+    "cohens_kappa": 0.6
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "the measured concordance between the framework's surfaced candidates and an operator's triage judgments on this item set — percent agreement, Cohen's kappa, PABAK, and a bootstrap CI on kappa.",
+    "does_not_license": "any inference that the framework or the human is correct: kappa measures agreement, not ground truth. It does not license generalization beyond this item set, and it is not an AI verdict.",
+    "comparison_set": {
+      "mode": "paired_framework_vs_human_labels"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Cohen's kappa is prevalence-sensitive (the 'kappa paradox': high agreement can yield a low kappa under skewed prevalence) — PABAK is reported for exactly that reason.",
+      "The result is only as representative as the item set; a non-representative sample does not generalize.",
+      "Small N produces a wide bootstrap CI; read the interval, not the point estimate."
+    ],
+    "references": [
+      "specs/18-triage-agreement.md"
+    ]
+  }
+}

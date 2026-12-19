@@ -1,0 +1,32 @@
+{
+  "arguments": "--query hours.txt --reference argument.txt --judge manifest --manifest voice_verifier.json --json",
+  "tool": "voice_verifier",
+  "version": "0.1.0",
+  "task_surface": "voice_verifier",
+  "available": true,
+  "results_excerpt": {
+    "band": "cannot_determine"
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_verifier",
+    "licenses": "A single advisory LLM second opinion on whether two texts read as stylometrically consistent, on a 5-band ordinal scale (consistent / leans_consistent / cannot_determine / leans_inconsistent / inconsistent), with a decomposed per-feature rationale and verbatim span pointers, bound to a named judge model + prompt fingerprint. Uncalibrated: the band is the judge's ordinal judgement, not a probability.",
+    "does_not_license": "A same-author or different-author verdict; an AI-vs-human determination; a probability or score; a stand-alone authorship claim. Stylometric consistency is not authorship. Corroborate or contrast against general_imposters / voice_distance; an `inconsistent` band is not evidence of forgery, AI generation, or a different person, and `cannot_determine` is the designed gray-zone outcome, not an error.",
+    "comparison_set": {},
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Uncalibrated by default: there is no fixed mapping from band to a same-author likelihood without an operator's labeled calibration run.",
+      "Bound to a specific judge model + prompt fingerprint; a band produced under a different judge/prompt is non-transferable.",
+      "An independent second opinion that sits beside the stylometric general_imposters harness — not a replacement, and not wired into any selection / held-out / fitness signal."
+    ],
+    "references": [
+      "Huang et al. 2024, Can LLMs Identify Authorship? (arXiv:2403.08213)",
+      "Hung et al. 2024, InstructAV (arXiv:2407.12882)",
+      "Hao et al. 2024, CAVE (arXiv:2406.16672)"
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "arguments": "essay.txt --cluster-dir baseline --json",
+  "tool": "bigram_diff",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "target_bigrams": 3333,
+    "target_unique": 157,
+    "diffs.pooled.kl_total": 0.06432213937074978
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Per-POS-bigram diff between a target text and a comparison cluster. Reports the top diverging bigrams (both directions) plus a KL total per aggregation strategy (pooled counts, per-file mean, or both).",
+    "does_not_license": "An authorship verdict. POS-bigram divergence reflects register, genre conventions, syntactic style, and deliberate craft choice as much as drift. The audit surfaces structural patterns; the writer adjudicates whether each is symptomatic.",
+    "comparison_set": {
+      "target_bigrams": 3333,
+      "n_cluster_files": 8,
+      "smoothing_alpha": 1.0,
+      "min_count": 1
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Requires spaCy + en_core_web_sm for POS tagging.",
+      "Laplace smoothing affects pooled-counts mode; per-file mean does not smooth. Compare both before drawing conclusions about KL magnitude."
+    ],
+    "references": []
+  }
+}

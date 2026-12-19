@@ -1,0 +1,36 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "discourse_move_signature",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "total_marker_density_per_1k": 21.13821138211382,
+    "move_sequence_entropy_bits": 2.0643576345088297
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Discourse-marker typology and move-sequence pattern of the input: per-category marker densities (contrast, concession, consequence, elaboration, exemplification, sequencing, reframing, epistemic stance, boosting, hedging, self-correction, metadiscourse) and move-sequence bigram counts. Surfaces *what kind* of scaffolding the writer uses, not just *how much*. When explicit connectives are present, the writer's EXPLICIT PDTB top-level discourse-relation mix (Comparison / Contingency / Expansion / Temporal) as a descriptive distribution — per-1k densities, fractions, and relation entropy.",
+    "does_not_license": "An AI-provenance verdict. Heavy scaffolding is characteristic of legal/policy memos, academic prose, AI-edited drafts, and well-scaffolded human essayists alike. The differential diagnosis of cause is the confounder audit's job (which consumes this output as evidence). Nor does the audit license claims about which moves are 'good' or 'bad' — the typology is descriptive. It also does not license any claim about IMPLICIT discourse relations. The relation layer is an explicit-connective PROXY: it maps only explicitly-signalled connectives to their PDTB majority top-level class. It does not extract argument spans, does not disambiguate polysemous connectives per-occurrence, and does not see the (larger) implicit-relation layer that the trained classifier of arXiv:2307.03378 targets. A relation distribution is characteristic of register and genre (legal/policy prose is Contingency-dense; narrative is Temporal-dense) and licenses no inference about authorship or argument quality.",
+    "comparison_set": {
+      "n_words": 3075,
+      "n_sentences": 97,
+      "band": "Lightly scaffolded"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Marker patterns are case-insensitive English regexes. Idiomatic markers (e.g. \"the better question is\") are pattern-matched literally; metaphorical or unusual wordings will be missed.",
+      "First-match wins for sentence classification: a sentence with multiple markers gets typed by the earliest one. Move-sequence bigrams capture the between-sentence pattern regardless.",
+      "Heuristic thresholds (band call) are calibration-pending; treat the band as a cue, not a verdict.",
+      "Explicit-connective proxy only; implicit (unsignalled) relations are invisible to this M1 layer (they are the subject of the gated model, arXiv:2307.03378).",
+      "Polysemous connectives (while, since, as, …) are each assigned a single majority PDTB class; `ambiguous_connective_fraction` reports their share, so a high value flags low confidence in the relation mix.",
+      "The relation distribution is uncalibrated (`calibration_status: \"uncalibrated\"`); baseline relation z-scores, when present, measure distance from the supplied corpus (a self-baseline), not a population norm and not a verdict threshold."
+    ],
+    "references": []
+  }
+}

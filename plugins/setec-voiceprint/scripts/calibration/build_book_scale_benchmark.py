@@ -2,7 +2,7 @@
 """build_book_scale_benchmark.py — public-domain reference figures for book_scale_coherence_audit.
 
 Measures a manifest-listed set of public-domain books (Project Gutenberg) with
-the Spec 84 token lens and, with ``--semantic``, the semantic lens, and writes
+the Spec 85 token lens and, with ``--semantic``, the semantic lens, and writes
 per-book descriptors plus the median, quartiles and range across the set. Two
 conditions per book:
 
@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--texts-dir", required=True)
     ap.add_argument("--out-dir", required=True)
-    ap.add_argument("--semantic", action="store_true", help="also run the semantic lens (Spec 84 M2)")
+    ap.add_argument("--semantic", action="store_true", help="also run the semantic lens (Spec 85 M2)")
     ap.add_argument("--m2-scripts-dir", help="scripts folder holding book_scale_semantic_lens.py")
     ap.add_argument("--model", default=None)
     ap.add_argument("--revision", default=None, help="pinned embedder revision (recorded in the output)")

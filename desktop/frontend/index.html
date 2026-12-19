@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SETEC Voiceprint</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap mast">
+      <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M7 12v8m4-12v16m5-19v22m5-17v12m4-9v6"/></svg>SETEC Voiceprint</h1>
+      <div class="policy"><strong>Offline</strong> Local measurements only. No verdicts.</div>
+    </div>
+    <nav class="wrap" role="tablist" aria-label="Voiceprint workspace">
+      <button role="tab" id="first-tab" aria-controls="first" aria-selected="true">First Workflow</button>
+      <button role="tab" id="single-tab" aria-controls="single" aria-selected="false" tabindex="-1">Single-Draft Checks</button>
+      <button role="tab" id="picker-tab" aria-controls="picker" aria-selected="false" tabindex="-1">Tool Picker</button>
+      <button role="tab" id="packs-tab" aria-controls="packs" aria-selected="false" tabindex="-1">Model Packs</button>
+    </nav>
+  </header>
+  <main class="wrap">
+    <p id="health" role="status">Browser preview. Open the desktop app to choose files and run checks.</p>
+    <section id="first" role="tabpanel" aria-labelledby="first-tab">
+      <h2>Does this draft still sound like me?</h2>
+      <p>Compare a draft with a folder of your earlier writing.</p>
+      <div class="workspace">
+        <form id="compare">
+          <fieldset disabled>
+            <label for="baseline">Earlier writing</label>
+            <div class="path">
+              <input id="baseline" placeholder="Folder of .txt or .md files" required>
+              <button type="button" data-choose="baseline">Choose folder</button>
+            </div>
+            <label for="draft">Draft</label>
+            <div class="path">
+              <input id="draft" placeholder="A .txt or .md file outside that folder" required>
+              <button type="button" data-choose="draft">Choose file</button>
+            </div>
+            <label class="option"><input id="luar" type="checkbox"> Include LuAR style comparison on CPU</label>
+            <label class="option"><input id="skip" type="checkbox" checked> Skip spaCy grammar features</label>
+            <button class="primary">Compare writing</button>
+          </fieldset>
+        </form>
+        <aside>
+          <svg class="sample" viewBox="0 0 240 76" aria-hidden="true">
+            <path d="M2 8h58m14 0h21m14 0h43M2 23h20m14 0h57m14 0h51M2 38h46m12 0h34m14 0h12m14 0h29M2 53h70m16 0h30m13 0h30M2 68h26m14 0h62"/>
+            <path d="M174 29v19m8-35v49m8-57v66m8-51v36m8-28v21m8-36v49m8-37v26m8-20v14"/>
+            <text x="63" y="10">,</text><text x="96" y="25">.</text><text x="50" y="40">,</text><text x="119" y="55">;</text><text x="30" y="70">.</text>
+          </svg>
+          <h3>What gets compared</h3>
+          <p><b>Voice distance</b> tracks shifts in common words and short character patterns.</p>
+          <p><b>Punctuation cadence</b> compares how often you pause, interrupt and end sentences.</p>
+          <p><b>LuAR</b> adds a local model’s comparison of passages. It requires the LuAR pack.</p>
+        </aside>
+      </div>
+      <div id="workflow-output"></div>
+    </section>
+    <section id="single" role="tabpanel" aria-labelledby="single-tab" hidden>
+      <h2>Check a single draft</h2>
+      <p>Explore the text without a baseline. Model checks require local weights and may be unavailable.</p>
+      <form id="audit">
+        <fieldset disabled>
+          <label for="target">Draft</label>
+          <div class="path">
+            <input id="target" placeholder="A .txt or .md file" required>
+            <button type="button" data-choose="target">Choose file</button>
+          </div>
+          <label for="tool">Check</label>
+          <select id="tool">
+            <option value="punctuation_cadence_audit">Punctuation cadence</option>
+            <option value="surprisal_audit">Surprisal · TinyLlama</option>
+            <option value="lapd_audit">LAPD · Qwen 0.5B, first 1,024 tokens</option>
+          </select>
+          <button class="primary">Run check</button>
+        </fieldset>
+      </form>
+      <div id="single-output"></div>
+    </section>
+    <section id="picker" role="tabpanel" aria-labelledby="picker-tab" hidden>
+      <h2>What do you want to measure?</h2>
+      <p>Describe a question about your writing to find a matching offline check.</p>
+      <form id="suggest">
+        <fieldset disabled>
+          <label for="question">Your question</label>
+          <input id="question" required placeholder="Has my punctuation changed in this draft?">
+          <button class="primary">Find tools</button>
+        </fieldset>
+      </form>
+      <div id="suggestions"></div>
+    </section>
+    <section id="packs" role="tabpanel" aria-labelledby="packs-tab" hidden>
+      <h2>Local model packs</h2>
+      <p>Check for weights and LuAR code, or verify their sizes and SHA-256 digests. Verifying all files reads about 6.7 GB when all packs are present.</p>
+      <form id="inventory">
+        <fieldset disabled>
+          <label for="cache">Hugging Face cache folder</label>
+          <div class="path">
+            <input id="cache" placeholder="Default hub cache">
+            <button type="button" data-choose="cache">Choose folder</button>
+          </div>
+          <div class="pack-actions">
+            <button class="primary">Check local files</button>
+            <button value="manifest">Verify all pinned files</button>
+          </div>
+        </fieldset>
+      </form>
+      <div id="inventory-output"></div>
+      <h3>Verify a file</h3>
+      <form id="verify">
+        <fieldset disabled>
+          <label for="weights">Local file</label>
+          <div class="path">
+            <input id="weights" required>
+            <button type="button" data-choose="weights">Choose file</button>
+          </div>
+          <label for="digest">Expected SHA-256</label>
+          <input id="digest" required pattern="[0-9a-fA-F]{64}" placeholder="64 hexadecimal digits from a trusted source">
+          <button class="primary">Verify checksum</button>
+        </fieldset>
+      </form>
+      <p id="verification"></p>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

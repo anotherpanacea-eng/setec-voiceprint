@@ -1,0 +1,31 @@
+{
+  "arguments": "--target essay.txt --json",
+  "tool": "fairness_dialect_guardrails",
+  "version": "1.0",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "declared_conditions": [],
+    "recommendation.n_flags": 0
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "Fairness and dialect-condition guardrails: flags conditions (ESL / dialect / register / declared use case) that affect how SETEC's stylometric outputs should be interpreted, and the recommendations that follow from those conditions.",
+    "does_not_license": "A verdict on whether the conditions are correctly declared, or whether the framework's outputs are appropriate for the declared use case. The recommendations are conservative defaults; user judgment about the local context remains load-bearing.",
+    "comparison_set": {
+      "declared_conditions": [],
+      "declared_use_case": null,
+      "n_flags": 0
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Condition flags are heuristic. The interaction matrix between conditions (e.g., ESL × dialect × forensic-adjacent use case) is conservative; treat the overall recommendation as a discipline cue."
+    ],
+    "references": []
+  }
+}

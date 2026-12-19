@@ -1,0 +1,35 @@
+{
+  "arguments": "--questioned essay.txt --negative-control essay.txt --positive-control revised.txt --baseline-dir baseline --json",
+  "tool": "controls_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "questioned.distance": 0.1572396488192022,
+    "negative_control.distance": 0.1572396488192022,
+    "positive_control.distance": 0.1572396488192022
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "A side-by-side comparison of function-word distance from questioned text and each supplied control (known-authentic = negative, known-smoothed = positive) to the same baseline corpus. Reports which pole the questioned text is closer to.",
+    "does_not_license": "A verdict on whether the questioned text is authentic or smoothed. The audit measures distance, not provenance. The interpretation depends entirely on whether the supplied controls actually represent the categories the user claims for them — the framework trusts the user's labels; if the supplied negative control is itself smoothed, the report is misleading. Authorship attribution requires out-of-framework evidence.",
+    "comparison_set": {
+      "n_baseline_files": 8,
+      "negative_control_supplied": true,
+      "positive_control_supplied": true,
+      "interpretation": "closer_to_positive_control"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "The metric is function-word L1 distance, not full Burrows Delta. Results are robust enough for comparison-frame interpretation but should not be read as the literature's reference Δ values.",
+      "Both controls should be roughly the same length as the questioned text. Length-matched bootstrap (per voice_distance.py --bootstrap) is the right way to confirm the gaps are meaningful at the questioned text's word count.",
+      "If only one control is supplied, the report degrades to single-pole comparison — useful but weaker than a both-poles comparison."
+    ],
+    "references": []
+  }
+}

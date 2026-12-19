@@ -441,6 +441,25 @@ def _fake_transformers_with_model():
     return fake
 
 
+@pytest.mark.parametrize(("explicit", "env"), [(True, "0"), (False, "1")])
+def test_local_files_only_covers_inspection_and_load(monkeypatch, explicit, env):
+    monkeypatch.delenv("setec_hermetic_backend", raising=False)
+    monkeypatch.setenv("SETEC_LOCAL_FILES_ONLY", env)
+    fake = _fake_transformers_with_model()
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+    monkeypatch.setitem(sys.modules, "torch", mock.MagicMock())
+    backend = sb.SurprisalBackend("example/base", revision="abc", device="cpu",
+                                  local_files_only=explicit)
+    backend.inspect_tokenizer_and_config()
+    backend._load()
+    for factory in (fake.AutoTokenizer, fake.AutoConfig, fake.AutoModelForCausalLM):
+        calls = factory.from_pretrained.call_args_list
+        assert len(calls) == (2 if factory is fake.AutoTokenizer else 1)
+        for call in calls:
+            assert call.kwargs["local_files_only"] is True
+            assert call.kwargs["revision"] == "abc"
+
+
 def test_default_device_is_none():
     """Default device is ``None`` so ``_load`` auto-detects
     (cuda > mps > cpu). Mirrors EmbeddingBackend's contract."""
@@ -1466,3 +1485,92 @@ def test_identifier_block_unknown_id_reports_none_alias():
     out = b.identifier_block()
     assert out["alias"] is None
     assert out["id"] == "my-org/my-causal-lm"
+
+
+@pytest.mark.parametrize(("config", "limit"), [
+    ({"max_position_embeddings": 12, "n_positions": 8}, 12),
+    ({"max_position_embeddings": True, "n_positions": 8}, 8),
+    ({"max_position_embeddings": False, "n_positions": "12", "n_ctx": 6}, 6),
+    ({"n_ctx": 2.5}, 1024),
+    ({"n_positions": 8}, 8), ({"n_ctx": 4}, 4), ({}, 1024),
+])
+def test_inspect_tokenizer_and_config_without_weights(monkeypatch, config, limit):
+    from types import SimpleNamespace
+
+    monkeypatch.delenv("setec_hermetic_backend", raising=False)
+    monkeypatch.delenv("SETEC_LOCAL_FILES_ONLY", raising=False)
+    fake = mock.Mock()
+    tokenizer = fake.AutoTokenizer.from_pretrained.return_value
+    tokenizer.get_vocab.return_value = {"a": 0, "b": 1}
+    fake.AutoConfig.from_pretrained.return_value = SimpleNamespace(**config)
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+    backend = sb.SurprisalBackend("example/base", revision="abc")
+    info = backend.inspect_tokenizer_and_config()
+    for factory in (fake.AutoTokenizer, fake.AutoConfig):
+        factory.from_pretrained.assert_called_once_with("example/base", revision="abc")
+    fake.AutoModelForCausalLM.from_pretrained.assert_not_called()
+    assert backend._model is None
+    assert info["tokenizer"] is tokenizer
+    assert info["max_position_embeddings"] == limit
+    with mock.patch.object(backend, "_load", return_value=(None, tokenizer)):
+        assert info["tokenizer_identity"] == backend.tokenizer_identity()
+    assert len(info["tokenizer_identity"]["vocab_sha256"]) == 64
+
+
+@pytest.mark.parametrize("vocab", [None, {}])
+def test_inspection_does_not_fingerprint_missing_vocab(monkeypatch, vocab):
+    monkeypatch.delenv("setec_hermetic_backend", raising=False)
+    fake = mock.Mock()
+    fake.AutoTokenizer.from_pretrained.return_value.get_vocab.return_value = vocab
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+    info = sb.SurprisalBackend("example/base").inspect_tokenizer_and_config()
+    assert info["tokenizer_identity"]["vocab_sha256"] is None
+
+
+def test_window_refuses_unembeddable_context_before_forward():
+    backend = sb.SurprisalBackend("example/base")
+    model = mock.Mock()
+    model.config.max_position_embeddings = 3
+    model.get_input_embeddings.return_value.num_embeddings = 2
+    with mock.patch.object(backend, "_load", return_value=(model, None)):
+        with pytest.raises(ValueError, match="embeddings"):
+            backend.score_token_ids_window_log_probs([2, 0, 1], start=0, end=3)
+    model.assert_not_called()
+
+
+@_skip_no_torch
+def test_window_log_probs_one_pass_fp32_nats():
+    backend = sb.SurprisalBackend("example/base")
+    model = mock.Mock()
+    model.config.max_position_embeddings = 3
+    model.get_input_embeddings.return_value.num_embeddings = 2
+    logits = torch.tensor([[[1, 2], [3, -1], [0, 0]]], dtype=torch.float16)
+    model.return_value.logits = logits
+    with mock.patch.object(backend, "_load", return_value=(model, None)):
+        result = backend.score_token_ids_window_log_probs([1, 0, 1, 1, 0], start=1, end=4)
+        for start, end in [(-1, 2), (0, 1), (0, 4), (2, 5)]:
+            with pytest.raises(ValueError):
+                backend.score_token_ids_window_log_probs([0, 1, 0, 1], start=start, end=end)
+    model.assert_called_once()
+    assert model.call_args.args[0].tolist() == [[0, 1, 1]]
+    assert result.dtype == torch.float32
+    torch.testing.assert_close(result, logits[0, :2].float().log_softmax(dim=-1))
+
+
+def test_unload_releases_weights_and_clears_available_caches(monkeypatch):
+    import weakref
+
+    backend = sb.SurprisalBackend("example/base")
+    backend._model = mock.Mock()
+    weights = weakref.ref(backend._model)
+    fake = mock.Mock()
+    fake.cuda.is_available.return_value = True
+    fake.backends.mps.is_available.return_value = False
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    backend.unload()
+    assert weights() is None
+    fake.cuda.empty_cache.assert_called_once()
+    fake.mps.empty_cache.assert_not_called()
+    fake.backends.mps.is_available.return_value = True
+    backend.unload()
+    fake.mps.empty_cache.assert_called_once()

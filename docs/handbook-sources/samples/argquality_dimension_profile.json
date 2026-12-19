@@ -1,0 +1,25 @@
+{
+  "values": {
+    "dimensions": {
+      "logic": {
+        "band": "lower",
+        "evidence_spans": [
+          "One reader stopped by last Wednesday, so everyone in town will use the extra hours."
+        ],
+        "basis": "One visit does not establish demand across town."
+      },
+      "rhetoric": {
+        "band": null,
+        "evidence_spans": [],
+        "basis": "Audience unknown."
+      },
+      "dialectic": {
+        "band": "mid",
+        "evidence_spans": [
+          "We should close the west branch on Wednesday nights."
+        ],
+        "basis": "The text gives a competing position and a reason but no reply."
+      }
+    }
+  }
+}

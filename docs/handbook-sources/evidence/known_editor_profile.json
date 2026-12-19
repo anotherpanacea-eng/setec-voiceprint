@@ -1,0 +1,35 @@
+{
+  "arguments": "match --before essay.txt --after edited3.txt --profile profile.json --json",
+  "tool": "known_editor_profile",
+  "version": "1.0",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "profile_n_pairs": 3,
+    "z_threshold": 2.0,
+    "n_signals_ambiguous": 8
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "An editorial-transformation match report. For each signal in the editor's profile, the report tells the reader whether the new pair's delta is within the editor's typical range (z ≤ 2.0) or outside it. The overall verdict aggregates per-signal results: matches_profile (all signals inside), mismatch (any signal outside), or ambiguous (profile too narrow to test).",
+    "does_not_license": "An authorship verdict. A `mismatch` verdict means the new pair does NOT look like ordinary editing by this editor; it does NOT commit to whether the edits were AI-generated, by a different human editor, by the same editor on a different kind of draft, or by no editor at all (the writer's own self-revision). The framework's discipline of \"differential diagnosis, not verdict\" applies in full. Likewise, `matches_profile` means the new pair's deltas fall within the editor's typical range; it does NOT prove this editor made the edits.",
+    "comparison_set": {
+      "profile_n_pairs": 3,
+      "verdict": "ambiguous",
+      "n_signals_outside": 0,
+      "z_threshold": 2.0
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "The profile's interpretive value scales with the number of pairs it was trained on. A 2-pair profile is testable but very narrow; a 10-pair profile is more robust. Match verdicts on single-pair profiles cannot reject anything and fall to `ambiguous`.",
+      "Signal selection is conservative: only signals extractable from variance_audit's tier-1 surface are tracked. Tier-2 (spaCy POS) signals are available with `--tier2` but not on by default; they introduce more variance and require more pairs to stabilize.",
+      "Z-score thresholds are heuristic (default 2.0). Calibration-pending against labeled editorial-transformation corpora."
+    ],
+    "references": []
+  }
+}

@@ -3226,6 +3226,28 @@ layer_exemptions:
   introduced_sha: ebd7a2eba9136e5831dd6a82878e7458d31fc520
   removal_phase: not-applicable
 - from_path: plugins/setec-voiceprint/scripts/setec/surfaces/gen_contract_fixtures.py
+  to_path: plugins/setec-voiceprint/scripts/setec/surfaces/argument_certainty_calibration.py
+  edge_kind: l2_to_l2
+  reason: "R5 golden-generator hub edge (the sanctioned addition class in\
+    \ check_layering.py): gen_contract_fixtures.py imports the surface's real\
+    \ envelope-assembly path to produce references/contract_fixtures/argument_certainty_calibration.json,\
+    \ exactly as it does for the other golden surfaces. The generator's edges\
+    \ exist so goldens are never hand-written JSON."
+  owner: packaging
+  introduced_sha: 0a793b553d8e3e2e1e79afb110e0f6f796ee8380
+  removal_phase: not-applicable
+- from_path: plugins/setec-voiceprint/scripts/setec/surfaces/gen_contract_fixtures.py
+  to_path: plugins/setec-voiceprint/scripts/setec/surfaces/cross_doc_argument_consistency.py
+  edge_kind: l2_to_l2
+  reason: "R5 golden-generator hub edge (the sanctioned addition class in\
+    \ check_layering.py): gen_contract_fixtures.py imports the surface's real\
+    \ envelope-assembly path to produce references/contract_fixtures/cross_doc_argument_consistency.json,\
+    \ exactly as it does for the other golden surfaces. The generator's edges\
+    \ exist so goldens are never hand-written JSON."
+  owner: packaging
+  introduced_sha: 0a793b553d8e3e2e1e79afb110e0f6f796ee8380
+  removal_phase: not-applicable
+- from_path: plugins/setec-voiceprint/scripts/setec/surfaces/gen_contract_fixtures.py
   to_path: plugins/setec-voiceprint/scripts/setec/surfaces/gmail_author_pipeline.py
   edge_kind: l2_to_l2
   reason: "R5 golden-generator hub edge (the sanctioned addition class in\

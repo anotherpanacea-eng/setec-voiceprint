@@ -1,0 +1,31 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "paragraph_audit",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "n_paragraphs": 24,
+    "paragraph_word_counts.0": 9
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Paragraph-level rhythm characterization of the input text: paragraph length variance, opening / closing typology, one-sentence paragraph rate, punchy-ending rate, long-paragraph clustering. The output describes macro-rhythm in this document.",
+    "does_not_license": "An AI-provenance verdict. The same regularized-paragraph signature can come from professional copyediting, institutional house style, policy-memo templates, translation cleanup, or AI editing — the audit reports the rhythm; the differential diagnosis of cause requires the confounder layer (roadmap).",
+    "comparison_set": {
+      "n_paragraphs": 24,
+      "band": "Moderately smoothed"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Heuristic thresholds are calibration-pending. The compression-fraction band call uses unweighted fraction-of-fired-signals; per-signal weights and calibrated thresholds are roadmap.",
+      "Paragraph splitting uses blank-line boundaries; single-blank-line markdown drafts and prose with non-standard paragraph conventions may produce noisier results."
+    ],
+    "references": []
+  }
+}

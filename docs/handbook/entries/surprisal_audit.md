@@ -29,7 +29,7 @@ How predictable is this text to one particular language model, token by token, a
 - **Optional flags:** `--model`, `--revision`, `--surprisal-dtype`, `--sliding-window`, `--window-size`, `--stride`, `--top-k`, `--json`, `--out` (card). Model aliases are listed in the scripts catalog, `plugins/setec-voiceprint/scripts/README.md`, section `surprisal_audit.py`.
 - **Dtype:** `--surprisal-dtype auto` picks bf16 on a CUDA or ROCm GPU that supports it, fp16 on other CUDA or ROCm GPUs, and fp32 otherwise (CPU, Apple MPS).
 - **Baseline:** none is read by the tool. The license says reading the numbers needs a user baseline: your own comparable writing, scored with the same model and revision.
-- **Length:** the card sets no word floor (`length_floor_words: null`). The audit marks autocorrelation as undefined below 30 scored values. When the same signals feed `variance_audit` Tier 4, its threshold registry applies word floors of 300 (mean, SD) and 500 (lag-1 autocorrelation); the glossary prints the last one as 500 tokens.
+- **Length:** the card sets no word floor (`length_floor_words: null`). The audit marks autocorrelation as undefined below 30 scored values. When the same signals feed `variance_audit` Tier 4, its threshold registry applies word floors of 300 (mean, SD) and 500 (lag-1 autocorrelation).
 
 ```bash
 python3 plugins/setec-voiceprint/scripts/surprisal_audit.py draft.txt --json --out audit.json
@@ -119,7 +119,7 @@ The audit summarizes the series of those values:
 - **Provisional band** (`results.band`): `smoothed`, `typical` or `indeterminate`. It takes two signals pointing the same way to leave `indeterminate`. The thresholds are fixture-derived heuristics: mean below 3.5 or SD below 1.5 bits, or lag-1 autocorrelation above 0.30, counts toward `smoothed`. The band always carries `provisional: true` and `calibration_anchor: user-baseline-required`.
 - **Sliding windows** (`--sliding-window`): per-window mean, SD and lag-1 autocorrelation over token windows, to find low-surprise stretches. `sliding_window_heatmap` doesn't accept this output (card).
 
-**Polarity.** The glossary marks mean and SD as "low = more AI-like", and lag-1 autocorrelation as "high = more AI-like". Read those arrows as the direction of smoothing. They don't mean a low number shows AI involvement (sections 6 to 8).
+**Polarity.** The glossary describes smoothing as lower mean surprisal, lower SD and higher lag-1 autocorrelation. The MAGE comparison reverses all three directions. Compare similar writing in the same register using the same model and revision. These shifts cannot establish AI involvement.
 
 ## 6. Failure modes
 
@@ -137,7 +137,7 @@ From the card's `do_not_use_when`, the license caveats and known confounds:
 
 - **Tool status (card):** `heuristic`.
 - **Signal status (glossary):** `literature_anchored` for all three Tier 4 signals, provenance DivEye (Basani & Chen, TMLR 2026).
-- **Threshold registry:** the Tier 4 entries for the same signal paths in `compression_thresholds.py` say `empirically_oriented`, provenance `mage_5k_polarity_audit_2026-05-18`. The glossary and the registry disagree; this entry reports both and changes neither.
+- **Threshold registry:** the Tier 4 entries for the same signal paths in `compression_thresholds.py` say `empirically_oriented`, provenance `mage_5k_polarity_audit_2026-05-18`. The glossary describes the signals, while the registry describes the provisional thresholds.
 - **Bands:** provisional and illustrative (card, license). No shipped threshold is load-bearing; anchored thresholds come from calibrating against your own corpus (`scripts/calibration/PROVENANCE.md`).
 
 ## 8. What it does not license

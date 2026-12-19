@@ -1,0 +1,25 @@
+{
+  "arguments": "--corpus-dir baseline --json",
+  "tool": "skeleton_overlap_audit",
+  "version": "1.0",
+  "task_surface": "set_level_diversity",
+  "available": true,
+  "results_excerpt": {
+    "n_documents": 8,
+    "skeleton_overlap.mean_pairwise": 0.395587
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human determination (high skeleton-overlap is NOT 'AI'; low overlap is NOT 'human' — a shared genre, a tight prompt, a single source, or a house style all raise overlap legitimately). Any plagiarism, derivative-work, or copyright determination — this is a structural-shape measurement, not a legal claim. Any selection / ranking-as-decision of documents (the pair table and clusters are read by the human, never an automated filter); --report-threshold only groups for display. Thresholds are operator-side / PROVISIONAL; the surface emits no verdict.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The cross-document overlap of an ordered discourse-skeleton proxy — how much the corpus reuses the same structural template, reported as a descriptive {mean/median/max} pairwise overlap, a top-k pair table (with the shared aligned skeleton run), and skeleton-similarity groups. Topic-robust by construction (content words excluded).",
+    "references": [],
+    "register_match": [],
+    "task_surface": "set_level_diversity"
+  }
+}

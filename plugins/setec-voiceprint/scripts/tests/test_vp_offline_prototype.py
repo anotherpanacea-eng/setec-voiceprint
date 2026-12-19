@@ -177,7 +177,9 @@ def test_full_run_report_carries_measurements_and_limits(monkeypatch, corpus):
     # the real explain.py rendered each envelope
     for tool in ("voice_fingerprint", "voice_distance", "punctuation_cadence_audit"):
         txt = (out / f"{tool}.explain.txt").read_text(encoding="utf-8")
-        assert txt.strip() and txt.strip() in report
+        assert txt.startswith("## What this is")
+        assert txt.strip().replace("## ", "#### ") in report
+    assert "\n## What this is" not in report
     # fixed limits section
     assert "Not alpha" in report and "LAPD" in report and "Surprisal" in report
     assert "No verdict" in report
@@ -257,6 +259,24 @@ def test_exit_zero_without_comparison_is_reported_unavailable(monkeypatch, corpu
     report = (out / "report.md").read_text(encoding="utf-8")
     assert "**absent**: no weighted distance against the baseline" in report
     assert "not two_corpus" in report
+    # Only the real cadence comparison succeeded. The other tools still
+    # have standalone explanations, which must not contradict the report.
+    assert report.count("### Plain-language explanation") == 1
+    assert "CANNED-LICENSES-VD" not in report
+    assert "CANNED-CAVEAT-VD" in report and "CANNED-WARNING-VD" in report
+    assert "The audit ran" in (out / "voice_distance.explain.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("license_block", [
+    None, {}, {"licenses": " ", "does_not_license": "identity"},
+    {"licenses": "style", "does_not_license": 1},
+    {"licenses": "style", "does_not_license": "identity", "task_surface": "other"},
+])
+def test_requires_claim_limits(license_block):
+    env = canned_distance()
+    env["claim_license"] = license_block
+    available, reason = proto.comparison_status(proto.DISTANCE, env)
+    assert not available and "claim_license" in reason
 
 
 def _broken(kind: str):
@@ -362,7 +382,7 @@ def test_report_states_cap_and_per_tool_baseline_counts(monkeypatch, corpus):
     assert cad["baseline"]["n_files"] == 2
     assert "Baseline files this tool used: 2 " in report
     # the weighted-distance rules and the capped family are stated
-    assert "counts at most 5.000 toward" in report and "delta of 0 are left out" in report
+    assert "counts at most 5.000 toward" in report and "Measured zeros count" in report
     assert "8.000 (capped at 5.000 in the weighted distance)" in report
     assert "0.988 (capped" not in report
 
@@ -377,6 +397,74 @@ def test_unknown_home_prefix_exits_2_before_any_tool(monkeypatch, corpus):
     assert _run(monkeypatch, fake, base, "~nonexistent/draft.txt", "--out-dir", out) == 2
     assert fake.calls == []
     assert not out.exists()
+
+
+@pytest.mark.parametrize("device", ["mps", "mps:0", " mps ", "MPS:0"])
+def test_luar_mps_refused_before_launch(monkeypatch, corpus, capsys, device):
+    base, draft, out = corpus
+    fake = FakeRun()
+    assert _run(monkeypatch, fake, base, draft, "--out-dir", out, "--device", device) == 2
+    assert "--device cpu" in capsys.readouterr().err
+    assert not fake.calls and not out.exists()
+    assert _run(monkeypatch, fake, base, draft, "--out-dir", out,
+                "--device", device, "--skip-fingerprint") == 0
+
+
+def test_unicode_and_spaces_reach_real_launchers(monkeypatch, corpus):
+    base, draft, out = corpus
+    draft = draft.rename(draft.with_name("café 稿.txt"))
+    out = out.with_name("résultats 01")
+    assert _run(monkeypatch, FakeRun(), base, draft, "--out-dir", out) == 0
+    assert str(draft.resolve()) in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_draft_alias_in_baseline_is_refused(monkeypatch, corpus):
+    base, draft, out = corpus
+    alias = draft.with_name("alias.txt")
+    try:
+        alias.symlink_to(base / "a.txt")
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    fake = FakeRun()
+    assert _run(monkeypatch, fake, base, alias, "--out-dir", out) == 2
+    assert not fake.calls and not out.exists()
+
+
+def test_output_resolution_failure_is_input_error(monkeypatch, corpus):
+    base, draft, out = corpus
+    resolve = Path.resolve
+
+    def fail_output(path, *args, **kwargs):
+        if path == out:
+            raise OSError("cannot resolve output")
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", fail_output)
+    fake = FakeRun()
+    assert _run(monkeypatch, fake, base, draft, "--out-dir", out) == 2
+    assert not fake.calls and not out.exists()
+
+
+def test_embedded_heading_levels_shift_without_changing_standalone_text(monkeypatch, corpus):
+    base, draft, out = corpus
+    text = "# Title\n## Findings\n### Details\n#### Limits\nBody with # inside"
+    fake = FakeRun(overrides={"explain": text})
+    assert _run(monkeypatch, fake, base, draft, "--out-dir", out) == 0
+    assert (out / "voice_distance.explain.txt").read_text(encoding="utf-8") == text
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "### Title\n#### Findings\n##### Details\n###### Limits\nBody with # inside" in report
+
+
+def test_rejected_measure_omits_explanation_failure(monkeypatch, corpus):
+    base, draft, out = corpus
+    distance = canned_distance()
+    distance["results"]["overall"]["weighted_delta"] = None
+    fake = FakeRun(fail={"explain"}, overrides={"voice_distance": distance})
+    assert _run(monkeypatch, fake, base, draft, "--out-dir", out) == 1
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert report.count("The plain-language explanation is missing") == 2
+    run = json.loads((out / "run.json").read_text(encoding="utf-8"))
+    assert run["tools"]["voice_distance"]["explain"]["exit_code"] == 3
 
 
 def test_explain_failure_is_reported_and_measure_stays(monkeypatch, corpus):

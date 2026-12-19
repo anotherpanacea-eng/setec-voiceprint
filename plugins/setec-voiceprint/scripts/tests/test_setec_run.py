@@ -65,13 +65,18 @@ EXPECTED_SURFACES = {
     "pov_voice_profile": ("pov_voice_profile.py", "file"),
     "voice_fingerprint": ("voice_fingerprint.py", "stdout"),
     "mimicry_cosplay_audit": ("mimicry_cosplay_audit.py", "stdout"),
+    "surprisal_audit": ("surprisal_audit.py", "stdout"),
     "binoculars_audit": ("binoculars_audit.py", "stdout"),
+    "lapd_audit": ("lapd_audit.py", "stdout"),
     "general_imposters": ("general_imposters.py", "file"),
     "argument_decision_audit": ("argument_decision_audit.py", "stdout"),
     "voice_verifier": ("voice_verifier.py", "stdout"),
     "position_pair_register": ("position_pair_register.py", "stdout"),
     "agd_move_scan": ("agd_move_scan.py", "stdout"),
+    "book_scale_coherence_audit": ("book_scale_coherence_audit.py", "stdout"),
     "s5_distance": ("s5_distance.py", "stdout"),
+    "argument_certainty_calibration": ("argument_certainty_calibration.py", "stdout"),
+    "cross_doc_argument_consistency": ("cross_doc_argument_consistency.py", "stdout"),
 }
 
 
@@ -127,19 +132,22 @@ def test_unknown_surface_is_bad_input_exit_2(manifest):
 
 # ---- R3: version_floor -------------------------------------------------
 
-def test_version_floor_below_floor_exit_2(manifest):
-    # narrative_decision_audit floors at 1.107.0; pretend we run 1.0.0.
+@pytest.mark.parametrize("surface,observed,required", [
+    ("narrative_decision_audit", "1.0.0", "1.107.0"),
+    ("argument_certainty_calibration", "1.133.0", "2.0.0"),
+    ("cross_doc_argument_consistency", "1.133.0", "2.0.0"),
+])
+def test_version_floor_below_floor_exit_2(manifest, surface, observed, required):
     rc, env = _dispatch_capture(
-        "narrative_decision_audit", ["x.md"],
-        manifest=manifest, observed_version="1.0.0",
+        surface, ["x.md"], manifest=manifest, observed_version=observed,
     )
     assert rc == setec_run.EXIT_DISCOVERY == 2
     assert env["available"] is False
     assert env["reason_category"] == "version_floor"
     # BOTH the requested floor and the observed version are reported
     # machine-readably (no invented default).
-    assert env["version_floor"] == {"required": "1.107.0", "observed": "1.0.0"}
-    assert "1.107.0" in env["reason"] and "1.0.0" in env["reason"]
+    assert env["version_floor"] == {"required": required, "observed": observed}
+    assert required in env["reason"] and observed in env["reason"]
 
 
 def test_version_floor_satisfied_proceeds_to_run(manifest, monkeypatch):
@@ -166,8 +174,11 @@ def test_version_satisfies_floor_semver():
     assert setec_run.version_satisfies_floor("1.107.0", "1.107.0")
     assert not setec_run.version_satisfies_floor("1.0.0", "1.107.0")
     assert setec_run.version_satisfies_floor("2.0.0", "1.999.0")
-    # pre-release / build metadata is tolerated (stripped to the triple)
-    assert setec_run.version_satisfies_floor("1.112.0-rc1", "1.112.0")
+    # build metadata is ignored; a prerelease of the floor release does NOT
+    # meet it (SemVer precedence), matching the consumers' meets_floor.
+    assert setec_run.version_satisfies_floor("1.112.0+build.7", "1.112.0")
+    assert not setec_run.version_satisfies_floor("2.0.0-rc.1", "2.0.0")
+    assert setec_run.version_satisfies_floor("2.0.0-rc.1", "1.133.0")
 
 
 # ---- R3: missing_dependency --------------------------------------------
@@ -189,17 +200,21 @@ def test_missing_dependency_exit_3(manifest, monkeypatch):
     assert env["missing_dependency"] == {"python": ["scipy"]}
 
 
-def test_hermetic_stub_refuses_model_deps_even_when_installed(manifest, monkeypatch):
+@pytest.mark.parametrize(("surface", "disabled"), [
+    ("voice_fingerprint", ["transformers"]),
+    ("surprisal_audit", ["transformers", "torch"]),
+])
+def test_hermetic_stub_refuses_model_deps_even_when_installed(manifest, monkeypatch, surface, disabled):
     # The refusal must not depend on the machine: transformers looks installed.
     monkeypatch.setattr(capabilities, "is_installed", lambda mod: True)
     monkeypatch.setenv("setec_hermetic_backend", "stub")
     rc, env = _dispatch_capture(
-        "voice_fingerprint", ["--help"],
+        surface, ["--help"],
         manifest=manifest, observed_version=capabilities.setec_version(),
     )
     assert rc == setec_run.EXIT_CONTRACT == 3
     assert env["reason_category"] == "missing_dependency"
-    assert env["missing_dependency"] == {"python": ["transformers"]}
+    assert env["missing_dependency"] == {"python": disabled}
     assert "setec_hermetic_backend=stub" in env["reason"]
 
 
@@ -356,6 +371,32 @@ def test_stdout_surface_honors_script_emitted_refusal(manifest, monkeypatch):
     assert env["available"] is False
     assert env["reason_category"] == "bad_input"
     assert "impostor" in env["reason"].lower()  # script's own reason preserved
+
+
+@pytest.mark.parametrize("exit_code", [1, 3])
+@pytest.mark.parametrize("category", [
+    "bad_input", "text_too_short", "missing_dependency", "policy_refused",
+])
+def test_launched_stdout_child_preserves_contract_refusal(tmp_path, capsys, exit_code, category):
+    refusal = _refusal_envelope(tool="child", reason_category=category)
+    child = tmp_path / "child.py"
+    child.write_text(f"print({json.dumps(refusal)!r})\nraise SystemExit({exit_code})\n")
+    assert setec_run._run_stdout_surface("child", child, []) == 3
+    assert json.loads(capsys.readouterr().out) == refusal
+
+
+@pytest.mark.parametrize(("patch", "exit_code"), [
+    (None, 3), (None, 1), ({"available": True}, 3), ({"available": True}, 1),
+    ({"schema_version": "2.0"}, 3), ({"reason_category": "unknown"}, 3),
+    ({"reason_category": []}, 3), ({"reason_category": "version_floor"}, 3),
+    ({"reason_category": "internal_error"}, 1),
+])
+def test_launched_stdout_child_inconsistent_failure(tmp_path, capsys, patch, exit_code):
+    payload = "{" if patch is None else json.dumps(_refusal_envelope(tool="child") | patch)
+    child = tmp_path / "child.py"
+    child.write_text(f"print({payload!r})\nraise SystemExit({exit_code})\n")
+    assert setec_run._run_stdout_surface("child", child, []) == 1
+    assert json.loads(capsys.readouterr().out)["reason_category"] == "internal_error"
 
 
 def test_file_surface_honors_script_emitted_refusal(manifest, monkeypatch):
@@ -957,3 +998,35 @@ class TestErrorBuilder:
                 reason="x", reason_category="bad_input",
                 extra={"available": "stomp"},
             )
+
+
+# ---- stdout surfaces: script-emitted refusal on a nonzero exit ----------
+
+@pytest.mark.parametrize("surface,args", [
+    ("argument_certainty_calibration", ["--target", "{doc}", "--judge", "mock"]),
+    ("cross_doc_argument_consistency",
+     ["--focal", "{doc}", "--reference-dir", "{refdir}", "--judge", "mock"]),
+])
+def test_stdout_surface_keeps_refusal_category_on_nonzero_exit(
+    surface, args, manifest, tmp_path,
+):
+    """Both argument surfaces print a structured text_too_short envelope and
+    exit nonzero on a short document (real script, no fake subprocess). The
+    dispatcher must pass that category through (a reliability refusal), not
+    collapse it to internal_error."""
+    doc = tmp_path / "short.txt"
+    doc.write_text("Too short to read.\n", encoding="utf-8")
+    refdir = tmp_path / "refs"
+    refdir.mkdir()
+    for i in range(3):
+        (refdir / f"r{i}.txt").write_text(
+            "Lower taxes raise investment because firms keep more profit. " * 20,
+            encoding="utf-8",
+        )
+    argv = [a.format(doc=doc, refdir=refdir) for a in args]
+    rc, env = _dispatch_capture(
+        surface, argv, manifest=manifest, observed_version="2.0.0",
+    )
+    assert env["available"] is False
+    assert env["reason_category"] == "text_too_short"
+    assert rc == setec_run._CATEGORY_DEFAULT_EXIT["text_too_short"]
