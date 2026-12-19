@@ -60,6 +60,13 @@ def validate_r1_bundle(entry: dict) -> list[str]:
             f"(MAJOR.MINOR.PATCH); got {floor!r}"
         )
 
+    # The bundle marks a consumer surface, so the handoff cannot say it is not one.
+    if entry.get("handoff") in ("none", "internal"):
+        problems.append(
+            f"handoff {entry.get('handoff')!r} marks a non-consumer surface; an entry "
+            f"carrying min_setec_version must be 'experimental' or 'stable'"
+        )
+
     delivery = entry.get("json_delivery")
     if delivery not in _VALID_JSON_DELIVERY:
         problems.append(

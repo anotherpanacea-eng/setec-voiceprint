@@ -22,15 +22,11 @@
     "You want to know whether a claim is TRUE \u2014 this measures certainty\u2194support alignment, not truth, and never supplies evidence or rewrites the claim",
     "You don't have an LLM judge or a pre-computed claim manifest"
   ],
-  "required_groups": [
-    "target"
-  ],
   "inputs": [
     {
       "flag": "--target",
       "type": "path",
-      "required": false,
-      "group": "target"
+      "required": true
     },
     {
       "flag": "--judge",
@@ -102,6 +98,6 @@
     }
   ],
   "references": [
-    "specs/argument-certainty-calibration.md"
+    "plugins/setec-voiceprint/references/signals-glossary.md"
   ]
 }

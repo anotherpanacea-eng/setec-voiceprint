@@ -99,6 +99,6 @@
     "python_optional": []
   },
   "references": [
-    "specs/cross-doc-argument-consistency.md"
+    "plugins/setec-voiceprint/references/signals-glossary.md"
   ]
 }

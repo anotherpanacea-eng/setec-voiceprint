@@ -50,13 +50,10 @@ entries:
   - You want to know whether a claim is TRUE — this measures certainty↔support
     alignment, not truth, and never supplies evidence or rewrites the claim
   - You don't have an LLM judge or a pre-computed claim manifest
-  required_groups:
-  - target
   inputs:
   - flag: --target
     type: path
-    required: false
-    group: target
+    required: true
   - flag: --judge
     type: enum
     required: false
@@ -109,4 +106,4 @@ entries:
     cmd: python3 plugins/setec-voiceprint/scripts/argument_certainty_calibration.py
       --target essay.txt --judge anthropic --judge-model claude-sonnet-4-6
   references:
-  - specs/argument-certainty-calibration.md
+  - plugins/setec-voiceprint/references/signals-glossary.md
