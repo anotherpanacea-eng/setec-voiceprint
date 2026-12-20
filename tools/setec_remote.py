@@ -122,10 +122,15 @@ def prepare(job, texts, device):
         rb.require(identifier["dtype_loaded"] == job["dtype"], "Loaded dtype mismatch")
         execution["models"][role] = dict(identifier_block=identifier, tokenizer_identity=identity)
         for name, text in texts.items():
-            if lapd:
-                ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
-            else:
-                ids = tokenizer(text, return_tensors="pt")["input_ids"][0].tolist()
+            try:
+                if lapd:
+                    ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
+                else:
+                    ids = tokenizer(text, return_tensors="pt")["input_ids"][0].tolist()
+            except Exception as exc:
+                # Only a preview. If scoring meets the same failure, it records it for this input.
+                print(f"  {name}  no token count ({type(exc).__name__}: {exc})", flush=True)
+                continue
             print(f"  {name}  {len(ids)} tokens", flush=True)
             if len(texts) == 1:
                 backend.ids = ids
@@ -322,9 +327,9 @@ def main(argv=None):
             if out:
                 print(out)
         elif args.command == "import":
-            out = rb.import_results(args.results, bundle=args.bundle, output_dir=args.output_dir)
+            out, imported = rb.import_results(args.results, bundle=args.bundle, output_dir=args.output_dir)
             print(out)
-            if not any(p.name != "result.json" for p in out.glob("*.json")):
+            if not imported:
                 print("import failed: no complete envelope was imported. See README.txt there.",
                       file=sys.stderr)
                 return 1

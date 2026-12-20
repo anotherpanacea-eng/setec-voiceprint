@@ -7,6 +7,7 @@ import math
 import tempfile
 import re
 import socket
+import subprocess
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -337,7 +338,8 @@ def test_invalid_entries_are_isolated_and_retried(completed, tmp_path, fake):
         else:
             first["devices"].pop(next(iter(job["models"])))
         partial = save(tmp_path, damaged)
-        out = rb.import_results(partial, bundle=bundle, output_dir=tmp_path / str(i))
+        out, imported = rb.import_results(partial, bundle=bundle, output_dir=tmp_path / str(i))
+        assert imported == 1
         entry = json.loads((out / "result.json").read_bytes())["inputs"][0]
         assert entry["status"] == "invalid" and entry["reason"]
         assert not (out / FIRST).exists() and (out / SECOND).is_file()
@@ -409,7 +411,7 @@ def test_interrupted_rename_partial_download_and_resume(completed, tmp_path, fak
     partial = archive(work / "results.zip")
     assert set(partial) == {"result.json", FIRST}
     partial[SECOND] = data[SECOND]
-    out = rb.import_results(save(tmp_path, partial), bundle=bundle, output_dir=work)
+    out, _ = rb.import_results(save(tmp_path, partial), bundle=bundle, output_dir=work)
     assert (out / FIRST).is_file() and not (out / SECOND).exists()
     assert "orphan" in capsys.readouterr().out
     fake.calls.clear()
@@ -433,7 +435,7 @@ def test_damaged_deflate_member_is_one_entry_failure(tmp_path, fake):
     damaged = bytearray(path.read_bytes())
     damaged[offset] = 255
     path.write_bytes(damaged)
-    out = rb.import_results(path, bundle=bundle, output_dir=tmp_path)
+    out, _ = rb.import_results(path, bundle=bundle, output_dir=tmp_path)
     assert not (out / FIRST).exists() and (out / SECOND).exists()
 
 
@@ -587,21 +589,33 @@ def test_notebook_python_and_preflight(tmp_path, monkeypatch):
     cells = notebook_cells()
 
     # Run the upload and install cells on an in-memory browser selection. Git, pip and
-    # torch are faked, so the bundle check is the shipped validator and nothing installs.
+    # torch are faked. The fake checkout holds the shipped validator, and nothing installs.
     selection, installs = {}, []
+    validator = Path(rb.__file__).read_text(encoding="utf-8")
+
+    def git(cmd, **_):
+        if "checkout" in cmd:
+            core = Path(cmd[2]) / "plugins/setec-voiceprint/scripts/setec/core"
+            core.mkdir(parents=True, exist_ok=True)
+            (core.parent / "__init__.py").touch()
+            (core / "__init__.py").touch()
+            (core / "remote_bundle.py").write_text(validator, encoding="utf-8")
+        return COMMIT if "rev-parse" in cmd else ""
+
+    def run(cmd, **kwargs):
+        return installs.append(cmd) if "pip" in cmd else subprocess.run(cmd, **kwargs)
+
     monkeypatch.setitem(sys.modules, "google.colab",
                         SimpleNamespace(files=SimpleNamespace(upload=lambda: selection)))
     cuda = SimpleNamespace(is_available=lambda: True, get_device_name=lambda: "Test T4",
                            get_device_capability=lambda: (8, 0), is_bf16_supported=lambda: True)
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda, __version__="2.test"))
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    monkeypatch.setattr(sys, "path", list(sys.path))
     ns = {}
     with pytest.raises(ValueError):  # Empty commit must stop before upload.
         exec(cells["vp-1"], ns)
     ns["SETEC_COMMIT"] = COMMIT
-    ns["subprocess"] = SimpleNamespace(check_output=lambda cmd, **_: COMMIT if "rev-parse" in cmd else "",
-                                       run=lambda cmd, **_: installs.append(cmd))
+    ns["subprocess"] = SimpleNamespace(check_output=git, run=run)
 
     def upload(path):
         selection["example.zip"] = path.read_bytes()
@@ -623,8 +637,13 @@ def test_notebook_python_and_preflight(tmp_path, monkeypatch):
         contents = {name: z.read(name) for name in z.namelist()}
     job = json.loads(contents["job.json"])
     job["params"]["threshold_low"] = 1
-    with pytest.raises(ValueError, match="param"):
+    with pytest.raises(ValueError, match="Disallowed param"):
         upload(save(tmp_path, {**contents, "job.json": job}))
+    # A rerun after a new commit must check with that checkout's validator, never with
+    # the module an earlier run imported into the kernel.
+    validator = "def read_bundle(path):\n    raise ValueError('validator of this checkout')\n"
+    with pytest.raises(ValueError, match="validator of this checkout"):
+        upload(pack(tmp_path))
     assert not installs
 
 
@@ -664,6 +683,24 @@ def test_named_protected_list_must_exist_and_be_utf8(tmp_path, monkeypatch):
     assert cli.main(["pack", str(private), "--tool", SUR, "--model", "gpt2", "--provenance",
                      "synthetic", "--output-dir", str(tmp_path), "--protected-list",
                      str(tmp_path / "lsit.txt")]) == 1
+    assert not list(tmp_path.glob("*.zip"))
+
+
+def test_spaces_in_a_protected_entry_never_move_the_guard(tmp_path):
+    # Review of PR 903: stripping the entry " private" protected the sibling "private" and
+    # let the named folder's files through. A folder name may begin with a space.
+    spaced = tmp_path / " private"
+    spaced.mkdir()
+    (tmp_path / "private").mkdir()
+    secret = spaced / "sample.txt"
+    secret.write_text("Private words")
+    listing = tmp_path / "list.txt"
+    listing.write_text(" private\n")
+    with pytest.raises(ValueError, match="ambiguous"):
+        rb.pack_bundle([secret], protected_list=listing, output_dir=tmp_path, **options(SUR))
+    (tmp_path / "private").rmdir()
+    with pytest.raises(ValueError, match="Refusing protected input"):
+        rb.pack_bundle([secret], protected_list=listing, output_dir=tmp_path, **options(SUR))
     assert not list(tmp_path.glob("*.zip"))
 
 
@@ -722,6 +759,22 @@ def test_model_off_the_gpu_stops_the_run(tmp_path, fake, monkeypatch, capsys, to
     assert "Expected cuda" in capsys.readouterr().err
 
 
+def test_out_of_memory_on_one_input_spares_the_rest(tmp_path, fake, monkeypatch):
+    # Review of PR 903: the token-count preview ran outside the per-input boundary, so an
+    # allocation failure on one input stopped the run before any checkpoint or zip.
+    def exhaust(text):
+        if "café 1" in text:
+            raise MemoryError()
+
+    counting, scoring = Tokenizer.__call__, cli.SurprisalBackend.score_text
+    monkeypatch.setattr(Tokenizer, "__call__", lambda self, text, **k: exhaust(text) or counting(self, text, **k))
+    monkeypatch.setattr(cli.SurprisalBackend, "score_text",
+                        lambda self, text, **k: exhaust(text) or scoring(self, text, **k))
+    assert invoke(pack(tmp_path, count=3), tmp_path) == 1
+    data = archive(tmp_path / "results.zip")
+    assert [e["status"] for e in data["result.json"]["inputs"]] == ["complete", "failed", "complete"]
+
+
 def test_memory_hint_on_memory_failure(tmp_path, fake, monkeypatch, capsys):
     def exhausted(self, text, **kwargs):
         raise MemoryError()
@@ -778,7 +831,7 @@ def test_import_leaves_nothing_on_failure_and_fails_when_empty(completed, tmp_pa
         with pytest.raises(OSError):
             rb.import_results(results, bundle=bundle, output_dir=out_dir)
     assert not list(out_dir.iterdir())
-    assert (rb.import_results(results, bundle=bundle, output_dir=out_dir) / FIRST).is_file()
+    assert (rb.import_results(results, bundle=bundle, output_dir=out_dir)[0] / FIRST).is_file()
     broken = save(tmp_path, {**data, FIRST: b"{", SECOND: b"{"})
     args = ["import", str(broken), "--bundle", str(bundle), "--output-dir", str(tmp_path / "empty")]
     assert cli.main(args) == 1
@@ -786,7 +839,6 @@ def test_import_leaves_nothing_on_failure_and_fails_when_empty(completed, tmp_pa
 
 
 def test_run_cell_shows_runner_output_and_stops_on_failure(tmp_path, capsys):
-    import subprocess
     repo = tmp_path / "repo"
     (repo / "tools").mkdir(parents=True)
     (repo / "tools/setec_remote.py").write_text(

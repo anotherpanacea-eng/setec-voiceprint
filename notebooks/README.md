@@ -15,7 +15,8 @@ List protected directories one per line in
 or pass `--protected-list FILE`. A named list must exist. UTF-8 with or without a
 byte-order mark is accepted. Windows PowerShell 5.1's `>` and `Out-File` write
 UTF-16 unless given `-Encoding UTF8`, and pack refuses such a list.
-Relative entries resolve beside that file.
+Relative entries resolve beside that file. An entry whose outer spaces change
+which folder it names is refused.
 Check the preview if the default list is missing. The guard follows links and junctions.
 It cannot recognize copied text, hard links outside the listed folders, or a
 file replaced between the path check and the read.

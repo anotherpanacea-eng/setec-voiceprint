@@ -157,8 +157,13 @@ def _checked_paths(inputs, protected_list):
                              "(Windows PowerShell 5.1: Out-File -Encoding UTF8).") from None
         for line in text.splitlines():
             if line.strip():
-                folder = Path(line.strip()).expanduser()
-                folder = (listing.parent / folder).resolve(strict=True)
+                # A list may carry stray spaces, but a folder name may also begin or end with one.
+                # Refuse an entry whose outer spaces decide which folder it names.
+                readings = [listing.parent / Path(entry).expanduser() for entry in (line, line.strip())]
+                found = {path.resolve(strict=True) for path in readings if path.exists()}
+                require(len(found) < 2, f"Protected-folder entry {line!r} is ambiguous. With and without "
+                        "its outer spaces it names different folders. Remove the spaces or rename one.")
+                folder = found.pop() if found else readings[1].resolve(strict=True)
                 require(folder.is_dir(), f"Invalid protected folder {folder}")
                 protected.append(folder)
     paths = []
@@ -435,6 +440,7 @@ def validate_results_archive(path, job, *, runtime=None):
 
 
 def import_results(results, *, bundle, output_dir="."):
+    """Return the import folder and the number of envelopes imported."""
     job, _ = read_bundle(bundle)
     manifest, valid = validate_results_archive(results, job)
     out = Path(output_dir) / ("remote-" + job["job_id"])
@@ -457,7 +463,7 @@ def import_results(results, *, bundle, output_dir="."):
         # Validation ended before the first write. Leave no partial folder after a write error.
         shutil.rmtree(out, ignore_errors=True)
         raise
-    return out
+    return out, len(valid)
 
 
 def _compare_field(left, right, key, *, nullable=False):
