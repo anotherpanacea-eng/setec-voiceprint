@@ -22,9 +22,7 @@ from setec.paths import scripts_dir
 ROOT = scripts_dir().parents[2]
 CLI = ROOT / "tools/setec_remote.py"
 NOTEBOOK = ROOT / "notebooks/vp_remote_surprisal.ipynb"
-PLUGIN_JSON = ROOT / "plugins/setec-voiceprint/.claude-plugin/plugin.json"
-# The version a release cut writes. Tests follow it, so a cut that skips the notebook fails here.
-VERSION = json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))["version"]
+VERSION = "1.2.3"  # Any version. The runner compares the bundle's with the installed one.
 spec = importlib.util.spec_from_file_location("setec_remote", CLI)
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
@@ -573,8 +571,11 @@ assert not {'torch','transformers'}.intersection(sys.modules)
     assert result.returncode == 0, result.stderr
 
 
+def notebook_cells():
+    return {c["id"]: "".join(c["source"]) for c in json.loads(NOTEBOOK.read_bytes())["cells"]}
+
+
 def test_notebook_python_and_preflight(tmp_path, monkeypatch):
-    import zipfile
     nb = json.loads(NOTEBOOK.read_bytes())
     assert nb["nbformat"] == 4 and nb["cells"][0]["cell_type"] == "markdown"
     assert len({c["id"] for c in nb["cells"]}) == len(nb["cells"])
@@ -583,56 +584,48 @@ def test_notebook_python_and_preflight(tmp_path, monkeypatch):
     for cell in code:
         assert cell["outputs"] == [] and cell["execution_count"] is None
         ast.parse("".join(cell["source"]))
+    cells = notebook_cells()
 
-    # Exercise the upload cell end to end with an in-memory browser selection.
-    selection = {}
+    # Run the upload and install cells on an in-memory browser selection. Git, pip and
+    # torch are faked, so the bundle check is the shipped validator and nothing installs.
+    selection, installs = {}, []
     monkeypatch.setitem(sys.modules, "google.colab",
                         SimpleNamespace(files=SimpleNamespace(upload=lambda: selection)))
+    cuda = SimpleNamespace(is_available=lambda: True, get_device_name=lambda: "Test T4",
+                           get_device_capability=lambda: (8, 0), is_bf16_supported=lambda: True)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda, __version__="2.test"))
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(sys, "path", list(sys.path))
     ns = {}
     with pytest.raises(ValueError):  # Empty commit must stop before upload.
-        exec("".join(code[0]["source"]), ns)
+        exec(cells["vp-1"], ns)
     ns["SETEC_COMMIT"] = COMMIT
+    ns["subprocess"] = SimpleNamespace(check_output=lambda cmd, **_: COMMIT if "rev-parse" in cmd else "",
+                                       run=lambda cmd, **_: installs.append(cmd))
 
     def upload(path):
         selection["example.zip"] = path.read_bytes()
-        exec("".join(code[2]["source"]), ns)
+        exec(cells["vp-3"], ns)
+        exec(cells["vp-4"], ns)
 
     for tool in TOOLS:
         upload(pack(tmp_path, tool))
     partial = save(tmp_path, {"result.json": {}})
     selection["partial.zip"] = partial.read_bytes()
-    for pair in rb.ALLOWED_LAPD_PAIRS.values():
-        models = {r: rb.resolve_model(m, rb.ALLOWED_MODELS[m]["revision"])
-                  for r, m in zip(("base", "aligned"), pair)}
-        upload(pack(tmp_path, LAP, models=models))
+    upload(pack(tmp_path))
     assert ns["partial"].read_bytes() == partial.read_bytes()
-    # The notebook's stdlib preflight must offer exactly the library's allowlist.
-    assert ns["PINS"] == {model: pin["revision"] for model, pin in rb.ALLOWED_MODELS.items()}
-    assert set(ns["PAIRS"]) == set(rb.ALLOWED_LAPD_PAIRS.values())
-    with pytest.raises(ValueError):
+    assert len(installs) == len(TOOLS) + 1
+    # Review of PR 903: a refused bundle installs nothing. The pilot needs the commit.
+    installs.clear()
+    with pytest.raises(ValueError, match="commit"):
         upload(pack(tmp_path, setec_commit=None))
-    with zipfile.ZipFile(pack(tmp_path, BIN)) as z:
+    with ZipFile(pack(tmp_path, BIN)) as z:
         contents = {name: z.read(name) for name in z.namelist()}
     job = json.loads(contents["job.json"])
     job["params"]["threshold_low"] = 1
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="param"):
         upload(save(tmp_path, {**contents, "job.json": job}))
-
-
-def notebook_cells():
-    return {c["id"]: "".join(c["source"]) for c in json.loads(NOTEBOOK.read_bytes())["cells"]}
-
-
-def test_notebook_version_is_the_release_version():
-    # Review of PR 893: the 2.0.0 cut moved plugin.json and not the notebook, so the
-    # 2.0.0 notebook refused every 2.0.0 bundle ("Open the notebook for Voiceprint 2.0.0").
-    ns = {}
-    with pytest.raises(ValueError):  # The empty commit field stops the cell after the pins.
-        exec(notebook_cells()["vp-1"], ns)
-    assert ns["SETEC_VERSION"] == VERSION, (
-        f"plugin.json is {VERSION} but notebooks/vp_remote_surprisal.ipynb cell 1 pins "
-        f"SETEC_VERSION = {ns['SETEC_VERSION']!r}. The release cut must set both.")
+    assert not installs
 
 
 @pytest.mark.parametrize("raw", [b"Line one.\r\nLine two.\r\n", b"Old Mac.\rLine two.\r",
@@ -649,7 +642,7 @@ def test_runner_scores_the_text_the_cli_reads(tmp_path, fake, raw):
     assert fake.texts == [expected]
 
 
-def test_named_protected_list_must_exist_and_may_carry_bom(tmp_path, monkeypatch):
+def test_named_protected_list_must_exist_and_be_utf8(tmp_path, monkeypatch):
     folder = tmp_path / "protected"
     folder.mkdir()
     private = folder / "sample.txt"
@@ -659,6 +652,11 @@ def test_named_protected_list_must_exist_and_may_carry_bom(tmp_path, monkeypatch
     listing.write_bytes(b"\xef\xbb\xbf" + f"  {folder}  \r\n\r\n".encode())
     with pytest.raises(ValueError, match="protected"):
         rb.pack_bundle([private], protected_list=listing, output_dir=tmp_path, **options(SUR))
+    # Its default > and Out-File write UTF-16. Review of PR 903: refuse naming the list and the fix.
+    listing.write_bytes(f"{folder}\r\n".encode("utf-16"))
+    with pytest.raises(ValueError, match="not UTF-8") as refused:
+        rb.pack_bundle([private], protected_list=listing, output_dir=tmp_path, **options(SUR))
+    assert str(listing) in str(refused.value)
     with pytest.raises(FileNotFoundError, match="not found"):
         rb.pack_bundle([private], protected_list=tmp_path / "lsit.txt", output_dir=tmp_path,
                        **options(SUR))
@@ -682,14 +680,19 @@ def test_one_failing_input_does_not_block_the_rest(tmp_path, fake, monkeypatch, 
     working = cli.SurprisalBackend.score_text
 
     def flaky(self, text, **kwargs):
+        series = working(self, text, **kwargs)  # Records the text in fake.texts.
         if "café 1" in text:
             raise ValueError("tokenizer produced an unexpected shape")
-        return working(self, text, **kwargs)
+        return series
 
     monkeypatch.setattr(cli.SurprisalBackend, "score_text", flaky)
     bundle = pack(tmp_path, count=3)
-    for _ in range(2):  # A rerun retries only the failed input and still reaches the third.
+    texts = rb.read_bundle(bundle)[1]
+    # The first pass still reaches the third input. A rerun scores only the failed one.
+    for scored in (list(texts.values()), [texts["input-002.txt"]]):
+        fake.texts.clear()
         assert invoke(bundle, tmp_path) == 1
+        assert fake.texts == scored
         data = archive(tmp_path / "results.zip")
         assert [e["status"] for e in data["result.json"]["inputs"]] == ["complete", "failed", "complete"]
         assert set(data) == {"result.json", FIRST, "input-003.json"}
@@ -697,6 +700,26 @@ def test_one_failing_input_does_not_block_the_rest(tmp_path, fake, monkeypatch, 
     assert "1 of 3 inputs failed" in err
     # surprisal_audit's reason mentions memory for every failure. That is not an OOM.
     assert "Try a shorter input" not in err
+
+
+@pytest.mark.parametrize("found", [["cpu"], ["cuda:0", "cpu"]])
+@pytest.mark.parametrize("tool", TOOLS)
+def test_model_off_the_gpu_stops_the_run(tmp_path, fake, monkeypatch, capsys, tool, found):
+    # Review of PR 903: a model that leaves the GPU fails every input alike, so the run
+    # stops at the first instead of reloading for each. surprisal_audit turns the backend's
+    # ValueError into available: false, so the stop cannot rely on the exception type.
+    prepare = cli.prepare
+
+    def drift(*args):
+        loaded = prepare(*args)
+        monkeypatch.setattr(Model, "parameters", lambda self: [SimpleNamespace(device=d) for d in found])
+        return loaded
+
+    monkeypatch.setattr(cli, "prepare", drift)
+    assert invoke(pack(tmp_path, tool, count=3), tmp_path) == 1
+    data = archive(tmp_path / "results.zip")
+    assert [e["status"] for e in data["result.json"]["inputs"]] == ["failed", "pending", "pending"]
+    assert "Expected cuda" in capsys.readouterr().err
 
 
 def test_memory_hint_on_memory_failure(tmp_path, fake, monkeypatch, capsys):

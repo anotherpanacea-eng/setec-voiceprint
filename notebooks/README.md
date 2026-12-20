@@ -13,7 +13,9 @@ List protected directories one per line in
 (on Windows without `XDG_CONFIG_HOME`,
 `%USERPROFILE%\.config\setec-voiceprint\protected-folders.txt`)
 or pass `--protected-list FILE`. A named list must exist. UTF-8 with or without a
-byte-order mark is accepted. Relative entries resolve beside that file.
+byte-order mark is accepted. Windows PowerShell 5.1's `>` and `Out-File` write
+UTF-16 unless given `-Encoding UTF8`, and pack refuses such a list.
+Relative entries resolve beside that file.
 Check the preview if the default list is missing. The guard follows links and junctions.
 It cannot recognize copied text, hard links outside the listed folders, or a
 file replaced between the path check and the read.
@@ -50,12 +52,13 @@ material. Renaming a file does nothing to redact its contents.
    the browser. Start small on T4 or L4. Binoculars retains full distributions in RAM. LAPD's
    sequential mode parks inactive weights in host RAM. Keep both inputs and
    batches small until timing measurements exist.
-3. Stop on a mismatch, missing revision, incompatible tokenizer or out-of-memory
-   error. For memory pressure use smaller inputs or models. A new bundle with
-   `--dtype fp16` or `bf16` cannot establish fp32 parity.
-4. A failed input is recorded and the run moves on to the next. The cell then
-   stops with the list of failures. Rerun cell 5 to retry them, or download the
-   rest. After an interruption use the partial download
+3. A version or commit mismatch, a missing revision or a model found off the GPU
+   stops the run. For memory pressure use smaller inputs or models. A new bundle
+   with `--dtype fp16` or `bf16` cannot establish fp32 parity.
+4. Any other failure, such as an incompatible tokenizer or an out-of-memory
+   error, is recorded for that input and the run moves on to the next. The cell
+   then stops with the list of failures. Rerun cell 5 to retry them, or download
+   the rest. After an interruption use the partial download
    cell. On a new VM upload the partial zip alongside the original bundle.
    A change in runtime libraries forces a fresh run. Watch the progress output.
 5. Download `results.zip`, wait for the transfer, then choose **Runtime →

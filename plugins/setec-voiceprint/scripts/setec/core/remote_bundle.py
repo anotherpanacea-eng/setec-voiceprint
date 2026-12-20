@@ -12,7 +12,6 @@ import os
 import re
 import secrets
 import shutil
-import tempfile
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
@@ -150,8 +149,13 @@ def _checked_paths(inputs, protected_list):
                                     "Correct the path. Pack does not run without a named list.") from None
         print(f"no protected-folder list found at {listing}")
     else:
-        # utf-8-sig accepts the byte-order mark Windows PowerShell 5.1 writes.
-        for line in listing.read_text(encoding="utf-8-sig").splitlines():
+        try:
+            # utf-8-sig also accepts the byte-order mark of PowerShell 5.1's -Encoding UTF8.
+            text = listing.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError:
+            raise ValueError(f"Protected-folder list {listing} is not UTF-8. Save it as UTF-8 "
+                             "(Windows PowerShell 5.1: Out-File -Encoding UTF8).") from None
+        for line in text.splitlines():
             if line.strip():
                 folder = Path(line.strip()).expanduser()
                 folder = (listing.parent / folder).resolve(strict=True)
@@ -436,24 +440,22 @@ def import_results(results, *, bundle, output_dir="."):
     out = Path(output_dir) / ("remote-" + job["job_id"])
     if out.exists():
         raise FileExistsError(f"{out} already exists. Choose a new --output-dir.")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # Build beside the destination and rename, so a failure never leaves a partial folder.
-    staging = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
+    out.mkdir(parents=True)
     try:
         for filename, envelope in valid.items():
             envelope["warnings"].append(REMOTE_WARNING)
-            (staging / filename).write_text(dump(envelope), encoding="utf-8")
+            (out / filename).write_text(dump(envelope), encoding="utf-8")
         notes = [REMOTE_WARNING]
         for entry in manifest["inputs"]:
             if entry["status"] != "complete":
                 note = f"{entry['name']} not run ({entry.get('reason') or entry['status']})"
                 print(note)
                 notes.append(note)
-        (staging / "result.json").write_text(dump(manifest), encoding="utf-8")
-        (staging / "README.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
-        staging.rename(out)
+        (out / "result.json").write_text(dump(manifest), encoding="utf-8")
+        (out / "README.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
     except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
+        # Validation ended before the first write. Leave no partial folder after a write error.
+        shutil.rmtree(out, ignore_errors=True)
         raise
     return out
 

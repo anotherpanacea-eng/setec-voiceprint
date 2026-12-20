@@ -63,8 +63,9 @@ class JobBackend(SurprisalBackend):
             model.to(self.device)
             self.parked = False
         devices = {str(p.device) for p in model.parameters()}
-        rb.require(len(devices) == 1, f"Missing or mixed parameter devices for {self.model_id}")
-        self.actual = devices.pop()
+        # Record even a wrong placement, so the run loop can stop on it.
+        self.actual = devices.pop() if len(devices) == 1 else None
+        rb.require(self.actual, f"Missing or mixed parameter devices for {self.model_id}")
         rb.check_devices({"model": self.actual}, ["model"], self.device)
         return model, tokenizer
 
@@ -261,6 +262,9 @@ def run(args, device="cuda"):
                 write_atomic(folder / "result.json", manifest)
                 print(f"{name} failed: {entry['reason']}", flush=True)
                 failures.append(f"{name} ({entry['reason']})")
+                # A model off the GPU fails every input alike, so it stops the run. Check the
+                # recorded devices: surprisal_audit reports a backend ValueError as unavailable.
+                rb.check_devices({r: b.actual for r, b in backends.items()}, job["models"])
                 continue
             entry.update(status="complete", envelope=filename, devices=devices,
                          gpu=execution["gpu"], torch=execution["torch"], transformers=execution["transformers"])
