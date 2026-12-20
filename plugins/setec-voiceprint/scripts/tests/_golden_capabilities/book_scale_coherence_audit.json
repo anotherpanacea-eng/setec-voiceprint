@@ -3,7 +3,7 @@
   "script_path": "plugins/setec-voiceprint/scripts/book_scale_coherence_audit.py",
   "surface": "smoothing_diagnosis",
   "status": "heuristic",
-  "handoff": "none",
+  "handoff": "experimental",
   "consumers": [
     "apodictic"
   ],
