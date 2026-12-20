@@ -405,3 +405,13 @@ def test_mock_judge_spans_are_offset_exact():
     assert claims  # extracted something
     for c in claims:
         assert text[c.start_char:c.end_char] == c.quote
+
+
+def test_positional_and_target_flag_together_are_refused(tmp_path):
+    # Passing both used to read --target silently and ignore the positional path.
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    a.write_text("one", encoding="utf-8")
+    b.write_text("two", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        acc.main([str(a), "--target", str(b), "--judge", "mock"])
+    assert exc.value.code == 2

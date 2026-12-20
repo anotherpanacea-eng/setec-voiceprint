@@ -3,7 +3,7 @@ entries:
   script_path: plugins/setec-voiceprint/scripts/argument_certainty_calibration.py
   surface: argument_calibration
   status: heuristic
-  handoff: none
+  handoff: experimental
   consumers:
   - apodictic
   min_setec_version: "2.0.0"
@@ -50,16 +50,10 @@ entries:
   - You want to know whether a claim is TRUE — this measures certainty↔support
     alignment, not truth, and never supplies evidence or rewrites the claim
   - You don't have an LLM judge or a pre-computed claim manifest
-  required_groups:
-  - target
   inputs:
-  - flag: target
-    type: path
-    required: false
   - flag: --target
     type: path
-    required: false
-    group: target
+    required: true
   - flag: --judge
     type: enum
     required: false
@@ -107,9 +101,9 @@ entries:
   examples:
   - description: Single-doc M1 calibration with the deterministic mock judge
     cmd: python3 plugins/setec-voiceprint/scripts/argument_certainty_calibration.py
-      essay.txt --judge mock --json
+      --target essay.txt --judge mock --json
   - description: M2 spot-check with a real API judge
     cmd: python3 plugins/setec-voiceprint/scripts/argument_certainty_calibration.py
-      essay.txt --judge anthropic --judge-model claude-sonnet-4-6
+      --target essay.txt --judge anthropic --judge-model claude-sonnet-4-6
   references:
-  - specs/argument-certainty-calibration.md
+  - plugins/setec-voiceprint/references/signals-glossary.md

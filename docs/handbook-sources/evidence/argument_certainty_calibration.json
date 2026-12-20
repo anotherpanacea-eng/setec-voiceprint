@@ -1,5 +1,5 @@
 {
-  "arguments": "hours.txt --judge manifest --judge-manifest argument_certainty_calibration.json --json --length-floor-words 20",
+  "arguments": "--target hours.txt --judge manifest --judge-manifest argument_certainty_calibration.json --json --length-floor-words 20",
   "tool": "argument_certainty_calibration",
   "version": "1.0",
   "task_surface": "argument_calibration",

@@ -1177,7 +1177,7 @@ def main() -> int:
     if args.json:
         payload = build_audit_payload(
             result,
-            target_path=(args.target_dir or args.target_manifest),
+            target_path=(args.target_dir or args.manifest),
             reference_path=(args.reference_dir or args.reference_manifest),
         )
         output = json.dumps(payload, indent=2, default=str)

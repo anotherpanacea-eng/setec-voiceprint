@@ -3,7 +3,7 @@ entries:
   script_path: plugins/setec-voiceprint/scripts/book_scale_coherence_audit.py
   surface: smoothing_diagnosis
   status: heuristic
-  handoff: none
+  handoff: experimental
   # consumers: apodictic's /audit ai-prose book-scale row (card AP-BOOKSCALE), token lens only.
   consumers:
   - apodictic

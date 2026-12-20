@@ -670,8 +670,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("target", nargs="?", help="Path to the argument-shaped document (.txt/.md).")
-    ap.add_argument("--target", dest="target_flag", help="Path to the target (alternative to positional).")
+    target_arg = ap.add_mutually_exclusive_group()
+    target_arg.add_argument("target", nargs="?",
+                            help="Path to the argument-shaped document (.txt/.md).")
+    target_arg.add_argument("--target", dest="target_flag",
+                            help="Path to the target (alternative to positional).")
     ap.add_argument("--judge", default="mock",
                     choices=["mock", "manifest", "anthropic", "openai", "gemini", "agent_host"],
                     help="Judge backend: mock (M1, deterministic CI) | manifest | anthropic (M2).")
