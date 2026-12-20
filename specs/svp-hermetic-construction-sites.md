@@ -34,7 +34,8 @@ spaCy under the mode is possible (a helper in `setec.core.hermetic`) but is not 
 card; an offline app that needs it raises it as its own card.
 
 Today the invariant holds only at the three backend boundaries (judge, embedding,
-surprisal), at the dispatcher, and in two surfaces with their own check. This spec routes
+surprisal), at the dispatcher, and in three surfaces with their own check (`lapd_audit` is
+the third, main `e21d86cd`). This spec routes
 every other construction site and model-library import through one boundary, so an
 offline app's CI, and the zero-install gate, can run any launcher under the mode and get
 the same refusal or the same model-free result on every machine.
@@ -82,12 +83,13 @@ or test pins the old text.
 | `SurprisalBackend.inspect_tokenizer_and_config` (main `e21d86cd`), ahead of its own `transformers` import | `plugins/setec-voiceprint/scripts/setec/core/surprisal_backend.py:513` |
 | `lapd_audit._run` (main `e21d86cd`), ahead of building its two `SurprisalBackend`s | `plugins/setec-voiceprint/scripts/setec/surfaces/lapd_audit.py:438` |
 
-After CB-13, no module under `plugins/setec-voiceprint/scripts/` outside
+After CB-13, no module under `plugins/setec-voiceprint/scripts/` (tests excluded) outside
 `setec.core.hermetic` reads the variable. Reviewers check this with a grep; it is not
-pinned by a test (it is source layout). Two reads outside the plugin scripts stay as they
-are, because they are not plugin code and cannot import `setec.core`: `tools/setec_remote.py:94`
-refuses Colab scoring under the mode before its `torch` import at `:96`, and
-`desktop/sidecar/vp_sidecar.py:204` skips the LuAR cache check under the mode. Both are
+pinned by a test (it is source layout). Two reads sit outside the plugin scripts.
+`tools/setec_remote.py:94` refuses Colab scoring under the mode before its `torch` import
+at `:96`; it already imports `setec.core` (`:18`-`:19`), so unit 3 switches it to
+`stub_active()`. `desktop/sidecar/vp_sidecar.py:204` skips the LuAR cache check under the
+mode; the sidecar is standalone and keeps its own read. Both are
 main `e21d86cd`.
 
 ### 1.2 Two routing rules
@@ -108,15 +110,14 @@ absent). The rule follows from that:
   field is identical. This is how `period_lm_contrast._load_scorer` and
   `meaning_preservation._load_mis` already behave.
 
-**Lifetime.** For the lazily built objects listed here, an object built with the mode off
-and used after the mode is set refuses at use, before any cache read or import: the
-encoder `_load`s (S1), the API judge `make_api_judge` returns, the S3 scorer, the S6
-rewrite function and the S9 provider callables. The embedding and surprisal backends
-already check in `_load` before their cache (CB-6). Eager loaders that build in
-`__init__` (S4's `_NeurobiberTagger`, S5's `_Chronologic*`, `period_lm_contrast`'s
-`_CausalLMBpb`, `meaning_preservation`'s `_MisPackageScorer`) are checked only at
-construction; no production path sets the mode after building one, since the CLIs, the
-dispatcher and the sidecar fix the environment at launch.
+**Lifetime.** The mode is fixed at launch: the CLIs, the dispatcher and the sidecar set
+the environment before they build anything, and no production path sets the mode after
+building a model-backed object. Sites therefore check at construction (or, for a lazy
+backend, in the `_load` that constructs). The one ordering rule is S2's: its check runs
+before the `_ST_MODEL` cache read, which costs no code. The use-time re-checks #878 and
+#882 built (S1's encoder `_load`s, the judge's returned `_run`, S3's scorer, S6's rewrite
+function, S9's callables) and their built-before-the-mode tests are removed when unit 3
+rebases (§5); that also clears #878's conflict with main's encoder refactor.
 
 Neither rule may substitute anything. No fake vectors, scores, rewrites, judgments or
 bands, and no new fallback that a machine without the dependency would not also take.
@@ -155,15 +156,15 @@ Rows marked *new* were not in the amendment's §2.
 
 | # | Site (function) | Constructs | Rule | Route |
 |---|---|---|---|---|
-| S1 | `plugins/setec-voiceprint/scripts/setec/surfaces/voice_fingerprint.py:533` `_load_encoder` | the five encoders, built lazily in each `_load`: LUAR `:212`/`:215`, Wegmann `:282`, StyleDistance `:336`/`:339`, mUAR `:428`/`:431`, STAR `:504`/`:505` (STAR is *new*; the amendment counted four) | R | Refuse with `VoiceFingerprintError` at the top of `_load_encoder`, before the `transformers` gate and the unreleased-id guard. Every production path to an encoder goes through this function. Each encoder's `_load` repeats the check before its cache test, so an encoder built with the mode off refuses at encode (lifetime rule). Built in #878. |
-| S2 | `plugins/setec-voiceprint/scripts/setec/surfaces/variance_audit.py:494` `_get_st_model` | `SentenceTransformer("all-MiniLM-L6-v2")` at `:502` | A | `HAS_ST` (`:105`-`:109`) is set once at import, so a caller that imports the module and then turns the mode on keeps a stale `True`. The unit adds a call-time `_st_available()`: false when `stub_active()`; with the mode off, today's criterion, a successful `import sentence_transformers` (an `ImportError`, or any failure today's `try` catches, gives false), probed at import when the module is imported with the mode off, as today. `find_spec` is not used: it is true for an installed package whose import fails, which would change `tier3` with the mode off. When the module is imported under the mode, the probe is deferred to the first mode-off call, so no SETEC module on the `variance_audit` (and so `manuscript_audit`) path imports a model library under the mode, and clearing the mode restores today's availability. `_ST_MODEL = None` stays at module scope. `_get_st_model` checks `_st_available()` before it reads the `_ST_MODEL` cache (today the cache return at `:496` comes before the check at `:498`). The readers are `_get_st_model`, the legacy cosine path (`:586`, the only caller of `_get_st_model`), the `tier3.available` flag (`:1142`) and the gate (`:1151`). Under the mode every `tier3` field equals the absent-dependency run, however the mode was set. The existing test that patches `HAS_ST` (`plugins/setec-voiceprint/scripts/tests/test_pipeline_model_wiring.py:233`) patches `_st_available` instead. Built in #882. |
-| S3 | `plugins/setec-voiceprint/scripts/setec/surfaces/edit_magnitude_audit.py:98` `default_load_model` | tokenizer `:133`, regression classifier `:135` from an operator checkpoint | R | Refuse with `EditMagnitudeModelError` before the path check and the `transformers` import at `:121`; the scorer (`:167`) refuses for a model loaded earlier. The CLI's existing handler prints it and exits 3. The uncalibrated path (no `--model`) is model-free and unaffected. |
+| S1 | `plugins/setec-voiceprint/scripts/setec/surfaces/voice_fingerprint.py:533` `_load_encoder` | the five encoders, built lazily in each `_load`: LUAR `:212`/`:215`, Wegmann `:282`, StyleDistance `:336`/`:339`, mUAR `:428`/`:431`, STAR `:504`/`:505` (STAR is *new*; the amendment counted four) | R | Refuse with `VoiceFingerprintError` at the top of `_load_encoder`, before the `transformers` gate and the unreleased-id guard. Every production path to an encoder goes through this function. Built in #878, which also re-checks in each encoder `_load`; that re-check goes in unit 3's rebase (lifetime rule), and main has since folded the five `_load`s into `_TransformersEncoder._load` and `_WegmannEncoder._load`. |
+| S2 | `plugins/setec-voiceprint/scripts/setec/surfaces/variance_audit.py:494` `_get_st_model` | `SentenceTransformer("all-MiniLM-L6-v2")` at `:502` | A | `HAS_ST` (`:105`-`:109`) is set once at import, so a caller that imports the module and then turns the mode on keeps a stale `True`. The unit adds a call-time `_st_available()`: false when `stub_active()`; with the mode off, today's criterion, a successful `import sentence_transformers` (an `ImportError`, or any failure today's `try` catches, gives false), probed at import when the module is imported with the mode off, as today. `find_spec` is not used: it is true for an installed package whose import fails, which would change `tier3` with the mode off. When the module is imported under the mode, the probe is deferred to the first mode-off call, so no SETEC module on the `variance_audit` (and so `manuscript_audit`) path imports a model library under the mode, and clearing the mode restores today's availability. `_ST_MODEL = None` stays at module scope. `_get_st_model` checks `_st_available()` before it reads the `_ST_MODEL` cache (today the cache return at `:496` comes before the check at `:498`). The readers are `_get_st_model`, the legacy cosine path (`:586`, the only caller of `_get_st_model`), the `tier3.available` flag (`:1142`) and the gate (`:1151`). Under the mode every `tier3` field equals the absent-dependency run, however the mode was set. As built in #882, `HAS_ST` stays as a memo and the existing test at `plugins/setec-voiceprint/scripts/tests/test_pipeline_model_wiring.py:233` still patches it; if the memo is cut (§5), that test patches `_st_available` instead. |
+| S3 | `plugins/setec-voiceprint/scripts/setec/surfaces/edit_magnitude_audit.py:98` `default_load_model` | tokenizer `:133`, regression classifier `:135` from an operator checkpoint | R | Refuse with `EditMagnitudeModelError` before the path check and the `transformers` import at `:121`. The CLI's existing handler prints it and exits 3. The uncalibrated path (no `--model`) is model-free and unaffected. |
 | S4 | `plugins/setec-voiceprint/scripts/setec/surfaces/biber_features.py:412` `_try_load_real_tagger` (*new*) | Neurobiber tokenizer and classifier `:374`/`:375` | A | `_try_load_real_tagger` returns `None` under the mode, before the torch import. Its caller builds the fixed absent reason (`:330`-`:334`) through `absent_reason`, so the CLI's `missing_dependency` abstention at `:325` keeps today's reason plus the mode suffix. |
 | S5 | `plugins/setec-voiceprint/scripts/period_ruler.py:1301` `_load_scorers` (*new*) | Chronologic date and authenticity models `:1258`/`:1259`, `:1286`/`:1287` | A | `_load_scorers` returns `None` under the mode, before the torch import. Its caller's fixed reason (`:1373`-`:1378`) goes through `absent_reason`, so the CLI's `missing_dependency` error at `:1371` keeps today's reason plus the mode suffix. Rows that carry precomputed scores never reach the loader and still run. |
-| S6 | `plugins/setec-voiceprint/scripts/setec/surfaces/rewriting_invariance_audit.py:219` `_api_rewrite_fn` | Anthropic client `:236` | R | Raise `RewriteError` before the SDK import at `:228`, and again in the returned rewrite function before each call (lifetime rule). The CLI builds the rewrite function at `:455`, outside its `RewriteError` handler; the unit catches only the hermetic refusal there, so it exits 1 with the existing `Rewrite backend error` prefix, and every other construction failure (a missing SDK, say) still raises as today. |
+| S6 | `plugins/setec-voiceprint/scripts/setec/surfaces/rewriting_invariance_audit.py:219` `_api_rewrite_fn` | Anthropic client `:236` | R | Raise `RewriteError` before the SDK import at `:228`. The CLI builds the rewrite function at `:455`, outside its `RewriteError` handler; the unit catches only the hermetic refusal there, so it exits 1 with the existing `Rewrite backend error` prefix, and every other construction failure (a missing SDK, say) still raises as today. |
 | S7 | `plugins/setec-voiceprint/scripts/setec/calibration/storyscope_atlas.py:707` `cmd_submit`, `:727` `cmd_collect` | Anthropic batch clients `:713`, `:736` | R | Raise `AtlasError` first, before `check_budget` and `_verified_meta` (`:709`, `:729`) read the run directory and before the SDK import, so an unbuilt run directory still gets the mode's refusal. `main` already reports it as `refused:` and exits 2. |
 | S8 | `plugins/setec-voiceprint/scripts/setec/calibration/storyscope_atlas.py:888` `cmd_headless` (*new*) | a `claude` CLI subprocess (`:901` version probe, `:949` per request) | R | Raise `AtlasError` first, before `_verified_meta` (`:891`) and before resolving or running the executable. |
-| S9 | `plugins/setec-voiceprint/scripts/replication/stages/a1_prompt_extraction.py:111` `_build_api_call` | Anthropic `:125`, OpenAI `:154`, Gemini `:184` (Gemini is *new*) | R | Raise the module's `JudgeError` before any SDK import, and again in each returned callable before its call (lifetime rule). `main` builds the judge at `:246`, outside the per-story handler; the unit catches only the hermetic refusal there and prints one `error:` line naming the mode, exit 2, before any story is read. Other construction failures raise as today. The `mock` judge still runs. |
+| S9 | `plugins/setec-voiceprint/scripts/replication/stages/a1_prompt_extraction.py:111` `_build_api_call` | Anthropic `:125`, OpenAI `:154`, Gemini `:184` (Gemini is *new*) | R | Raise the module's `JudgeError` before any SDK import. `main` builds the judge at `:246`, outside the per-story handler; the unit catches only the hermetic refusal there and prints one `error:` line naming the mode, exit 2, before any story is read. Other construction failures raise as today. The `mock` judge still runs. |
 | S10 | the `import torch` install probe in `main` of three surprisal launchers (*new*): `plugins/setec-voiceprint/scripts/setec/surfaces/fast_detect_curvature.py:674`, `plugins/setec-voiceprint/scripts/setec/surfaces/specdetect_audit.py:874`, `plugins/setec-voiceprint/scripts/setec/surfaces/structural_shuffle_audit.py:703` | an import of `torch`, before `SurprisalBackend` is built (`:690`, `:898`, `:730`); none has `json_delivery`, so a direct launch never meets the dispatcher refusal | R | `SurprisalBackend(...)` does not call `_load` (`__post_init__`, `surprisal_backend.py:289`-`:316`, only validates), so the backend's own check is reached only at scoring. Under the mode each launcher checks `stub_active()` immediately before its probe and refuses on its existing `backend construction failed` line (`:697`, `:905`, `:737`) with exit 3, quoting `surprisal_backend.HERMETIC_REFUSAL`, the text `SurprisalBackend._load` raises. The constant is defined once in `surprisal_backend`. Today the three exit 2 with the missing-tier hint on a machine without torch and import torch on a machine with it. `structural_shuffle_audit` keeps its torch-free scorer validation first, so an invalid scorer still exits 3 with its own message. Built in #882. The 12-17 review's alternative, skipping the probe under the mode so `_load` refuses through each launcher's scoring handler (`error: scoring failed`, as `surprisal_audit.py` does at `:819`-`:824` at the anchor, `:678` on main `e21d86cd`), was not taken: it would need an input long enough to reach scoring, and the built form refuses before scoring, whatever the input length (after the target is read; a missing target still exits 1). |
 | S11 | `plugins/setec-voiceprint/scripts/setec/surfaces/dependency_check.py:557` `check_python_dep` (*new*) | `importlib.import_module` at `:560` of each dependency, among them `transformers` (`:400`, `:487`), `torch` (`:423`) and `sentence_transformers` (`:438`) | A | Under the mode, a dependency whose `import_name` is in `MODEL_MODULES` is reported exactly as a missing one (`installed: false`, `version: null`), before the import, with `error` the missing-package message plus the mode suffix. This matches the dispatcher. Other dependencies (among them `tokenizers` and spaCy) are probed as today. Because `torch`, `transformers` and `tokenizers` are required in the surprisal tier (`optional_in_tier` defaults to false, `:142`), `run()` returns 1 (`:903`-`:906`) under the mode on every machine. The terminal survey and `--suggest` name the mode and give no install advice for the mode-disabled rows. Built in #882 (owner default 3). |
 | S12 | `plugins/setec-voiceprint/scripts/book_scale_semantic_lens.py:153` `BackendEmbedder.identity` (*new*, main `37ab2b36`, added by #906 after the anchor) | an `import torch` inside `embedding_backend._resolve_dtype` (`embedding_backend.py:123`), called at `:159` before `embed()` reaches `_load` and its mode check (`:249`); `identity()` is called at `:608` | R | Raise `MissingDependency` naming the mode at the top of `identity()`, before the `find_spec` checks and `_resolve_dtype`. The CLI reports it as its existing `missing_dependency` envelope (`:835`). Today, under the mode on a machine with torch and sentence-transformers, the lens imports torch and then reports `internal_error` ("loading the embedder failed (EmbeddingBackendError)", `:181`, `:837`) without naming the mode; on a machine without them it reports `missing_dependency`. Not built yet: unit 3 (§5). |
@@ -295,12 +296,13 @@ Each check runs against real behavior. Test files are under
    `transformers`, `sentence_transformers`, `anthropic`, `openai`, `google.genai` and
    `mutual_implication_score` whatever else is installed; it records the module name only
    and raises `ImportError`. Each intercepted name has a positive control in the same
-   environment with the mode off, so a hook that never fires cannot pass, and a site that
+   environment, a run with the mode on that the hook must record, so a hook that never fires cannot pass, and a site that
    swallows the error (S2's `except Exception`) is still caught. Rows that load spaCy
    (`variance_audit`, `manuscript_audit`) accept a `torch` record, because of the `thinc`
-   probe (Goal). On those rows, therefore, a SETEC module that imported torch under the
-   mode would not be caught. Unit 3 closes that gap: the hook records the first frame
-   outside `importlib` and the rows ignore only a record whose frame is in `thinc`. For
+   probe (Goal). The gap is those two rows: a SETEC module there that imported torch under
+   the mode would not be caught. Both rows still pin `sentence_transformers`, and torch on
+   those paths is reached only through the surprisal and embedding backends, whose
+   refusals other rows test, so no importer-frame record is added. For
    S8, `--claude` points at an executable that records its launch. Each row also asserts
    the exit code and that stderr or the envelope names the mode, the pattern
    `plugins/setec-voiceprint/scripts/tests/test_hermetic_backends.py` already uses.
@@ -312,7 +314,7 @@ Each check runs against real behavior. Test files are under
    | `cosine_explanation.py <file> --comparison <file>` | `missing_dependency` envelope, reason names the mode |
    | `crosslingual_voice_distance.py <file> --baseline-dir <dir> --lang en --encoder muar --json` | exit 0; encoder block `available: false`, note names the mode |
    | `variance_audit.py <file> --no-tier2 --json` | exit 0; `tier3` equals the run with `sentence_transformers` absent |
-   | `setec_run.py manuscript_audit` on the CB-6 `manuscript` case input (the dispatcher passes the environment through) | equals `tools/zero_install_cases/manuscript.json` under that case's normalization |
+   | `manuscript_audit.py` on the CB-6 `manuscript` case input (as built, a direct launch) | exit 0, no model-library record but thinc's torch; the comparison with `tools/zero_install_cases/manuscript.json` is made by the zero-install gate (check 3), without the hook |
    | `edit_magnitude_audit.py <file> --model <dir>` | exit 3, stderr names the mode |
    | `biber_features.py <file> --json` | `missing_dependency` envelope, reason names the mode |
    | `period_ruler.py` on candidates without precomputed scores | `missing_dependency` error, reason names the mode |
@@ -338,9 +340,13 @@ Each check runs against real behavior. Test files are under
 2. **Mode off is unchanged.** For each routed site, one test with the mode off shows the
    existing path still reaches construction: the hook records the import. On CI, which
    has no model libraries in the core tier, each mode-off row also prints today's install
-   hint or absent reason, unchanged. S2 adds the broken-install case: with the mode off,
-   an installed `sentence_transformers` whose import fails still gives
-   `tier3.available: false`. Recorded mode-off changes: none (S6 and S9 re-raise
+   hint or absent reason, unchanged. A path that probes with `importlib.util.find_spec`
+   stops on the hook's `ImportError` (the hook raises from `find_spec`, not returning
+   `None`), so S12's mode-off row asserts only the `sentence_transformers` record; the
+   unchanged-hint clause applies to the import-based sites. S2 adds the broken-install
+   case: with the mode off, an installed `sentence_transformers` whose import fails still
+   gives the absent-dependency `tier3` (TF-IDF when scikit-learn, a core requirement, is
+   present). Recorded mode-off changes: none (S6 and S9 re-raise
    anything but the hermetic refusal).
 3. **CB-6 coverage holds.** `tools/check_zero_install.py` passes with
    `PENDING_CONSUMERS` unchanged by the unit and every checked-in
@@ -363,13 +369,30 @@ One draft constituent per unit, per AGENTS.md § Draft-first integration trains:
 1. Draft #878 (built): `setec.core.hermetic`, the six existing reads switched to it
    (§1.1), S1 with the LuAR, `cosine_explanation` and crosslingual rows, and the
    poison-package harness.
-2. Draft #882 (built, stacked on #878): the lifetime re-checks, S2 to S11 with their rows
+2. Draft #882 (built, stacked on #878): use-time re-checks, S2 to S11 with their rows
    and the in-process S2 tests. S7 to S9 were routed last, per owner default 2.
 3. S12, `book_scale_semantic_lens`, with its row; the two reads main added after the
-   anchor (§1.1), with `lapd_audit` quoting `HERMETIC_REFUSAL`; the importer-frame record
-   in the check-1 hook; then the line anchors in §2 are
-   re-taken on this unit's base (the builds move S1 to S11's lines), the amendment's §2
-   closes and CB-13 moves to review.
+   anchor (§1.1), with `lapd_audit` quoting `HERMETIC_REFUSAL`; `tools/setec_remote.py:94`
+   on `stub_active()`; then the line anchors in §2 are re-taken on this unit's base (the
+   builds move S1 to S11's lines), the amendment's §2 closes and CB-13 moves to review.
+
+   Rebase notes for #878/#882 onto main:
+   - Keep `import os` in `surprisal_backend.py`. #882 deletes it, but main now reads
+     `os.environ` at module scope there (`_select_device`, `_pretrained_kwargs`). The merge
+     is clean and every real load then fails with a wrapped `NameError`, which LAPD
+     reports as `missing_dependency`.
+   - Drop the use-time re-checks and their tests (lifetime rule). This removes #878's
+     conflict with main's folded encoder `_load`s.
+   - Recommended, not required: one harness (move #878's rows onto #882's hook; #878's
+     case-sensitive mode filter leaks the mode into mode-off rows on Windows); a plain
+     `_st_available()` with no `HAS_ST` memo; `ABSENT_SUFFIX` inlined into
+     `absent_reason`; `setec_run` reading `MODEL_MODULES` directly with no
+     `HERMETIC_MODEL_MODULES` re-export.
+   - Hits on main for the unit-3 re-run, already covered or out of scope:
+     `surprisal_backend.py:558` (after `_load` at `:546`), `lapd_audit.py:182` (after the
+     backend), the child launches `plugins/setec-voiceprint/scripts/gen_contract_fixtures.py:1104` and
+     `plugins/setec-voiceprint/scripts/calibration/build_book_scale_benchmark.py:103` (they inherit the mode), and
+     `dependency_check.py:603`'s `shutil.which` for tesseract, gs and qpdf.
 
 The card is done when both §2 searches, re-run on the last unit's base, have no hit that
 §2 does not account for, and check 1 passes for every row.
