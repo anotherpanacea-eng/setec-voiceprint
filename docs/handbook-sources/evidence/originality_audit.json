@@ -1,0 +1,26 @@
+{
+  "arguments": "--target essay.txt --manifest pool.jsonl --json",
+  "tool": "originality_audit",
+  "version": "1.0",
+  "task_surface": "set_level_diversity",
+  "available": true,
+  "results_excerpt": {
+    "coverage": 0.002927,
+    "longest_match_tokens": 9,
+    "min_ngram": 8
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human determination (low originality is NOT 'AI'; high originality is NOT 'human' — a thin/narrow pool inflates it). Any plagiarism, derivative-work, or copyright determination — this is a span-coverage measurement, not a legal claim. Quotation, shared sources, and genre formula legitimately lower originality; reconstructibility is corpus-dependent and register-sensitive. Thresholds are operator-side / PROVISIONAL; the surface emits no verdict.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The fraction of the target reconstructible from the named reference pool — the coverage of the target by verbatim token spans of length >= min_ngram that appear in the reference corpus (DJ Search), reported as `coverage` and `originality = 1 - coverage`, oriented so higher originality = less reconstructible from THAT pool.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "set_level_diversity"
+  }
+}

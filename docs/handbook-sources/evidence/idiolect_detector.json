@@ -1,0 +1,42 @@
+{
+  "arguments": "--target-dir baseline --reference-dir background --allow-public-output --json",
+  "tool": "idiolect_detector",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "rankings.1.idiolectic.0.phrase": "war",
+    "rankings.1.idiolectic.0.target_count": 33,
+    "rankings.1.idiolectic.0.reference_count": 6
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "A ranked keyness list and a preservation list of phrases unusually characteristic of the target corpus against the reference corpus. Output names the phrases a writer should consider preserving through revision so their voice survives the editing pass.",
+    "does_not_license": "An authorship verdict. The output is a corpus-relative keyness ranking, not provenance certification. Highly characteristic phrases may simply be the writer's personal lexicon, topic vocabulary, register markers, or domain terminology. CRITICAL: the preservation list is voice-cloning-grade input by design. Treat the rendered list as private to the writer and workspace.",
+    "comparison_set": {
+      "target_n_files": 8,
+      "target_n_tokens": 17168,
+      "reference_n_files": 8,
+      "reference_n_tokens": 23612,
+      "keyness_method": "log_likelihood",
+      "n_values": [
+        1,
+        2,
+        3
+      ],
+      "n_preservation_entries": 50
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Keyness is sensitive to the choice of reference corpus. A reference corpus that under-represents the target's register / topic / writer-baseline-influence will produce inflated keyness scores; a tightly register-matched reference will produce conservative scores. Read keyness alongside the reference-corpus provenance.",
+      "Collocation filters (LR / PMI) drop phrases that fail the chosen association measure, including some that are real idiolect tokens with low marginal counts. The default thresholds favor precision over recall.",
+      "Preservation quotas are heuristic. The default split across n-values may over-favor unigrams when the writer's actual idiolect lives in 2- and 3-grams; review the per-n rankings, not just the merged preservation list."
+    ],
+    "references": []
+  }
+}

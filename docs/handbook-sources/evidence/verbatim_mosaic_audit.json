@@ -1,0 +1,25 @@
+{
+  "arguments": "--target essay.txt --reference-dir baseline --json",
+  "tool": "verbatim_mosaic_audit",
+  "version": "1.0",
+  "task_surface": "set_level_diversity",
+  "available": true,
+  "results_excerpt": {
+    "coverage": 0.002927,
+    "largest_source_share": 1.0
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "AI/human, authorship, plagiarism, copyright, intent, or claims about sources absent from the pool. A low-coverage result cannot rule out reuse; a canonically assigned source ID need not be the actual origin when several documents contain a passage. No threshold or verdict is supplied.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Coverage by verbatim token spans of at least min_ngram tokens from the named pool, the number of source IDs canonically assigned under the first-containing-document rule, and style distances at their joins.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "set_level_diversity"
+  }
+}

@@ -115,21 +115,17 @@ def consumer_entries(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 # ---------- semver floor check -------------------------------------
 
-def _parse_semver(v: str) -> tuple[int, int, int]:
-    """Parse ``MAJOR.MINOR.PATCH`` into a comparable tuple. Pre-release /
-    build metadata (``-rc1`` / ``+build``) is stripped — the floor check is
-    coarse-grained on the release triple, which is all the manifest floors
-    and plugin.json use. Raises ``ValueError`` on a malformed string."""
-    core = v.strip().split("+", 1)[0].split("-", 1)[0]
-    parts = core.split(".")
-    if len(parts) != 3:
-        raise ValueError(f"not a MAJOR.MINOR.PATCH semver: {v!r}")
-    return tuple(int(p) for p in parts)  # type: ignore[return-value]
-
-
 def version_satisfies_floor(observed: str, floor: str) -> bool:
-    """True iff ``observed`` >= ``floor`` by semver triple comparison."""
-    return _parse_semver(observed) >= _parse_semver(floor)
+    """True iff ``observed`` meets the stable release ``floor``.
+
+    Delegates to the shared consumer client's ``meets_floor`` so producer and
+    consumers agree: a prerelease of the floor release (``2.0.0-rc.1`` vs
+    floor ``2.0.0``) does NOT meet it. Raises ``ValueError`` (the client's
+    ``VersionParseError``) on a malformed version."""
+    from setec.consumer_client import meets_floor, parse_version
+
+    floor_release = parse_version(floor)["release"]
+    return meets_floor(observed, floor_release)
 
 
 # ---------- dependency check ---------------------------------------
@@ -229,7 +225,7 @@ def _emit_surface_envelope(surface: str, envelope: dict[str, Any]) -> int:
     cannot diverge."""
     if envelope.get("available") is False:
         category = envelope.get("reason_category")
-        if category in _CATEGORY_DEFAULT_EXIT:
+        if isinstance(category, str) and category in _CATEGORY_DEFAULT_EXIT:
             _emit(envelope)
             return _CATEGORY_DEFAULT_EXIT[category]
         # Malformed available:false (no / unrecognized reason_category):
@@ -456,13 +452,17 @@ def _run_stdout_surface(
     as R3."""
     cmd = [sys.executable, str(script), *surface_args, "--json"]
     proc = _run_subprocess(cmd)
-    if proc.returncode == EXIT_CONTRACT:
-        refusal = _extract_envelope(proc.stdout)
+    if proc.returncode != 0:
+        # A surface that refuses with its OWN structured contract-refusal
+        # envelope (e.g. ``text_too_short`` / ``bad_input``) may exit nonzero
+        # (1 or 3) while printing the envelope. Honor recognized contract
+        # refusals (never dispatcher-only categories like ``version_floor``);
+        # fall back to stderr scraping / internal_error otherwise.
+        refusal = _extract_envelope(proc.stdout or "")
         if refusal is not None and refusal.get("available") is False:
             category = refusal.get("reason_category")
             if isinstance(category, str) and _CATEGORY_DEFAULT_EXIT.get(category) == EXIT_CONTRACT:
                 return _emit_surface_envelope(surface, refusal)
-    if proc.returncode != 0:
         return _wrap_script_failure(surface, proc)
     # Parse robustly: a clean single-object stdout takes the fast path
     # (unchanged); a non-JSON preamble (model-download / progress line) before

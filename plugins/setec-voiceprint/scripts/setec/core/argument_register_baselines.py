@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """argument_register_baselines.py — load register-matched ArgScope baselines.
 
-Reads ``baselines/argument_register_baselines.yaml`` (calibration spec §2/§6 C0)
+Reads ``baselines/argument_register_baselines.yaml`` (``specs/argscope-calibration.md`` §2/§6 C0)
 and resolves a per-genre, per-signal baseline row for ``argument_decision_audit``.
 The audit's paper anchors are public-debate-forum means (register-bound,
 directional reference); a register row lets a genre carry a register-matched

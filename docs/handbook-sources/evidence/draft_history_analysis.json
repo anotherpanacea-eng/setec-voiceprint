@@ -1,0 +1,44 @@
+{
+  "arguments": "--versions-json drafts.json --json",
+  "tool": "draft_history_analysis",
+  "version": "1.0",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "per_version.0.n_sentences": 98,
+    "per_version.1.n_sentences": 98
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "Multi-version draft trajectory analysis: per-version stylometric signals plus across-version trajectory summary (drift direction, monotonicity, signal stability).",
+    "does_not_license": "An authorship verdict on any version. Drift between versions can come from voice maturation, register shift, AI assistance, professional editing, or intentional rewriting. The audit reports the trajectory; the writer adjudicates.",
+    "comparison_set": {
+      "n_versions": 2,
+      "pair_labels": [
+        "original→periods"
+      ],
+      "summary_keys": [
+        "n_signals",
+        "n_stable_throughout",
+        "n_gradual_drift",
+        "n_sudden_shift",
+        "n_restored_after_drift",
+        "n_unknown",
+        "dominant_inflection_pair",
+        "dominant_inflection_pair_signal_count",
+        "inflection_pair_counts"
+      ]
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Per-version signal extraction uses variance_audit's audit_text() shape. Versions below the 200-word floor produce noisier readings; the per-version block preserves the original word counts so consumers can filter.",
+      "Trajectory summary is conservative — it reports drift direction and monotonicity, not magnitude calibrated against a labeled corpus."
+    ],
+    "references": []
+  }
+}

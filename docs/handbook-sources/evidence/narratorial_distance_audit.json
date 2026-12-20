@@ -1,0 +1,36 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "narratorial_distance_audit",
+  "version": "1.0",
+  "task_surface": "narratorial_distance",
+  "available": true,
+  "results_excerpt": {
+    "distribution.n_close": 1,
+    "distribution.n_distant": 23
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "narratorial_distance",
+    "licenses": "descriptive narratorial-distance / free-indirect-discourse (FID) features and their trajectory across the text: per-window pronoun anchoring, perception/cognition-verb density, deictic anchoring (proximal vs. distal), evaluative-adjective density, a heuristic FID score, and an overall close/distant distribution.",
+    "does_not_license": "any authorship-identity, AI-provenance, or writing-quality inference. Narratorial distance is a craft dimension, not a voiceprint or an AI signal; close and distant narration are both valid choices. FID detection is a heuristic (past-tense + proximal deixis + perception + no quotation/tag), not a parse of literary intent — high FID scores flag a pattern to read, not a claim about the author's technique.",
+    "comparison_set": {
+      "mode": "single_document_descriptive",
+      "window_strategy": "paragraph",
+      "n_windows": 24,
+      "verb_lexicon": "default"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "FID detection is a heuristic signal, not a parse of literary intent. It will mis-flag close-third narration that quotes, and miss FID rendered in unusual tense.",
+      "Descriptive only — no band, no verdict, no threshold. The close/distant split uses a fixed display cutoff for bucketing, not a calibrated decision boundary.",
+      "Verb-class and evaluative-adjective lists are register-tunable defaults; pass --verb-lexicon to override the perception/cognition set for a different register."
+    ],
+    "references": [
+      "specs/12-narratorial-distance-audit.md"
+    ]
+  }
+}

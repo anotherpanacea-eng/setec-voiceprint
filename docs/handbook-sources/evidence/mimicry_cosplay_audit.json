@@ -1,0 +1,37 @@
+{
+  "arguments": "--target essay.txt --idiolect-json idiolect.json --voice-distance-json voice.json --json",
+  "tool": "mimicry_cosplay_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "idiolect_survival.n_phrases": 0,
+    "idiolect_survival.survival_rate": null
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "A cosplay-shape detection report. Tells the reader whether the cross-checked pattern of (high idiolect-phrase survival + high syntactic Delta) or (unnaturally high phrase density) is present in the target, AND surfaces the per-shape evidence that drove the verdict. The audit's value is in **not aggregating** these signals — it reports the dissociation between lexical and syntactic axes that aggregate scores would hide.",
+    "does_not_license": "An authorship verdict. A `cosplay_suspected` verdict is evidence the target is NOT a normal authorial sample of this writer; it does NOT commit to whether the sample is AI-generated, human imitation of the writer, an over-targeted voice-restoration pass, or the writer self-consciously imitating themselves. The framework's discipline of \"differential diagnosis, not verdict\" applies in full. Pair this audit with the confounder audit and the evidentiary-conditions gate before drawing conclusions.",
+    "comparison_set": {
+      "n_idiolect_phrases": 0,
+      "n_matched_phrases": 0,
+      "survival_rate": null,
+      "target_words": 3075,
+      "verdict": "unknown",
+      "shape1_fired": false,
+      "shape2_fired": false
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Cosplay shapes are heuristic and calibration-pending. The default thresholds (0.6 survival rate, 1.25 weighted_delta — voice_distance_band's \"Light drift\" cutoff, 5.0 baseline density per 1k, 2.0× over-preservation factor) are documented defaults, not labeled-corpus-validated values.",
+      "Idiolect-phrase survival is computed by case-insensitive whole-phrase match on the same [A-Za-z'] word class `idiolect_detector` uses. Phrase preservation does not require sentence-level structural equivalence; a cosplay revision that preserves the phrase but breaks the surrounding syntax will read as preserved here. It can differ from confounder_audit, whose survival check uses substring matching.",
+      "The audit composes with `before_after_restoration` (metric-gaming detection), `surface_disagreement_resolver` (cross-surface meta-interpretation), and `semantic_preservation_check` (semantic guardrails) — all four catch related but distinct failure modes. A draft can pass `before_after_restoration` AND fail cosplay; the two audits do not aggregate."
+    ],
+    "references": []
+  }
+}

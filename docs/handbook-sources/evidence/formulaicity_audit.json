@@ -1,0 +1,34 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "formulaicity_audit",
+  "version": "1.0",
+  "task_surface": "formulaicity",
+  "available": true,
+  "results_excerpt": {
+    "total_hits": 1,
+    "density_per_1k": 0.33,
+    "distinct_phrases": 1
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "formulaicity",
+    "licenses": "the density of common generic/stock phrases drawn from a small, illustrative, user-extensible built-in list — a phraseological-texture measurement.",
+    "does_not_license": "any inference about AI provenance, authorial voice/identity, or writing quality. Stock-phrase density is not an AI signal and not a quality judgment.",
+    "comparison_set": {
+      "mode": "single_document_descriptive"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "The built-in phrase list is illustrative, not exhaustive, and drifts as language changes — it is NOT a curated 'AI words' list.",
+      "Many writers use these phrases legitimately; density is heavily register-dependent.",
+      "Descriptive only — no band, no verdict, no threshold."
+    ],
+    "references": [
+      "specs/09-formulaicity-audit.md"
+    ]
+  }
+}

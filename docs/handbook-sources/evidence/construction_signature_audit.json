@@ -1,0 +1,34 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "construction_signature_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "constructions.cleft.count": 1,
+    "constructions.cleft.density_per_1k": 0.3252032520325203
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Per-construction density (count and per-1k) for each of up to 12 named syntactic constructions in the target text, with optional baseline comparison. The audit makes the writer's syntactic-construction vocabulary visible at the level of named figures (\"this draft uses fronted adverbials at 2.4× the writer's baseline density\").",
+    "does_not_license": "A provenance verdict. Construction density is a **voice-coherence layer**, not a classifier. AI-shaped prose has characteristic construction preferences (high agentless passive, high extraposition, high stacked PPs), but so do many legitimate registers (institutional / legal / academic prose). Pair with the confounder audit and the evidentiary-conditions gate before drawing any conclusion.",
+    "comparison_set": {
+      "target_words": 3075,
+      "n_baseline_files": 8,
+      "n_constructions_available": 9,
+      "spacy_available": false
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Three constructions (agented passive, agentless passive, stacked PPs) require spaCy + en_core_web_sm; they report `available: false` when spaCy is unavailable rather than producing degraded results.",
+      "The regex-only detectors are heuristic. They favor recall over precision: occasional false positives are expected; the per-construction `hits` list lets the user audit them.",
+      "Densities are calibration-pending. No corpus-wide construction-density bands have shipped yet — interpret in absolute terms (counts) until calibration land."
+    ],
+    "references": []
+  }
+}

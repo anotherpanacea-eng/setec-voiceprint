@@ -1,0 +1,33 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "agency_abstraction_audit",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "raw_counts.action_verb": 5,
+    "raw_counts.proper_noun": 128,
+    "entity_to_action_ratio": 25.6
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Agency-loss / abstraction-drift characterization of the input: nominalization density, agentless-passive rate, light-verb construction count, generic institutional vocabulary, concrete-detail density, action-verb density, entity-to-action ratio. Surfaces *what kind* of abstraction is happening, not just whether the prose feels institutional.",
+    "does_not_license": "An AI-provenance verdict. Heavy abstraction is characteristic of policy / legal / academic prose, AI-edited drafts, and writers under deadline pressure alike. The differential diagnosis of cause is the confounder audit's job (which now consumes the agency family as Release-4 evidence). Nor does the audit license claims about which abstraction patterns are 'good' or 'bad' — institutional prose has legitimate reasons to use abstract noun forms.",
+    "comparison_set": {
+      "n_words": 3075,
+      "band": "Heavily abstracted"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Pattern matching is regex over English suffixes and wordlist anchors. Nominalizations like \"station\" or \"mention\" that aren't action-nouns will register; concrete-detail vocabulary not in the anchor list (most domain-specific terminology) won't. Read the densities as relative to baseline, not as absolutes.",
+      "The agentless-passive heuristic is conservative — it looks for canonical past-participle shapes. Less-common participles will be missed.",
+      "Heuristic thresholds (band call) are calibration-pending; treat the band as a cue, not a verdict."
+    ],
+    "references": []
+  }
+}

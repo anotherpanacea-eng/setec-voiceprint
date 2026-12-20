@@ -670,8 +670,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("target", nargs="?", help="Path to the argument-shaped document (.txt/.md).")
-    ap.add_argument("--target", dest="target_flag", help="Path to the target (alternative to positional).")
+    target_arg = ap.add_mutually_exclusive_group()
+    target_arg.add_argument("target", nargs="?",
+                            help="Path to the argument-shaped document (.txt/.md).")
+    target_arg.add_argument("--target", dest="target_flag",
+                            help="Path to the target (alternative to positional).")
     ap.add_argument("--judge", default="mock",
                     choices=["mock", "manifest", "anthropic", "openai", "gemini", "agent_host"],
                     help="Judge backend: mock (M1, deterministic CI) | manifest | anthropic (M2).")
@@ -734,11 +737,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _emit(env: dict[str, Any], args: argparse.Namespace) -> None:
-    out = json.dumps(env, indent=2, ensure_ascii=False)
     if getattr(args, "out", None):
+        out = json.dumps(env, indent=2, ensure_ascii=False)
         Path(args.out).write_text(out + "\n", encoding="utf-8")
     else:
-        sys.stdout.write(out + "\n")
+        # ASCII-escaped on stdout: `setec run` captures this with the locale
+        # encoding, which is cp1252 on native Windows, so a raw non-ASCII
+        # character would crash the write. The parsed JSON is identical.
+        sys.stdout.write(json.dumps(env, indent=2) + "\n")
 
 
 if __name__ == "__main__":

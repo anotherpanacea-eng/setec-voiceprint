@@ -34,6 +34,9 @@ entries:
   - flag: --manifest
     type: path
     required: true
+  - flag: --no-spacy
+    type: bool
+    required: false
   - flag: --out
     type: path
     required: false
@@ -47,7 +50,7 @@ entries:
     - pov_profile.md
   compute:
     tier: core
-    cost_note: stdlib + spaCy (shares voice_profile's feature extraction); no API
+    cost_note: stdlib + spaCy (use --no-spacy to skip POS and dependency features); no API
       costs. Default-private output (refuses paths outside ai-prose-baselines-private/
       unless --allow-public-output).
     length_floor_words: 3000

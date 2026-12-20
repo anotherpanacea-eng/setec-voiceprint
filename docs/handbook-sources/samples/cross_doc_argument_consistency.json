@@ -1,0 +1,30 @@
+{
+  "docs": {
+    "hours.txt": {
+      "commitments": [
+        {
+          "topic_ref": "west_hours",
+          "type": "claim",
+          "statement": "We should keep the west branch open on Wednesday nights.",
+          "stance": "for",
+          "start_char": 0,
+          "end_char": 56,
+          "quote": "We should keep the west branch open on Wednesday nights."
+        }
+      ]
+    },
+    "motion.txt": {
+      "commitments": [
+        {
+          "topic_ref": "west_hours",
+          "type": "claim",
+          "statement": "We should close the west branch on Wednesday nights.",
+          "stance": "against",
+          "start_char": 0,
+          "end_char": 52,
+          "quote": "We should close the west branch on Wednesday nights."
+        }
+      ]
+    }
+  }
+}

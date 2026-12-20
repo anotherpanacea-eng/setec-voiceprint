@@ -1,0 +1,37 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --lang en --json",
+  "tool": "crosslingual_voice_distance",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "lang": "en",
+    "delta": 1.1073,
+    "cosine_distance": 0.0193
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "a language-agnostic, parser-free stylometric distance (character n-grams, punctuation profile, token-/sentence-length distributions, and script statistics) between a target and a baseline corpus in the declared language ('en').",
+    "does_not_license": "any AI-provenance or identity verdict; any morphology- or function-word-dependent voice claim (this is language-agnostic, NOT language-aware); or any cross-language comparison — the --lang tag is provenance, and target and baseline MUST share it.",
+    "comparison_set": {
+      "mode": "target_vs_baseline_corpus",
+      "lang": "en"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [
+      "en"
+    ],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Character n-grams carry topic leakage; a topic change between target and baseline can read as voice distance.",
+      "Needs a register-matched, same-language baseline.",
+      "PROVISIONAL — ships no operating point; 'delta' is a relative distance, not a calibrated band."
+    ],
+    "references": [
+      "specs/19-crosslingual-voice-distance.md"
+    ]
+  }
+}

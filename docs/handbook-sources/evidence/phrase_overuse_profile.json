@@ -1,0 +1,25 @@
+{
+  "arguments": "--target baseline --reference background --json",
+  "tool": "phrase_overuse_profile",
+  "version": "1.0",
+  "task_surface": "formulaicity",
+  "available": true,
+  "results_excerpt": {
+    "phrase_overuse.n_ngrams_considered": 595,
+    "phrase_overuse.n_over_represented": 504
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "This does NOT identify the author, model or provenance of the target, and an over-represented phrase is not by itself a flaw: genre, topic and period vocabulary all raise ratios. Ratios depend on the reference chosen. No cut-off is calibrated; calibration is PROVISIONAL.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "A ranked list of word n-grams the target corpus uses more often than the reference corpus, with counts, per-million rates, a smoothed frequency ratio and Dunning G2.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "formulaicity"
+  }
+}

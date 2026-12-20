@@ -1,0 +1,34 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "phraseological_signature_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "categories.lexical_bundles.target_count": 117,
+    "categories.lexical_bundles.target_density_per_1k": 38.13559322033898
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "A phrase-frame mining report over the writer's reusable language frames. For each of up to five categories (lexical bundles, slot frames, idioms, hapax phrase survival, stance / intensifier frames), the report names the frames detected in target and baseline, the survival rate, and per-frame examples. Pairs naturally with `idiolect_detector` (token-level keyness): same surface, different unit.",
+    "does_not_license": "An authorship verdict. Frame reuse is voice-coherence evidence, not authorship certification. The slot-frame patterns are heuristic and curated; the idiom list is non-exhaustive (44 entries in v1); the stance-frame inventory is a small voice-bearing-functional-reuse cross-section. Treat each category's verdict as a signal in the framework's evidence stack, not as a certified claim.",
+    "comparison_set": {
+      "target_words": 3068,
+      "baseline_words": 17144,
+      "n_categories_active": 5
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Lexical bundles are extracted from the baseline with a default min_count of 2. Larger baselines produce more reliable bundles; a tiny baseline may produce few or no bundles by definition.",
+      "Slot-frame regexes favor recall over precision. Some hits may be coincidental; the per-frame examples list lets the user audit them.",
+      "The idiom dictionary is intentionally curated for stylistic load, not exhaustiveness. Idioms outside the dictionary are not detected; idiom DENSITY comparisons should be read against the same 44-entry list on both sides.",
+      "Hapax phrase survival is informative only when the baseline is long enough to contain meaningful hapax counts. Below a few thousand baseline words, hapax becomes nearly all baseline n-grams and the metric loses discriminative value."
+    ],
+    "references": []
+  }
+}

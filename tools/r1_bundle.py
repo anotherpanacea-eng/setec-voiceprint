@@ -37,8 +37,8 @@ def validate_r1_bundle(entry: dict) -> list[str]:
 
     An entry is subject to the bundle iff it carries `min_setec_version` (the
     marker). When present, the FULL bundle is required and validated:
-
       * `min_setec_version` — a valid semver string.
+      * `handoff` — not `none` or `internal`: the marker means a consumer surface.
       * `json_delivery` — one of {stdout, file}.
       * `inputs` — a non-empty list of mappings, each with `flag`, `type`, and
         `required`; `type` in the legal vocabulary; `values` (a non-empty list)
@@ -58,6 +58,13 @@ def validate_r1_bundle(entry: dict) -> list[str]:
         problems.append(
             f"min_setec_version must be a valid semver string "
             f"(MAJOR.MINOR.PATCH); got {floor!r}"
+        )
+
+    # The bundle marks a consumer surface, so the handoff cannot say it is not one.
+    if entry.get("handoff") in ("none", "internal"):
+        problems.append(
+            f"handoff {entry.get('handoff')!r} marks a non-consumer surface; an entry "
+            f"carrying min_setec_version must be 'experimental' or 'stable'"
         )
 
     delivery = entry.get("json_delivery")

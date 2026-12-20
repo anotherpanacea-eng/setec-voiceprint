@@ -717,7 +717,9 @@ def compare_to_baseline(
         dist["overall_delta_contribution_cap"] = OVERALL_FAMILY_DELTA_CAP
         dist["capped_in_overall"] = dist["burrows_delta"] > OVERALL_FAMILY_DELTA_CAP
         families[family] = dist
-        if dist["burrows_delta"] > 0:
+        # Defined z-scores sort ahead of undefined ones, even at zero,
+        # so the truncated list still witnesses any estimable feature.
+        if any(d["z"] is not None for d in dist["top_deviations"]):
             weight = FAMILY_WEIGHTS.get(family, 1.0)
             # One feature family can explode when source formatting differs
             # (especially paragraph preservation). Cap contributions to keep
@@ -725,8 +727,17 @@ def compare_to_baseline(
             weighted_total += min(dist["burrows_delta"], OVERALL_FAMILY_DELTA_CAP) * weight
             weight_sum += weight
 
-    overall_delta = weighted_total / weight_sum if weight_sum else 0.0
+    overall_delta = weighted_total / weight_sum if weight_sum else None
     warnings = comparison_warnings(target_features["summary"], baseline_entries, baseline_features)
+    if overall_delta is None:
+        interpretation = (
+            "Weighted Delta is unavailable because baseline variance is zero or "
+            "cannot be estimated for any compared feature. Use at least two "
+            "baseline texts that vary on the measured features."
+        )
+        warnings.append(interpretation)
+    else:
+        interpretation = voice_distance_interpretation(overall_delta)
     baseline_preprocessing = {
         item["id"]: item.get("preprocessing", {}) for item in baseline_features
     }
@@ -748,8 +759,8 @@ def compare_to_baseline(
         "warnings": warnings,
         "overall": {
             "weighted_delta": overall_delta,
-            "band": voice_distance_band(overall_delta),
-            "interpretation": voice_distance_interpretation(overall_delta),
+            "band": voice_distance_band(overall_delta) if overall_delta is not None else "Unavailable",
+            "interpretation": interpretation,
             "threshold_note": PROVISIONAL_BAND_NOTE,
         },
     }

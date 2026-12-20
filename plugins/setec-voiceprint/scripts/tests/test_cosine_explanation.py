@@ -106,10 +106,11 @@ def test_claim_license_refuses_verdict(tmp_path):
 def test_injected_vs_computed_provenance(tmp_path, monkeypatch):
     _, env = _run_injected(tmp_path, INPUTS_HI)
     assert _results(env)["inputs_source"] == "injected"
+    assert env["target"]["words"] == 0
     assert any("injected" in w for w in env.get("warnings", []))
 
     # computed path via the monkeypatched seam (no LUAR load)
-    def _stub(target, comparison):
+    def _stub(target, comparison, *, target_text):
         return 0.80, INPUTS_HI["features"]
     monkeypatch.setattr(ce, "compute_inputs", _stub)
     target = tmp_path / "t.txt"; target.write_text("x", encoding="utf-8")
@@ -159,6 +160,7 @@ def test_computed_path_works_when_tier_present(tmp_path, monkeypatch):
     assert rc == 0 and env["available"] is True
     r = env["results"]
     assert r["inputs_source"] == "computed"
+    assert env["target"]["words"] == 13
     assert r["named_feature_comparison"] and isinstance(r["luar_cosine"], float)
 
 

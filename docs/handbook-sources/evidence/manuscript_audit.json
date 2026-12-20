@@ -1,0 +1,31 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "manuscript_audit",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "chapters.0.label": "Whole text",
+    "chapters.0.n_words": 3072
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Cross-chapter manuscript-level Layer A dashboard. Per chapter, runs variance_audit signals against an optional external baseline; aggregates into a manuscript-wide view with per-signal medians, per-chapter band labels, and outlier flagging.",
+    "does_not_license": "An authorship verdict. The dashboard surfaces chapter-level distributional patterns within a manuscript; explaining the patterns (genre conventions, deliberate craft choices, register drift, AI involvement) is the writer's call. Pair with the confounder audit and Layer C source triage before drawing conclusions.",
+    "comparison_set": {
+      "n_chapters": 1,
+      "n_baseline_files": 8
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Inherits variance_audit's heuristic-tier calibration. Band labels are operator cues, not load-bearing verdicts.",
+      "Cross-chapter aggregation uses medians (not means) so a single outlier chapter does not dominate the dashboard summary; the chapters list preserves per-chapter detail for drill-down."
+    ],
+    "references": []
+  }
+}

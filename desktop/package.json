@@ -1,0 +1,11 @@
+{
+  "name": "setec-voiceprint-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cargo run --offline --manifest-path src-tauri/Cargo.toml",
+    "build": "cargo tauri build",
+    "test": "node --check frontend/app.js && cargo test --offline --manifest-path src-tauri/Cargo.toml"
+  }
+}

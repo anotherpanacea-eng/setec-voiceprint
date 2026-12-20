@@ -1,0 +1,12 @@
+{
+  "values": {
+    "observations": [
+      {
+        "family": "GUARDING",
+        "span": "A later closing time may give workers a chance to visit.",
+        "paragraph_index": 0,
+        "cue": "may"
+      }
+    ]
+  }
+}
