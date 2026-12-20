@@ -7,6 +7,18 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 Unreleased changes accumulate as fragments in [`changelog.d/`](changelog.d/) (one `<slug>.md` per PR). Run
 `python3 tools/assemble_changelog.py --version X.Y.Z --date YYYY-MM-DD` to cut a release section from them.
 
+## [2.1.0] - 2026-12-18
+
+### Changed
+
+**`book_scale_coherence_audit` — now a consumer surface for apodictic.** The capabilities fragment lists `apodictic` as a consumer, adds `min_setec_version: "2.1.0"`, `json_delivery: stdout` and structured `inputs[]`, so `setec run book_scale_coherence_audit --json` dispatches it and apodictic's sync vendors it (card AP-BOOKSCALE: an opt-in, reference-set-only token row in `/audit ai-prose`). A golden envelope (`references/contract_fixtures/book_scale_coherence_audit.json`, built from the real `_run` on synthetic text with 20 references) joins the R5 contract fixtures. The floor assumes the next release is cut as 2.1.0; if it is cut otherwise, move the floor to match. `--out` and `--markdown-out` stay off the consumer `inputs[]` (a bad output path exits 2, which `setec run` would report as a policy refusal); consumers read stdout. No change to the audit's computation or claim license.
+
+- VP-APP-1 hardware (`specs/vp-offline-app.md`): LAPD (`lapd_audit`, `qwen25_0_5b`) is now measured on Code-PC (Windows x86, ROCm GPU) as well as Code-Mac; figures, the one-input scope of the cross-device agreement, and the Windows ROCm transformers 5.x requirement are in the spec's Hardware section.
+
+### Fixed
+
+**Windows desktop build and runtime install.** `desktop/src-tauri/tauri.conf.json` now lists the plugin's resources piece by piece and leaves out `scripts/tests`. Tauri's resource map has no exclude, and the copied test fixtures brought the deepest bundled path to 252 characters on Windows, just under the 260-character limit, so a slightly longer checkout path broke `cargo build`. A test checks that every other plugin folder is still bundled. `stage_python_runtime.py` downloads through the OS trust store (`truststore`) or `certifi` when either is installed, since some Windows Pythons failed with `CERTIFICATE_VERIFY_FAILED`. `requirements-calibration.txt` now allows `huggingface_hub<3`: transformers 5.x needs `huggingface_hub>=1.5`, so the old `<1` cap made installing the calibration and surprisal tiers together fall back to transformers 4.x, which Windows ROCm torch cannot import.
+
 ## [2.0.0] - 2026-12-18
 
 ### Added

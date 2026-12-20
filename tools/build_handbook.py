@@ -25,7 +25,7 @@ HIDDEN = {
     "compose_evidence_pack", "length_bootstrap", "train_xgboost",
     "acquire_imessage_sent_atomic",
 }
-# Minimum alpha set per specs/vp-offline-app.md (Code-PC LAPD measurement & final acceptance still open).
+# Minimum alpha set per specs/vp-offline-app.md (disconnected acceptance still open).
 ALPHA_MINIMUM = {"lapd_audit", "surprisal_audit", "voice_fingerprint"}
 ALPHA_PROPOSED = {"cosine_explanation", "voice_distance", "punctuation_cadence_audit"}
 
@@ -480,8 +480,8 @@ def render():
          '<input type="search" id="query" autocomplete="off" placeholder="Try rhythm, LuAR or tier4.surprisal.mean">'
          '<p role="status"></p><ul id="matches"></ul></div><div id="browse">'
          '<h2>Reading and concepts</h2><ul><li>' + '</li><li>'.join(chapters) + '</li></ul>'
-         '<p class="notice">No app release is certified here. LAPD is required for alpha and remains blocked pending registration, '
-         'model redistribution clearance and an offline Mac demonstration. Videos are not bundled.</p>'
+         '<p class="notice">No app release is certified here. LAPD is registered and measured. Packaging-time license re-checks, '
+         'the runtime pin and disconnected acceptance remain open. Videos are not bundled.</p>'
          + browse + '</div>')
     return files
 

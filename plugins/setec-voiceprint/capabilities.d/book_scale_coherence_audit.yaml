@@ -4,8 +4,11 @@ entries:
   surface: smoothing_diagnosis
   status: heuristic
   handoff: none
-  # consumers: no code importer yet; built from Spec 85 (arXiv 2612.06971) as a book-scale diagnostic (VP-BOOK-1).
-  consumers: []
+  # consumers: apodictic's /audit ai-prose book-scale row (card AP-BOOKSCALE), token lens only.
+  consumers:
+  - apodictic
+  min_setec_version: "2.1.0"
+  json_delivery: stdout
   family: book-scale-token-statistics
   purpose: 'Token statistics of one long text at book scale, after Nhek, Biancolillo and Defenu (arXiv
     2612.06971), who found that token statistics (Heaps exponent most strongly, then vocabulary size,
@@ -28,8 +31,35 @@ entries:
   - You want an authorship, AI/human or quality call
   - You want to compare values across tokenizers
   inputs:
-    target: one .txt file (a long text)
-    reference_dir: optional folder of reference .txt texts, with an optional reference.json naming tokenizer and provenance
+  - flag: target
+    type: path
+    required: true
+  - flag: --lens
+    type: enum
+    required: false
+    values:
+    - tokens
+  - flag: --tokenizer
+    type: enum
+    required: false
+    values:
+    - wordpunct-v1
+    - cl100k
+  - flag: --reference-dir
+    type: path
+    required: false
+  - flag: --cache-dir
+    type: path
+    required: false
+  - flag: --resume
+    type: bool
+    required: false
+  - flag: --quiet
+    type: bool
+    required: false
+  - flag: --json
+    type: bool
+    required: false
   outputs:
     schema_version: '1.0'
     artifacts:
