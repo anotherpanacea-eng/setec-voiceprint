@@ -390,7 +390,7 @@ One draft constituent per unit, per AGENTS.md § Draft-first integration trains:
      `HERMETIC_MODEL_MODULES` re-export.
    - Hits on main for the unit-3 re-run, already covered or out of scope:
      `surprisal_backend.py:558` (after `_load` at `:546`), `lapd_audit.py:182` (after the
-     backend), the child launches `plugins/setec-voiceprint/scripts/gen_contract_fixtures.py:1104` and
+     backend), the child launches `plugins/setec-voiceprint/scripts/setec/surfaces/gen_contract_fixtures.py:1104` and
      `plugins/setec-voiceprint/scripts/calibration/build_book_scale_benchmark.py:103` (they inherit the mode), and
      `dependency_check.py:603`'s `shutil.which` for tesseract, gs and qpdf.
 
