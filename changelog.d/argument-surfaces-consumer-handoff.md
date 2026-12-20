@@ -12,5 +12,7 @@
   and `--target` is now an argparse error instead of silently reading
   `--target`. Both argument surfaces now cite the signals glossary instead of
   specs that were never committed.
-- `idiolect_detector`'s example now passes `--target-dir`, a member of its
-  required `target` group.
+- `idiolect_detector`'s example now passes `--target-dir baseline/
+  --reference-dir background/`, satisfying its required `target` group with the
+  writer's corpus as the target. `idiolect_detector --manifest … --json` no
+  longer crashes with an AttributeError after computing the result.

@@ -543,6 +543,15 @@ def _check(entry) -> set:
         return {v.kind for v in ccd.check_drift(manifest).violations}
 
 
+@pytest.mark.parametrize("handoff", ["none", "internal"])
+def test_r1_bundle_on_a_non_consumer_handoff_fails(handoff):
+    """The bundle marks a consumer surface, so handoff none/internal contradicts it
+    (both argument surfaces shipped in 2.0.0 that way)."""
+    if yaml is None:
+        return
+    assert "invalid_r1_bundle" in _check(_entry_with_bundle(handoff=handoff))
+
+
 def test_r1_bundle_required_groups_unknown_group_fails():
     """required_groups naming a group no input carries trips invalid_r1_bundle —
     the requirement can't silently reference a phantom group."""

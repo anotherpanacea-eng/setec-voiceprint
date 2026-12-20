@@ -37,8 +37,8 @@ def validate_r1_bundle(entry: dict) -> list[str]:
 
     An entry is subject to the bundle iff it carries `min_setec_version` (the
     marker). When present, the FULL bundle is required and validated:
-
       * `min_setec_version` — a valid semver string.
+      * `handoff` — not `none` or `internal`: the marker means a consumer surface.
       * `json_delivery` — one of {stdout, file}.
       * `inputs` — a non-empty list of mappings, each with `flag`, `type`, and
         `required`; `type` in the legal vocabulary; `values` (a non-empty list)

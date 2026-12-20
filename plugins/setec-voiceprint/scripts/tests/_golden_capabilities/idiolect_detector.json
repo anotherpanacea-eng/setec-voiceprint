@@ -103,7 +103,7 @@
   "examples": [
     {
       "description": "Build a preservation list from a writer's baseline",
-      "cmd": "python3 plugins/setec-voiceprint/scripts/idiolect_detector.py --target-dir drafts/ --reference-dir baseline/"
+      "cmd": "python3 plugins/setec-voiceprint/scripts/idiolect_detector.py --target-dir baseline/ --reference-dir background/"
     }
   ],
   "references": [
