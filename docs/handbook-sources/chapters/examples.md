@@ -1,6 +1,6 @@
 # How to reproduce the examples
 
-The new measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
+Most measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. Seven later runs name their own release; see "Runs recorded on Voiceprint 2.1.0" below. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
 
 ## Prepare a scratch directory
 
@@ -78,6 +78,8 @@ Seven later examples name their own release in the record: book-scale coherence,
 
 The S5 request is the test suite's synthetic fixture: copy `tests/fixtures/s5_distance_request.json` from the scripts directory to `s5_request.json`.
 
+The Python snippets below import from the scripts directory, so run them with it on the import path, for example `PYTHONPATH="$scripts" python3 snippet.py` from the scratch directory.
+
 The house-style ladder is the script's own synthetic worked example, written out as files with a manifest:
 
 ```python
@@ -94,11 +96,28 @@ with open("baseline.jsonl", "w", encoding="utf-8") as f:
                             "org_id": e.org_id, "text_path": name}) + "\n")
 ```
 
-For embedding attribution, build `first.txt`, `twelfth.txt` and `pair.json` exactly as `cosine.py --replay` does: paragraph windows 1 and 12 of Hamilton No. 70, the stored LuAR cosine `per_window[10]` and the named features of both windows. The cosine is replayed, so the run is injected.
+For embedding attribution, build `first.txt`, `twelfth.txt` and `pair.json` as `docs/handbook-sources/cosine.py --replay` does: paragraph windows 1 and 12 of Hamilton No. 70, the LuAR cosine stored at `per_window[10]` of the earlier single-document run, and the named features of both windows. The named features need spaCy. Set `examples` to the absolute path of `docs/handbook/examples` first. The cosine is replayed, so the run is injected.
+
+```python
+import json, os
+from pathlib import Path
+from semantic_trajectory_audit import split_windows
+from cosine_explanation import _named_features
+examples = Path(os.environ["examples"])
+windows = split_windows(Path("essay.txt").read_text(encoding="utf-8"), "paragraph")
+pair = [windows[0], windows[11]]
+for name, passage in zip(("first.txt", "twelfth.txt"), pair):
+    Path(name).write_text(passage, encoding="utf-8")
+run = examples / "voice_fingerprint_federalist_hamilton70_single.json"
+cosine = json.loads(run.read_text(encoding="utf-8"))["results"]["per_window"][10]
+left, right = map(_named_features, pair)
+Path("pair.json").write_text(json.dumps({"cosine": cosine,
+    "features": {k: [v, right[k]] for k, v in left.items() if k in right}}), encoding="utf-8")
+```
 
 The period LM contrast uses `period_passages.jsonl` and `period_reference.jsonl` from the samples. The candidates are six synthetic modern sentences and the reference rows are the first six paragraph windows of Hamilton No. 70. Every bits-per-byte value in both files was invented for the example. No model scored them.
 
-For the period ruler, write each of the 16 baseline and background papers to `ruler_reference.jsonl` as a reference row `{id, text, year, group, author}`, with the file stem as `id` and `group`, the author from the file name, and the publication year (1787 for Nos. 6 to 16, 1788 for Nos. 37 to 43). Write `essay.txt` (target year 1788) and `other.txt` (target year 1787) as candidate rows `{id, text, target_year}` in `ruler_candidates.jsonl`. Only the architecture channel ran. It parses with spaCy and needs no date or authenticity scores.
+For the period ruler, write each of the 16 baseline and background papers to `ruler_reference.jsonl` as a reference row `{id, text, year, group, author}`, with the file stem as `id` and `group`, the author from the file name, and the publication year (1787 for Nos. 6 to 16, 1788 for Nos. 37 to 43). Write `essay.txt` (id `federalist_70_hamilton`, target year 1788) and `other.txt` (id `federalist_10_madison`, target year 1787) as candidate rows `{id, text, target_year}` in `ruler_candidates.jsonl`. Only the architecture channel ran. It parses with spaCy and needs no date or authenticity scores.
 
 For the zero-shot read, run `python3 "$scripts/zero_shot_provenance_read.py" essay.txt --emit-prompt` and keep its `rendered_sha256`. The saved answer in `zs_response.txt` was written by the Claude model that recorded the examples, answering that prompt. It recognized the paper, so the read is not blind.
 

@@ -82,11 +82,11 @@ def test_later_records_name_their_release_inputs_and_reading(tmp_path):
     data.update(voiceprint_version="9.9.9", inputs="Synthetic pair", reading="A one-line reading.")
     text = book.evidence("voice_distance", data)
     assert "Voiceprint 9.9.9" in text and "Synthetic pair" in text and "A one-line reading." in text
-    data["reading"] = " "
     path = tmp_path / "voice_distance.json"
-    path.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="reading"):
-        book.run_record("voice_distance", path)
+    for field in ("reading", "inputs", "voiceprint_version", "demonstration"):
+        path.write_text(json.dumps({**data, field: " "}))
+        with pytest.raises(ValueError, match=field):
+            book.run_record("voice_distance", path)
 
 
 def test_required_input_alternatives_are_grouped(cards):
