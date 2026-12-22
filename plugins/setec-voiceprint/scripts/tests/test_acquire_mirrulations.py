@@ -808,11 +808,14 @@ def test_flagged_content_keep_writes_flags_to_sidecar(tmp_path):
     sidecar = json.loads(next(output_dir.glob("*.meta.json")).read_bytes())
     assert sidecar["content_flags"] == ["email-wrapper"]
     qc = sidecar["paragraph_qc"]
-    assert set(qc) == {"paragraphs", "headings", "list_items",
-                       "without_terminal_punctuation", "longest_paragraph_words"}
-    # The kept wrapper's header block ("Subject: ...") is one unterminated
-    # paragraph; the comment body itself is terminated.
-    assert qc["paragraphs"] >= 2 and qc["without_terminal_punctuation"] == 1
+    assert set(qc) == {"paragraphs", "headings", "list_items", "non_prose",
+                       "body_paragraphs", "without_terminal_punctuation",
+                       "longest_paragraph_words"}
+    # The kept wrapper's header lines ("From: ...", "Subject: ...") count as
+    # non-prose, not as unterminated paragraphs; the comment body itself is
+    # terminated.
+    assert qc["paragraphs"] >= 2 and qc["non_prose"] == 4
+    assert qc["without_terminal_punctuation"] == 0
 
 
 @pytest.mark.parametrize("guarded", [True, False], ids=["guarded", "before-the-guard"])

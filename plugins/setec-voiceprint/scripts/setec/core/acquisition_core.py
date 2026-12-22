@@ -1763,28 +1763,55 @@ def reflow_hard_wraps(text: str) -> str:
     estimate down). Lines holding only a page number or footnote marker
     are dropped.
     """
-    entries: list[tuple[str, bool]] = []
-    gap = False
+    # Each entry: the line and the longest run of blank lines before it (a
+    # dropped page-number line does not add the blank lines on its two
+    # sides together).
+    counted: list[tuple[str, int]] = []
+    blanks = run = 0
     for raw in text.splitlines():
         line = " ".join(raw.split())
         if not line:
-            gap = True
+            run += 1
+            blanks = max(blanks, run)
             continue
+        run = 0
         if _BARE_NUMBER_LINE_RE.match(line):
             continue
-        entries.append((line, gap))
-        gap = False
-    if not entries:
+        counted.append((line, blanks))
+        blanks = 0
+    if not counted:
         return ""
-    widths = sorted(len(line) for line, _ in entries if len(line.split()) >= 4)
+    widths = sorted(len(line) for line, _ in counted if len(line.split()) >= 4)
     wrap_width = widths[int(0.8 * (len(widths) - 1))] if widths else 0
     hard_wrapped = 0 < wrap_width <= _UNWRAPPED_LINE_CHARS
     max_heading_chars = 0.85 * wrap_width if hard_wrapped else float("inf")
+    # Double-spaced text (pdfminer output puts a blank line after every
+    # printed line) carries no paragraph signal in a single blank line, so
+    # only a run of two or more blank lines counts as a gap there.
+    gap_blanks = 2 if hard_wrapped and _double_spaced(counted) else 1
+    entries = [(line, n >= gap_blanks) for line, n in counted]
 
-    def runs_on_across_gap(prev: str, line: str) -> bool:
+    def runs_on_across_gap(prev: str, line: str, nxt: str | None, current: list[str]) -> bool:
         if _CONNECTOR_WORD_END_RE.search(prev):
             return True
-        return line[0].islower() and not _TERMINAL_END_RE.search(prev)
+        if _TERMINAL_END_RE.search(prev):
+            return False
+        if len(current) == 1 and _seam_interrupter(prev) and (
+            prev.isupper() or _title_case(prev)
+        ):
+            # A running head or classification line alone above the gap.
+            return False
+        if line[0].islower():
+            return True
+        # A sentence cut by a page break whose next page opens with a
+        # capital, a bracket, a figure or a quote: the text before the break
+        # is prose stopped on a lowercase word, and the line after it is
+        # neither a heading, a list item nor a footnote.
+        # The last line before the break is a full printed line, not a
+        # table cell or a short label.
+        return (len(prev.split()) >= _CUT_LINE_MIN_WORDS
+                and _cut_mid_sentence(" ".join(current)) and _resumes_prose(line)
+                and not _looks_like_heading(line, nxt, max_heading_chars))
 
     def continues(current: list[str], line: str, nxt: str | None, gap_before: bool) -> bool:
         prev = current[-1]
@@ -1794,7 +1821,7 @@ def reflow_hard_wraps(text: str) -> str:
         ):
             return False
         if gap_before:
-            return runs_on_across_gap(prev, line)
+            return runs_on_across_gap(prev, line, nxt, current)
         if _CONNECTOR_END_RE.search(prev):
             return True
         if _heading_block(current, line, max_heading_chars):
@@ -1824,7 +1851,105 @@ def reflow_hard_wraps(text: str) -> str:
             paragraphs.append(" ".join(current))
         current = [line]
     paragraphs.append(" ".join(current))
-    return "\n\n".join(paragraphs)
+    return "\n\n".join(_repair_page_seams(paragraphs))
+
+
+# A footnote at the foot of a PDF page: "12 See ...", "7IRS identified ...",
+# "Id." or "Ibid.". Only read as one between the two halves of a cut sentence.
+_FOOTNOTE_PARAGRAPH_RE = re.compile(
+    r"^(?:\d{1,3}\s?[A-Z\"“'(]|(?:Id|Ibid)\.)"
+)
+# The most paragraphs (footnotes, running heads, stray glyphs) that may sit
+# between the two halves of a sentence cut at a page break.
+_MAX_SEAM_INTERRUPTERS = 12
+# A page-foot line that is not prose: few words, no terminal punctuation.
+_SEAM_FURNITURE_MAX_WORDS = 10
+# The fewest words before a cut that read as running prose, not a label.
+_CUT_MIN_WORDS = 12
+# The fewest words on the printed line just above a page break it bridges.
+_CUT_LINE_MIN_WORDS = 8
+
+
+def _double_spaced(counted: list[tuple[str, int]]) -> bool:
+    """Every printed line is its own blank-separated block, and most of
+    those blocks stop mid-sentence: double-spaced hard-wrapped text, not
+    one paragraph per block."""
+    if len(counted) < 8:
+        return False
+    single = sum(1 for _line, n in counted[1:] if n == 1)
+    if single < 0.75 * (len(counted) - 1):
+        return False
+    open_ended = sum(1 for line, _n in counted if not _TERMINAL_END_RE.search(line))
+    return open_ended >= 0.4 * len(counted)
+
+
+def _title_case(text: str) -> bool:
+    long_words = [w for w in text.split() if len(w) >= 4 and w.isalpha()]
+    return bool(long_words) and 2 * sum(w[0].isupper() for w in long_words) > len(long_words)
+
+
+def _cut_mid_sentence(paragraph: str) -> bool:
+    """Running prose that stops on a lowercase word or a comma: the first
+    half of a sentence a page break cut, not a heading or a label."""
+    words = paragraph.split()
+    if len(words) < _CUT_MIN_WORDS or _TERMINAL_END_RE.search(paragraph):
+        return False
+    if _title_case(paragraph) or _LIST_ITEM_RE.match(paragraph):
+        return False
+    last = words[-1]
+    return last.endswith(",") or last[0].islower()
+
+
+def _resumes_prose(paragraph: str) -> bool:
+    """A paragraph that can carry on a cut sentence: not a list item, not a
+    footnote, and opening with a letter, bracket, figure, currency sign or
+    quote."""
+    if _LIST_ITEM_RE.match(paragraph) or _FOOTNOTE_PARAGRAPH_RE.match(paragraph):
+        return False
+    return bool(re.match(r"[A-Za-z(\[$\"“'‘0-9]", paragraph))
+
+
+def _seam_interrupter(paragraph: str) -> bool:
+    """A footnote, or short unpunctuated page furniture (a running head, a
+    classification line, a stray glyph), lying inside a cut sentence."""
+    if _FOOTNOTE_PARAGRAPH_RE.match(paragraph):
+        return True
+    words = paragraph.split()
+    return len(words) <= _SEAM_FURNITURE_MAX_WORDS and not _TERMINAL_END_RE.search(paragraph)
+
+
+def _repair_page_seams(paragraphs: list[str]) -> list[str]:
+    """Rejoin a sentence that a page break cut, when footnotes or page
+    furniture sit between its halves.
+
+    A paragraph cut mid-sentence (``_cut_mid_sentence``) followed by one to
+    ``_MAX_SEAM_INTERRUPTERS`` interrupters (``_seam_interrupter``) and then
+    a paragraph that resumes prose is joined to that paragraph; the
+    interrupters follow the joined paragraph, in order. A resumption that
+    opens in uppercase must not look like a heading. Nothing is removed.
+    """
+    out = list(paragraphs)
+    i = 0
+    while i < len(out) - 2:
+        if not _cut_mid_sentence(out[i]):
+            i += 1
+            continue
+        j = i + 1
+        while (j < len(out) and j - i - 1 < _MAX_SEAM_INTERRUPTERS
+               and _seam_interrupter(out[j])):
+            j += 1
+        if j == i + 1 or j >= len(out) or not _resumes_prose(out[j]):
+            i += 1
+            continue
+        nxt = out[j + 1] if j + 1 < len(out) else None
+        resume = out[j]
+        if not resume[0].islower() and _looks_like_heading(resume, nxt, float("inf")):
+            i += 1
+            continue
+        joined = out[i] + " " + resume
+        out[i:j + 1] = [joined] + out[i + 1:j]
+        # The joined paragraph may itself stop mid-sentence at the next page.
+    return out
 
 
 def _qc_heading(paragraph: str) -> bool:
@@ -1846,14 +1971,19 @@ def paragraph_qc(text: str) -> dict[str, int]:
 
     ``without_terminal_punctuation`` counts body paragraphs that do not end a
     sentence (a sign of a paragraph split mid-sentence); headings (short or
-    title-case, unpunctuated) and list items are counted separately and
-    excluded from it. A very large ``longest_paragraph_words`` is the sign of
-    the opposite failure, real paragraphs merged into one.
+    title-case, unpunctuated), list items and non-prose lines (``non_prose``:
+    contents entries, letterhead and address or contact lines, memo and
+    email header lines, signatures and sign-offs, lines with no words) are counted separately and excluded
+    from it. ``body_paragraphs`` is what is left, the denominator of the
+    unterminated share. A very large ``longest_paragraph_words`` is the sign
+    of the opposite failure, real paragraphs merged into one.
     """
     paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
-    headings = list_items = unterminated = 0
+    headings = list_items = non_prose = unterminated = 0
     for p in paragraphs:
-        if _qc_heading(p):
+        if _qc_non_prose(p):
+            non_prose += 1
+        elif _qc_heading(p):
             headings += 1
         elif _LIST_ITEM_RE.match(p):
             list_items += 1
@@ -1863,9 +1993,50 @@ def paragraph_qc(text: str) -> dict[str, int]:
         "paragraphs": len(paragraphs),
         "headings": headings,
         "list_items": list_items,
+        "non_prose": non_prose,
+        "body_paragraphs": len(paragraphs) - headings - list_items - non_prose,
         "without_terminal_punctuation": unterminated,
         "longest_paragraph_words": max((len(p.split()) for p in paragraphs), default=0),
     }
+
+
+# Paragraph QC: lines that are not prose, so an unpunctuated one is no sign
+# of a bad reflow.
+_QC_CONTENTS_RE = re.compile(r"(?:\.\s?){5,}|…{2,}")
+_QC_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+_QC_PHONE_RE = re.compile(r"\(\d{3}\)\s*\d{3}[-.\s]\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b")
+_QC_URL_ONLY_RE = re.compile(r"^(?:<?(?:https?://|www\.)\S+>?\s*)+$", re.IGNORECASE)
+_QC_ADDRESS_RE = re.compile(
+    r"\b[A-Z]{2},?\s+\d{5}(?:-\d{4})?\b"
+    r"|\b(?:Street|St\.|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.|Suite|Ste\.|Floor"
+    r"|Drive|Dr\.|Lane|Ln\.|Parkway|Pkwy\.?|P\.?\s?O\.?\s+Box)(?:\s|,|$)"
+)
+_QC_HEADER_LINE_RE = re.compile(
+    r"^(?:From|Sent|To|Cc|Bcc|Subject|Date|Attachments|Re|Memorandum (?:to|for))\s*:",
+    re.IGNORECASE,
+)
+_QC_SIGNOFF_RE = re.compile(
+    r"^(?:Sincerely|Respectfully(?: submitted| yours)?|Regards|Best regards|Kind regards"
+    r"|Very truly yours|Yours truly|Cordially|Thank you)\b[\s\w,.'-]{0,80}$",
+    re.IGNORECASE,
+)
+# Address, contact and signature blocks are short; a long paragraph that
+# happens to cite a street or a phone number is still prose.
+_QC_BLOCK_MAX_WORDS = 25
+
+
+def _qc_non_prose(paragraph: str) -> bool:
+    if not re.search(r"[A-Za-z]{2}", paragraph):
+        return True
+    if _QC_CONTENTS_RE.search(paragraph) or _QC_URL_ONLY_RE.match(paragraph):
+        return True
+    if len(paragraph.split()) > _QC_BLOCK_MAX_WORDS:
+        return False
+    return bool(
+        _QC_EMAIL_RE.search(paragraph) or _QC_PHONE_RE.search(paragraph)
+        or _QC_ADDRESS_RE.search(paragraph) or _QC_SIGNOFF_RE.match(paragraph)
+        or _QC_HEADER_LINE_RE.match(paragraph)
+    )
 
 
 # ---- Over-cleaning guard ----------------------------------------------
