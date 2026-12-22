@@ -132,6 +132,8 @@ def test_stage_two_refuses_a_report_built_from_other_annotations(graph):
     report = copy.deepcopy(graph["private_report"])
     report["works"][0]["final_annotation_sha256"] = "0" * 64
     refuses("descriptive_report_mismatch", qc.complete_report, graph["stage1"], report)
+    refuses("descriptive_report_mismatch", qc.complete_report, graph["stage1"], {"schema": report["schema"]})
+    refuses("unsupported_schema", qc.complete_report, graph["stage1"], None)
 
 
 def test_stage_two_spread_is_the_gap_between_the_two_labelers(graph):

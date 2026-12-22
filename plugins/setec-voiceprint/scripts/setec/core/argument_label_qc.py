@@ -395,14 +395,19 @@ def _sensitivity(works: list[dict[str, Any]], measure: str) -> dict[str, Any]:
 def complete_report(stage1_bytes: bytes, private_report: Mapping[str, Any]) -> bytes:
     """Stage 2: add measure sensitivity from the builder's private report."""
     stage1 = _record(stage1_bytes, STAGE1_SCHEMA)
-    if private_report.get("schema") != "setec.argument_descriptive_report.v1":
+    if (not isinstance(private_report, Mapping)
+            or private_report.get("schema") != "setec.argument_descriptive_report.v1"):
         raise LabelQCError("unsupported_schema")
-    bindings = [{"work_id": work["work_id"],
-                 "candidate_sha256": [c["candidate_sha256"] for c in work["candidate_diagnostics"]],
-                 "final_annotation_sha256": work["final_annotation_sha256"]}
-                for work in private_report["works"]]
-    if bindings != stage1["works"] or any(private_report[key] != stage1[key]
-                                          for key in ("cohort_sha256", "protocol_sha256")):
+    try:
+        bindings = [{"work_id": work["work_id"],
+                     "candidate_sha256": [c["candidate_sha256"] for c in work["candidate_diagnostics"]],
+                     "final_annotation_sha256": work["final_annotation_sha256"]}
+                    for work in private_report["works"]]
+        matches = bindings == stage1["works"] and all(
+            private_report[key] == stage1[key] for key in ("cohort_sha256", "protocol_sha256"))
+    except (KeyError, TypeError):
+        matches = False
+    if not matches:
         raise LabelQCError("descriptive_report_mismatch")
     populations = []
     for row, described in zip(stage1["populations"], private_report["populations"]):

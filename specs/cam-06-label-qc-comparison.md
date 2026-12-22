@@ -23,6 +23,8 @@ One standard-library module, `plugins/setec-voiceprint/scripts/setec/core/argume
 | `compare_labels(cohort_bytes, protocol_bytes, adjudications, artifacts, *, audit_sample_bytes, audit_answers_bytes)` | stage 1, before applicability | `setec.argument_label_qc_stage1.v1` |
 | `complete_report(stage1_bytes, private_report)` | stage 2, after the builder | `setec.argument_label_qc_report.v1` |
 
+`cohens_kappa(pairs, options)` is also public. It returns `None` when kappa is undefined: no pairs, or chance agreement of 1.
+
 ### Audit draw
 
 - **Eligible:** units where both labelers assigned the same value to the field.

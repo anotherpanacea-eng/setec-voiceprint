@@ -23,7 +23,7 @@ The builder validates a graph of nine record kinds plus opaque supporting artifa
 2. **Context evidence is a record, not free bytes.** `make_context_evidence` writes every field the protocol's §8 lists and computes the fit result. `make_label_run` refuses evidence that does not fit or was made for another labeler, template, settings or block map.
 3. **The parser identity is not an argument.** `make_protocol` always binds this module's identity, from `make_parser_identity`.
 4. **Repeated JSON keys are malformed.** The draft's table did not say. Neither value is picked.
-5. **A label run is parsed twice.** `make_label_run` takes the block map, parses the raw response again, and refuses a candidate or diagnostics that response does not produce. Pieces of two attempts cannot be bound as one run.
+5. **A label run is parsed twice.** `make_label_run` takes the block map, parses the raw response again, and refuses a candidate or diagnostics that response does not produce. Pieces of two attempts cannot be bound as one run. One case rests on the operator's word: if a model's reply were byte for byte a failure record, the bytes alone could not say whether a reply arrived, so the diagnostics decide.
 
 ## Method
 
