@@ -1,6 +1,6 @@
 # How to reproduce the examples
 
-Most measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. Seven later runs name their own release; see "Runs recorded on Voiceprint 2.1.0" below. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
+Most measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. Eighteen later runs name their own release; see "Runs recorded on Voiceprint 2.1.0" and "Runs with local models" below. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
 
 ## Prepare a scratch directory
 
@@ -74,7 +74,7 @@ For the editor example make copies of the first three baseline files in filename
 
 ## Runs recorded on Voiceprint 2.1.0
 
-Seven later examples name their own release in the record: book-scale coherence, house-style decomposition, S5 distance, embedding attribution, period LM contrast, period ruler and zero-shot provenance read. They ran on Voiceprint 2.1.0, source revision `18391c1c`, on Windows 11 x86-64 with Python 3.12.10, spaCy 3.8.14 and en_core_web_sm 3.8.0. torch, transformers and sentence-transformers were made unimportable for these runs, so no model loaded. Start from the scratch directory prepared above, then add the inputs below.
+Seven of the later examples load no model: book-scale coherence, house-style decomposition, S5 distance, embedding attribution, period LM contrast, period ruler and zero-shot provenance read. They ran on Voiceprint 2.1.0, source revision `18391c1c`, on Windows 11 x86-64 with Python 3.12.10, spaCy 3.8.14 and en_core_web_sm 3.8.0. torch, transformers and sentence-transformers were made unimportable for these runs, so no model loaded. Start from the scratch directory prepared above, then add the inputs below.
 
 The S5 request is the test suite's synthetic fixture: copy `tests/fixtures/s5_distance_request.json` from the scripts directory to `s5_request.json`.
 
@@ -120,6 +120,83 @@ The period LM contrast uses `period_passages.jsonl` and `period_reference.jsonl`
 For the period ruler, write each of the 16 baseline and background papers to `ruler_reference.jsonl` as a reference row `{id, text, year, group, author}`, with the file stem as `id` and `group`, the author from the file name, and the publication year (1787 for Nos. 6 to 16, 1788 for Nos. 37 to 43). Write `essay.txt` (id `federalist_70_hamilton`, target year 1788) and `other.txt` (id `federalist_10_madison`, target year 1787) as candidate rows `{id, text, target_year}` in `ruler_candidates.jsonl`. Only the architecture channel ran. It parses with spaCy and needs no date or authenticity scores.
 
 For the zero-shot read, run `python3 "$scripts/zero_shot_provenance_read.py" essay.txt --emit-prompt` and keep its `rendered_sha256`. The saved answer in `zs_response.txt` was written by the Claude model that recorded the examples, answering that prompt. It recognized the paper, so the read is not blind.
+
+## Runs with local models
+
+Eleven more examples ran on Voiceprint 2.1.0, source revision `18391c1c`, on the same Windows machine. General Imposters loads no model. The others used torch 2.9.1 (a ROCm build), transformers 5.5.4 and sentence-transformers 5.5.1, with weights already in the local cache and `HF_HUB_OFFLINE=1`. Each record names its models, their revisions and licenses. Where it says “cached revision”, the command did not pin one, and the revision was read from the local cache. All ran on an AMD GPU except intrinsic dimension, which ran on the CPU in 197 seconds. The language-model examples took 15 to 26 seconds each, including loading.
+
+The Binoculars, Fast-DetectGPT, LAPD, rank-space, spectral and shuffle examples read `passage.txt`, the first eight paragraphs of Hamilton No. 70 after the salutation. The snippet below also writes the manifest for General Imposters.
+
+```python
+import json
+from pathlib import Path
+paras = Path("essay.txt").read_text(encoding="utf-8").split("\n\n")
+Path("passage.txt").write_text("\n\n".join(paras[1:9]) + "\n", encoding="utf-8")
+with open("imposters.jsonl", "w", encoding="utf-8") as out:
+    for f in sorted(Path("imposters").glob("*.txt")):
+        who = f.stem.split("_")[0]
+        if who == "disputed":
+            continue
+        row = {"id": f.stem, "path": f"imposters/{f.name}", "author": who, "persona": who,
+               "register": "policy_advocacy", "ai_status": "pre_ai_human",
+               "corpus_role": "identity_baseline" if who == "madison" else "impostor"}
+        if who != "madison":
+            row["impostor_for"] = ["madison"]
+        out.write(json.dumps(row) + "\n")
+```
+
+### Binoculars calibration
+
+The machine-written half is `calibration_generated.jsonl` in the samples. Qwen2.5-0.5B-Instruct wrote two paragraphs on each of 16 topics, from the prompts "Write one plain paragraph of about 150 words in favor of caution about {topic}. Do not use headings or lists." and the same with "that explains {topic}". Settings were seed 1787, temperature 0.8, top-p 0.95 and at most 260 new tokens, and each answer was cut at its last full sentence. The human half takes two passages of at least 120 words from each of the 16 baseline and background papers:
+
+```python
+import json, re
+from pathlib import Path
+Path("calib").mkdir(exist_ok=True)
+rows = []
+def add(name, text, status):
+    Path("calib", name + ".txt").write_text(text + "\n", encoding="utf-8")
+    rows.append({"id": name, "path": f"calib/{name}.txt", "ai_status": status,
+                 "register": "policy_advocacy"})
+for folder in ("baseline", "background"):
+    for f in sorted(Path(folder).glob("*.txt")):
+        paras = [" ".join(p.split()) for p in f.read_text(encoding="utf-8").split("\n\n")][1:]
+        for part, start in (("a", 0), ("b", len(paras) // 2)):
+            text = ""
+            for sentence in re.split(r"(?<=[.?!]) ", " ".join(paras[start:])):
+                text = (text + " " + sentence).strip()
+                if len(text.split()) >= 120:
+                    break
+            add(f"{f.stem}_{part}", text, "pre_ai_human")
+for line in Path("calibration_generated.jsonl").read_text(encoding="utf-8").splitlines():
+    row = json.loads(line)
+    add(row["id"], row["text"], "ai_generated")
+Path("calib_manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+```
+
+This set shows how the tool works and nothing more. Its human half is eighteenth-century and its machine half is modern, so the cutoffs would not carry over to any real use. The Hamilton passage in the [Binoculars entry](binoculars_audit.html) shows the danger. Its ratio of 0.61 is below the low cutoff of 0.67, on the side the tool treats as machine-written, although it is a human text from 1788.
+
+### General Imposters
+
+The texts in `imposters/` come from Project Gutenberg eBooks 18 (*The Federalist*), 3742 (Paine, *Rights of Man*, part 2), 47111 (Dickinson, *Letters from a Farmer*), 44416 (Webster, *A Collection of Essays*) and 15679 (Burke, *Reflections*). Each is a cut of whole paragraphs, about 2,000 words or the full piece if it is shorter, without headings, footnotes or indented quotations.
+
+Hamilton is the other writer claimed for No. 51, and he is among the comparison writers. The same texts were also run with other targets, using 1,000 rounds each. Nos. 12, 41 and 43 are the files in `baseline/` and `background/`, and No. 70 is `essay.txt`. For the Hamilton rows, change every `madison` in the manifest snippet to `hamilton`, so that Madison's papers join the comparison writers.
+
+| Target | Candidate | Rounds won | Tool’s label |
+|---|---|---|---|
+| No. 51, disputed | Madison | 921 | consistent |
+| No. 51, disputed | Hamilton | 49 | inconsistent |
+| No. 41, Madison | Madison | 838 | consistent |
+| No. 43, Madison | Madison | 839 | consistent |
+| No. 12, Hamilton | Madison | 4 | inconsistent |
+| No. 70, Hamilton | Madison | 120 | inconsistent |
+| No. 70, Hamilton | Hamilton | 365 | gray zone, no call |
+
+The last row matters most. Hamilton wrote No. 70, yet with three of his papers as the sample the method could not say so. A win rate describes this pool of writers and these cuts. It does not prove who wrote a paper.
+
+### Meaning and shape
+
+`meaning_pairs.jsonl` holds two short passages from No. 70 and five rewrites written for the example: a faithful paraphrase, a reversed meaning, a changed number, a dropped clause and an unrelated text. On this ROCm build, sentence-transformers failed while choosing a device for itself. Passing `--device cuda` fixed that for the two embedding tools that accept it. Intrinsic dimension has no such option, so the GPU was hidden from it by setting `HIP_VISIBLE_DEVICES=-1`.
 
 ## Measured model and application costs
 

@@ -269,7 +269,8 @@ def inputs(card):
     return body + (describe(remaining) if remaining else "")
 
 
-def evidence(key, run):
+def evidence(key, run, script=""):
+    script = script.partition("/scripts/")[2] or f"{key}.py"
     if not run:
         return '<p class="notice">No verified worked run yet. The reading notes describe the method only.</p>'
     if key == "cosine_explanation":
@@ -290,7 +291,7 @@ def evidence(key, run):
     reading = f'<p>Reading · {escape(run["reading"])}</p>' if run.get("reading") else ''
     return (warning + f'<p>{intro}. Voiceprint {release}, script {escape(run["version"])}. '
             + link('examples', 'Prepare the inputs') + '.</p>'
-            + f'<pre>python3 "$scripts/{key}.py" {escape(args)}</pre>'
+            + f'<pre>python3 "$scripts/{escape(script)}" {escape(args)}</pre>'
             + '<p>Selected results</p>' + block(run["results_excerpt"]) + reading
             + (details("Warnings from this run", describe(run["warnings"])) if run.get("warnings") else ''))
 
@@ -349,7 +350,7 @@ def paper(key, card, path, run, cards, sigs, signals, md, catalog):
         return question, (start + add(2, "Inputs", inputs(card)) + add(3, "Setup", md(parts[5]) + current)
                           + add(4, "Limits", limits) + f'<p>Card status · {escape(card["status"])}</p>')
     licenses = []
-    example = md(parts[4]) if parts[4] else evidence(key, run)
+    example = md(parts[4]) if parts[4] else evidence(key, run, card["script_path"])
     if path.parent == PILOT / "entries":
         for file in pilot_examples(key):
             record = run_record(key, file)

@@ -89,6 +89,15 @@ def test_later_records_name_their_release_inputs_and_reading(tmp_path):
             book.run_record("voice_distance", path)
 
 
+def test_rendered_commands_name_a_script_that_exists(cards):
+    for path in (book.SOURCE / "evidence").glob("*.json"):
+        if path.stem == "cosine_explanation":
+            continue
+        text = book.evidence(path.stem, book.run_record(path.stem, path), cards[path.stem]["script_path"])
+        script = re.search(r'python3 "\$scripts/([^"]+)"', text).group(1)
+        assert (book.ROOT / "plugins/setec-voiceprint/scripts" / script).is_file(), script
+
+
 def test_required_input_alternatives_are_grouped(cards):
     text = re.sub(r"<[^>]+>", " ", book.inputs(cards["idiolect_detector"]))
     assert re.search(r"target\s+· choose exactly one.*--target-dir.*--manifest", text)
