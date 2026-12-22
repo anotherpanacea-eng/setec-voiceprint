@@ -33,7 +33,7 @@ BODY = "\n\n".join([
 FAX = ("FACSIMILE TRANSMITTAL\n\nTo: Docket Clerk\nPages: 5 (including cover)\n"
        "(1/5) 10/24/2018 03:55\n\nRe: Lantern standard\n\n" + BODY)
 WEB_PAGE = ("Harbor lamps face new rule\n\n" + BODY + "".join(
-    f"\n10/24/2018\n\nHarbor lamps face new rule\n\nhttps://news.example/harbor-lamps\n\n{n}/4\n"
+    f"\n24 Oct 2018\n\nHarbor lamps face new rule\n\nhttps://news.example/harbor-lamps\n\n{n}/4\n"
     for n in range(1, 5)))
 PRESS_RELEASE = "FOR IMMEDIATE RELEASE\n\nHarbor group questions lantern standard\n\n" + BODY
 JOURNAL = ("Brightness of harbor lamps\n\nA. Example\n\n"
@@ -82,6 +82,8 @@ COMMENTS = {
     "memo with its docket printed in en dashes": (
         "MEMORANDUM\n\nTo: Docket " + DOCKET.replace("-", "\u2013") + "\nFrom: Example Harbor League\n"
         "Subject: Comments, with reference to EXA-2011-0007\n\n" + BODY),
+    "memo with its docket glued to a dash": (
+        f"MEMORANDUM\n\nTo: Docket Clerk\nSUBJECT: COMMENTS\u2014{DOCKET}\n\n" + BODY),
     "letter citing another docket": (
         "Dear Docket Clerk:\n\nWe raised this in docket EXA-2011-0007 as well.\n\n" + BODY),
     "letter with an outline": "Dear Docket Clerk:\n\nOutline\n\n" + BODY,
