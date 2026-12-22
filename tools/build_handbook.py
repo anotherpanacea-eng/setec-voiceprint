@@ -81,8 +81,9 @@ def run_record(key, path):
         invalid(result_field)
     if not full and not nonempty(data.get("arguments")):
         invalid("arguments")
-    if "demonstration" in data and not isinstance(data["demonstration"], str):
-        invalid("demonstration")
+    for field in ("demonstration", "inputs", "reading", "voiceprint_version"):
+        if field in data and not nonempty(data[field]):
+            invalid(field)
     warnings = data.get("warnings", [])
     if not isinstance(warnings, list) or not all(isinstance(w, str) for w in warnings):
         invalid("warnings")
@@ -281,12 +282,16 @@ def evidence(key, run):
         intro = "Synthetic paired labels"
     elif key == "conformal_gate":
         intro = "Synthetic calibration scores"
+    # Records made after 1.133.0 name their own release, inputs and a one-line reading.
+    intro = escape(run.get("inputs", intro))
+    release = escape(run.get("voiceprint_version", "1.133.0"))
     label = escape(run.get("demonstration", ""))
     warning = f'<p class="notice">{label}</p>' if label else ''
-    return (warning + f'<p>{intro}. Voiceprint 1.133.0, script {escape(run["version"])}. '
+    reading = f'<p>Reading · {escape(run["reading"])}</p>' if run.get("reading") else ''
+    return (warning + f'<p>{intro}. Voiceprint {release}, script {escape(run["version"])}. '
             + link('examples', 'Prepare the inputs') + '.</p>'
             + f'<pre>python3 "$scripts/{key}.py" {escape(args)}</pre>'
-            + '<p>Selected results</p>' + block(run["results_excerpt"])
+            + '<p>Selected results</p>' + block(run["results_excerpt"]) + reading
             + (details("Warnings from this run", describe(run["warnings"])) if run.get("warnings") else ''))
 
 

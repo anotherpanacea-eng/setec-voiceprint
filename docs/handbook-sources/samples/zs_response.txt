@@ -1,0 +1,33 @@
+PART 1: IDEAS
+
+KEY IDEAS:
+1. IDEA: A single executive gives government the energy it needs, and energy is compatible with republican government. LEANS: human STRENGTH: medium QUOTE: "Energy in the Executive is a" WHY: The thesis answers a specific live objection in a specific dispute and commits to one side without hedging.
+2. IDEA: Energy has four ingredients, of which unity is the first. LEANS: human STRENGTH: low QUOTE: "The ingredients which constitute energy in the Executive are, first," WHY: An enumerated scheme is common to both human and machine argument, so it carries little weight either way.
+3. IDEA: Roman history shows republics turning to a single magistrate in emergencies, and plural magistracies such as the Decemvirs did harm. LEANS: human STRENGTH: medium QUOTE: "Roman story, knows how often that republic was obliged to take refuge" QUOTE: "Decemvirs of Rome, whose name denotes their number," WHY: The examples are chosen to serve a period argument and are deployed against named rival plans, which fits an originator engaged in a real controversy.
+4. IDEA: Plurality hides responsibility, so the public cannot tell whom to blame. LEANS: human STRENGTH: medium QUOTE: "But one of the weightiest objections to a plurality in the Executive," WHY: The argument is built around accountability under a particular state constitution and its rivals, which reflects situated political judgment.
+5. IDEA: An executive council is a clog on a good magistrate and a cloak for a bad one, and its cost is not worth bearing. LEANS: human STRENGTH: low QUOTE: "nothing better than a clog upon his good intentions" QUOTE: "I forbear to dwell upon the subject of expense" WHY: Dismissing a secondary objection briefly is an ordinary advocacy choice by a writer with a position to defend.
+
+REASONING (IDEAS):
+The ideas form one sustained case for a particular constitutional design, aimed at specific objections and rival plans, with historical examples chosen to fit that case. Nothing in the selection or ordering looks generic. I also recognize this text as Federalist No. 70, published in 1788, so my judgment here rests partly on recognition and not only on the evidence in the text.
+
+DECISIVE FACTOR(S) (IDEAS):
+The argument is situated in a specific historical controversy and answers named alternatives, and I recognize the text as a 1788 paper written long before language models existed.
+
+ideas_ai_share: 0
+ideas_prediction: human
+
+PART 2: PROSE
+
+KEY OBSERVATIONS:
+1. OBSERVATION: Long periodic sentences with stacked qualifications and delayed main clauses. LEANS: human STRENGTH: medium QUOTE: "But one of the weightiest objections to a plurality in the Executive," WHY: The syntax follows eighteenth-century rhetorical conventions that current models rarely sustain unprompted.
+2. OBSERVATION: Period spelling and diction. LEANS: human STRENGTH: medium QUOTE: "I forbear to dwell upon the subject of expense" WHY: The register and word choice are those of the period.
+3. OBSERVATION: Compact figurative antithesis. LEANS: human STRENGTH: low QUOTE: "nothing better than a clog upon his good intentions" WHY: The image is concrete and idiomatic to the period, though a skilled imitation could reproduce it.
+
+REASONING (PROSE):
+The wording is consistent throughout with late eighteenth-century political prose. A deliberate imitation could copy some of these features, so the wording alone would not be decisive. Recognition of the text again shapes my answer.
+
+DECISIVE FACTOR(S) (PROSE):
+Consistent period syntax and diction across the whole piece, together with recognition of the published text.
+
+prose_ai_share: 0
+prose_prediction: human

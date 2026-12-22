@@ -1,0 +1,3 @@
+### Added
+
+**Handbook: seven more measured worked examples.** New evidence records for `book_scale_coherence_audit`, `house_style_decomposition`, `s5_distance`, `embedding_attribution`, `period_lm_contrast`, `period_ruler` and `zero_shot_provenance_read`, each from one real run on public-domain or synthetic input with no model loaded. Injected or invented inputs are marked as demonstrations. Evidence records may now carry `voiceprint_version`, `inputs` and `reading`, so a later run no longer renders as Voiceprint 1.133.0 on Federalist samples by default. The reproduction chapter lists the new inputs.

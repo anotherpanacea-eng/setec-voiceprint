@@ -72,6 +72,36 @@ For agreement, pair the characters in `1111100000` and `1111000001` in order. Sa
 
 For the editor example make copies of the first three baseline files in filename order, replacing every semicolon with a period. Name them `edited0.txt` to `edited2.txt` and do the same for the target as `edited3.txt`. In `pairs.json` store a JSON list of the three training pairs with `before` and `after` file paths. Run `python3 "$scripts/known_editor_profile.py" learn --pairs-json pairs.json --out profile.json`. Keep the target out of the profile.
 
+## Runs recorded on Voiceprint 2.1.0
+
+Seven later examples name their own release in the record: book-scale coherence, house-style decomposition, S5 distance, embedding attribution, period LM contrast, period ruler and zero-shot provenance read. They ran on Voiceprint 2.1.0, source revision `18391c1c`, on Windows 11 x86-64 with Python 3.12.10, spaCy 3.8.14 and en_core_web_sm 3.8.0. torch, transformers and sentence-transformers were made unimportable for these runs, so no model loaded. Start from the scratch directory prepared above, then add the inputs below.
+
+The S5 request is the test suite's synthetic fixture: copy `tests/fixtures/s5_distance_request.json` from the scripts directory to `s5_request.json`.
+
+The house-style ladder is the script's own synthetic worked example, written out as files with a manifest:
+
+```python
+import json, shutil
+from pathlib import Path
+from house_style_decomposition import _build_worked_example_fixture
+fx = _build_worked_example_fixture()
+shutil.copy(fx["target_path"], "target.txt")
+with open("baseline.jsonl", "w", encoding="utf-8") as f:
+    for e in fx["entries"]:
+        name = Path(e.resolved_path).name
+        shutil.copy(e.resolved_path, name)
+        f.write(json.dumps({"id": e.id, "level": e.level, "author_id": e.author_id,
+                            "org_id": e.org_id, "text_path": name}) + "\n")
+```
+
+For embedding attribution, build `first.txt`, `twelfth.txt` and `pair.json` exactly as `cosine.py --replay` does: paragraph windows 1 and 12 of Hamilton No. 70, the stored LuAR cosine `per_window[10]` and the named features of both windows. The cosine is replayed, so the run is injected.
+
+The period LM contrast uses `period_passages.jsonl` and `period_reference.jsonl` from the samples. The candidates are six synthetic modern sentences and the reference rows are the first six paragraph windows of Hamilton No. 70. Every bits-per-byte value in both files was invented for the example. No model scored them.
+
+For the period ruler, write each of the 16 baseline and background papers to `ruler_reference.jsonl` as a reference row `{id, text, year, group, author}`, with the file stem as `id` and `group`, the author from the file name, and the publication year (1787 for Nos. 6 to 16, 1788 for Nos. 37 to 43). Write `essay.txt` (target year 1788) and `other.txt` (target year 1787) as candidate rows `{id, text, target_year}` in `ruler_candidates.jsonl`. Only the architecture channel ran. It parses with spaCy and needs no date or authenticity scores.
+
+For the zero-shot read, run `python3 "$scripts/zero_shot_provenance_read.py" essay.txt --emit-prompt` and keep its `rendered_sha256`. The saved answer in `zs_response.txt` was written by the Claude model that recorded the examples, answering that prompt. It recognized the paper, so the read is not blind.
+
 ## Measured model and application costs
 
 The repository’s offline app measurements (`specs/vp-offline-app.md`, revision `cc8371a6`) used cached models. The following are CPU peak RAM observations across 1,000, 5,000 and 20,000 words, in GiB.

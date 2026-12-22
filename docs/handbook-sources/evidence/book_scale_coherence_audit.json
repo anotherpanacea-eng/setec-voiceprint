@@ -1,0 +1,56 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "book_scale_coherence_audit",
+  "version": "1.2",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Public-domain Federalist No. 70 (Hamilton), one 3,071-word paper",
+  "reading": "A 3,071-word paper sits in the short band, far below the 75,000-word range the source study validated, so these token statistics describe this paper only; the Heaps fit is flagged short_range and orders 2 to 4 are undersampled.",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "word_count": 3071,
+    "scale_band": "short",
+    "tokens.distribution.vocabulary_size": {
+      "status": "ok",
+      "value": 982
+    },
+    "tokens.distribution.heaps_exponent": {
+      "fit_points": 32,
+      "r_squared": 0.993889654823,
+      "status": "short_range",
+      "value": 0.730888686812
+    },
+    "tokens.distribution.zipf_exponent": {
+      "fit_points": 345,
+      "r_squared": 0.98235201925,
+      "status": "ok",
+      "value": 0.905848534549
+    },
+    "tokens.recurrence.median_log2_gap": {
+      "status": "ok",
+      "value": 5.303665156875
+    }
+  },
+  "warnings": [
+    "short band: outside the paper's validated range (75,000 words or more); length-dependent descriptors compare only against a same-length reference",
+    "Heaps fit spans under a decade of prefixes (under 10,000 tokens)",
+    "plug-in conditional entropy undersampled at order(s) 2, 3, 4 (under 2 occurrences per context)"
+  ],
+  "claim_license": {
+    "additional_caveats": [
+      "The source study (arXiv 2612.06971) used one generator (a 7B instruct model from 2024) at high sampling temperature, one self-conditioning framework, and Project Gutenberg as the only natural reference (public-domain, one language, underrepresenting contemporary prose), with no frontier, human-edited or collaboratively written texts in the comparison; the separating descriptors and their size may move with generator, decoding and editing. The default wordpunct-v1 tokenizer deviates from the paper's cl100k subword tokens."
+    ],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "This does NOT say a text is machine-written or human-written, and it does not judge quality, factual accuracy or comprehension. It refuses per-passage reads below 750 words and does not license reading pseudo-books concatenated from unrelated passages (each new passage adds vocabulary and topic-switch gaps by construction). Values from different tokenizers are not comparable. No single descriptor is a quality verdict, and no cut-off is calibrated. A reference position compares the whole target with prefixes of longer references, which is this kit's own method: the source study measured natural books whole within length bins, so positions here are not comparable with its published IQR offsets.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Descriptive measurement, at the stated scale band, of vocabulary growth (Heaps), the token inventory (vocabulary size, type-token ratio, hapax shares, Zipf), token recurrence (repeat gaps, burstiness) and local predictability (plug-in conditional entropies of order 0 to 4), and, with an operator-supplied reference truncated to the same token count, the target's position among those references. The measures are descriptive; any downstream use is outside this license. The scale floors still bind.",
+    "references": [
+      "Nhek, Biancolillo and Defenu, Natural in form, artificial in meaning: AI writing at book scale, arXiv 2612.06971 (2026)"
+    ],
+    "register_match": [],
+    "task_surface": "smoothing_diagnosis"
+  }
+}

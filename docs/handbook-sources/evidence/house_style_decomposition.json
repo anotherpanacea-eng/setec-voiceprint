@@ -1,0 +1,38 @@
+{
+  "arguments": "--target target.txt --target-author writer:j --target-org house:a --baseline-manifest baseline.jsonl --json",
+  "tool": "house_style_decomposition",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The script's own synthetic worked-example ladder (writer J, house A, 32 templated baseline files), written out as files",
+  "demonstration": "Templated synthetic sentences repeated to length. This shows the mechanics of the ladder, not a real writer or house.",
+  "reading": "On a ladder built so that house A copyedits dashes into semicolons, punctuation tracks the house (contrast -66.7) while first-person pronouns track the writer's own blog (contrast 14.5); the labels describe this ladder only.",
+  "task_surface": "house_style_decomposition",
+  "available": true,
+  "results_excerpt": {
+    "attribution.punctuation": "house_borne",
+    "attribution.pronoun_modal_negation": "idiolect_borne",
+    "idiolect_house_contrast.punctuation": -66.72487998023435,
+    "idiolect_house_contrast.pronoun_modal_negation": 14.511897248550316,
+    "calibration_status": "provisional"
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "house_style_decomposition",
+    "licenses": "For the supplied target and its operator-curated nested baseline ladder, the target's per-feature-family Burrows-Delta to EACH baseline level, the signed idiolect-vs-house contrast, and a descriptive per-family attribution label (idiolect_borne / house_borne / shared_or_indistinct) relative to THIS ladder, under the named lens.",
+    "does_not_license": "Does not license: any authorship or same-author / different-author determination; any ai or human provenance call; any claim that a feature is the writer's 'real voice' or 'true voice' or that the house 'erased' it; any probability, score, or population band; comparability across different baseline ladders; any use as a selection, fitness, held-out, or training-conditioning signal; de-anonymization of writers across pseudonymous venues; any style-stripping or forgery recipe. House attribution is a within-ladder descriptive contrast, not a fact about the writer or the publisher; a thin or topic-mismatched level confounds it; shared_or_indistinct is the designed center, not an error.",
+    "comparison_set": {},
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "This surface does NOT enter voicewright CONSUMED_SURFACES / SetecFitness / any training-conditioning or selection objective (anti-Goodhart boundary).",
+      "The attribution labels are descriptive layer indicators, NOT ground truth about the writer or publisher; they are only valid relative to this specific curated ladder."
+    ],
+    "references": [
+      "Burrows (2002) 'Delta': a Measure of Stylistic Difference and a Guide to Likely Authorship, Computers and the Humanities 37(3)",
+      "setec-scratch/spec-wave-4/tier4a-house-style-decomposition.md"
+    ]
+  }
+}
