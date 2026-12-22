@@ -97,6 +97,7 @@ from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_output  # type: ignore
 from surprisal_backend import (  # type: ignore
     DEFAULT_MODEL,
+    HERMETIC_REFUSAL,
     SurprisalBackend,
     SurprisalBackendError,
     resolve_model_arg,
@@ -667,11 +668,9 @@ def main(argv: list[str] | None = None) -> int:
 
     target_words = count_words(target_text)
 
-    # Hermetic boundary (CB-13 S10): under setec_hermetic_backend=stub refuse
-    # through the existing backend-construction error line and exit code before
-    # the torch probe below, so no model library is imported.
+    # Under setec_hermetic_backend=stub, refuse before the torch probe below, on
+    # the existing backend-construction error line and exit code.
     if stub_active():
-        from surprisal_backend import HERMETIC_REFUSAL  # type: ignore
         print(
             f"error: backend construction failed ({args.model}): "
             f"{HERMETIC_REFUSAL}",

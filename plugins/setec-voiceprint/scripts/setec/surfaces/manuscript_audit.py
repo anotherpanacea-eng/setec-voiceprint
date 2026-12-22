@@ -33,6 +33,7 @@ from setec.paths import scripts_dir
 SCRIPT_DIR = scripts_dir()
 
 from claim_license import ClaimLicense  # type: ignore
+from setec.core.hermetic import stub_active
 from output_schema import build_baseline_metadata, build_output  # type: ignore
 
 
@@ -194,6 +195,9 @@ def _save_chapter_audit_cache(
             # strip_aggressive are checked too).
             "do_tier2": do_tier2,
             "do_tier3": do_tier3,
+            # The stub mode turns the MiniLM Tier 3 off, so its cosines are
+            # another method's and must not be mixed with a real run's.
+            "hermetic_stub": stub_active(),
             "allow_non_prose": allow_non_prose,
             "strip_rules": strip_rules,
             "strip_aggressive": strip_aggressive,
@@ -226,6 +230,9 @@ def _chapter_cache_compat_reason(
         return "do_tier2 differs"
     if bool(cache_meta.get("do_tier3")) != do_tier3:
         return "do_tier3 differs"
+    # A cache without the field predates it and was written with the mode off.
+    if do_tier3 and bool(cache_meta.get("hermetic_stub")) != stub_active():
+        return "setec_hermetic_backend mode differs"
     prior_allow = cache_meta.get("allow_non_prose")
     if prior_allow is not None and bool(prior_allow) != allow_non_prose:
         return "allow_non_prose differs"

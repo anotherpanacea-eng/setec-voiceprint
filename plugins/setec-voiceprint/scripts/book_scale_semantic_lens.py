@@ -94,6 +94,7 @@ from setec.core.embedding_backend import (
     _resolve_dtype,
     resolve_model_arg,
 )
+from setec.core.hermetic import disabled_message, stub_active
 from setec.core.textprims import MAX_PARA_TOKENS, MIN_PARA_TOKENS, split_paragraphs_trajectory
 
 TASK_SURFACE = SURFACE
@@ -151,6 +152,9 @@ class BackendEmbedder:
         self._identity: dict[str, Any] | None = None
 
     def identity(self) -> dict[str, Any]:
+        # Before the find_spec probes and _resolve_dtype, which imports torch.
+        if stub_active():
+            raise MissingDependency(disabled_message("the semantic lens embedder"))
         if self._identity is None:
             for module, pip in (("numpy", "numpy"), ("sentence_transformers", "sentence-transformers")):
                 if importlib.util.find_spec(module) is None:

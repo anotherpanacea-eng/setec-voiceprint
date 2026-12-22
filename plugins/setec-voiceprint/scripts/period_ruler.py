@@ -1303,7 +1303,7 @@ def _load_scorers(channels, device):
     """Return {channel: scorer} or None when torch/transformers are absent.
 
     Under setec_hermetic_backend=stub it returns None before any import, exactly as
-    when they are absent (CB-13 S5, rule A); rows with precomputed scores still run."""
+    when they are absent; rows with precomputed scores still run."""
     if stub_active():
         return None
     try:

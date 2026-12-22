@@ -31,7 +31,7 @@ from typing import Any, Callable, Sequence
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
-from setec.core.hermetic import stub_active  # noqa: E402
+from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
 
 TASK_SURFACE = "craft_restoration"
 TOOL_NAME = "meaning_preservation"
@@ -236,8 +236,9 @@ def _run(args: argparse.Namespace, *, mis_scorer=None, sbert_encoder=None, load=
     except MeaningPreservationError as exc:
         return error(str(exc), "bad_input")
     except LookupError:
-        return error("no requested channel could be loaded: install mutual-implication-score "
-                     "(MIS) and/or sentence-transformers (SBERT)", "missing_dependency")
+        return error(absent_reason(
+            "no requested channel could be loaded: install mutual-implication-score "
+            "(MIS) and/or sentence-transformers (SBERT)"), "missing_dependency")
     return build_output(
         task_surface=TASK_SURFACE, tool=TOOL_NAME, version=SCRIPT_VERSION, target_path=target,
         target_words=sum(len(p["rewrite"].split()) for p in pairs),

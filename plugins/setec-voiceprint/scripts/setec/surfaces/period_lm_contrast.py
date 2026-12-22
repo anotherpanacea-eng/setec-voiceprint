@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
-from setec.core.hermetic import stub_active  # noqa: E402
+from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
 
 TASK_SURFACE = "period_register"
@@ -334,8 +334,9 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     except PolicyRefusal as exc:
         return error(str(exc), "policy_refused")
     except LookupError as exc:
-        return error(f"{exc}; install torch and transformers (requirements-surprisal.txt) or "
-                     "supply precomputed period_bpb/modern_bpb", "missing_dependency")
+        return error(absent_reason(
+            f"{exc}; install torch and transformers (requirements-surprisal.txt) or "
+            "supply precomputed period_bpb/modern_bpb"), "missing_dependency")
     except ContrastError as exc:
         return error(str(exc), "bad_input")
     words = lambda rs: sum(len(r["text"].split()) for r in rs)  # noqa: E731

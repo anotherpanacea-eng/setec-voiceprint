@@ -113,7 +113,7 @@ def _build_api_call(args):
     """Lazy-import the SDK only when needed.
 
     Under setec_hermetic_backend=stub it refuses with ``JudgeError`` before any SDK
-    import, and each returned callable refuses again at call time (CB-13 S9/A1)."""
+    import."""
     kind = args.judge
     if stub_active():
         raise JudgeError(disabled_message(f"the {kind} prompt-extraction judge"))
@@ -131,9 +131,6 @@ def _build_api_call(args):
         client = anthropic.Anthropic()
 
         def _run(story_text: str) -> str:
-            if stub_active():
-                raise JudgeError(
-                    disabled_message(f"the {kind} prompt-extraction judge"))
             try:
                 msg = client.messages.create(
                     model=model,
@@ -163,9 +160,6 @@ def _build_api_call(args):
         client = OpenAI()
 
         def _run(story_text: str) -> str:
-            if stub_active():
-                raise JudgeError(
-                    disabled_message(f"the {kind} prompt-extraction judge"))
             try:
                 resp = client.chat.completions.create(
                     model=model,
@@ -196,9 +190,6 @@ def _build_api_call(args):
         client = genai.Client(api_key=api_key)
 
         def _run(story_text: str) -> str:
-            if stub_active():
-                raise JudgeError(
-                    disabled_message(f"the {kind} prompt-extraction judge"))
             try:
                 resp = client.models.generate_content(
                     model=model,
@@ -262,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         runner = build_a1_judge(args)
     except JudgeError as exc:
         # Only the hermetic refusal exits cleanly here, before any story is read;
-        # any other construction failure propagates exactly as before.
+        # any other construction failure propagates.
         if not stub_active():
             raise
         print(f"error: {exc}", file=sys.stderr)

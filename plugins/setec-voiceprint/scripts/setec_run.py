@@ -138,18 +138,12 @@ def missing_required_deps(entry: dict[str, Any]) -> list[str]:
     return [d for d in deps if not capabilities.is_installed(d)]
 
 
-# Model libraries that setec_hermetic_backend=stub treats as absent, so a
-# surface that requires one refuses the same way on every machine. Defined once
-# in setec.core.hermetic (CB-13); re-exported here under its old name.
-HERMETIC_MODEL_MODULES = MODEL_MODULES
-
-
 def hermetic_disabled_deps(entry: dict[str, Any]) -> list[str]:
     """Required modules the stub mode disables; empty with the mode off."""
     if not stub_active():
         return []
     deps = (entry.get("dependencies") or {}).get("python") or []
-    return [d for d in deps if d in HERMETIC_MODEL_MODULES]
+    return [d for d in deps if d in MODEL_MODULES]
 
 
 # ---------- script execution + envelope extraction -----------------

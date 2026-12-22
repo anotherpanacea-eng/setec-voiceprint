@@ -420,7 +420,7 @@ def _try_load_real_tagger(*, chunk_words: int = DEFAULT_CHUNK_WORDS,
     not matter; the tagger loads the checkpoint through transformers.
 
     Under setec_hermetic_backend=stub it returns None before any import, exactly
-    as when torch is absent (CB-13 S4, rule A).
+    as when torch is absent.
     """
     if stub_active():
         return None

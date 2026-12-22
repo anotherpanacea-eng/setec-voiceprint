@@ -479,13 +479,6 @@ def test_setup_skill_references_dependency_check():
     assert "choco" in text.lower() or "windows" in text.lower()
 
 
-if __name__ == "__main__":
-    if pytest is None:
-        sys.stderr.write("pytest not installed; cannot run tests.\n")
-        sys.exit(2)
-    sys.exit(pytest.main([__file__, "-v"]))
-
-
 def _mixed_surprisal_survey():
     return {
         "python": {"platform": "linux"},
@@ -517,3 +510,10 @@ def test_suggest_without_stub_mode_keeps_the_requirements_file(monkeypatch):
     monkeypatch.delenv("setec_hermetic_backend", raising=False)
     cmds = dc.suggest_install_commands(_mixed_surprisal_survey())
     assert [c["command"] for c in cmds if not c["optional"]][0].startswith("pip install -r")
+
+
+if __name__ == "__main__":
+    if pytest is None:
+        sys.stderr.write("pytest not installed; cannot run tests.\n")
+        sys.exit(2)
+    sys.exit(pytest.main([__file__, "-v"]))

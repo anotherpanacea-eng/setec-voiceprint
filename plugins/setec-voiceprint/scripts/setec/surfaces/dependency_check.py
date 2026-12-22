@@ -80,7 +80,8 @@ from pathlib import Path
 from typing import Any
 
 from setec.paths import find_plugin_root, scripts_dir
-from setec.core.hermetic import MODE_ENV, MODEL_MODULES, STUB, absent_reason, stub_active
+from setec.core.hermetic import MODE_ENV, MODEL_MODULES, absent_reason, stub_active
+from setec.core.script_console import enable_utf8_stdio
 
 SCRIPT_DIR = scripts_dir()
 PLUGIN_ROOT = find_plugin_root()
@@ -560,7 +561,8 @@ def check_python_dep(dep: PythonDep) -> dict[str, Any]:
 
     Under setec_hermetic_backend=stub a model library (``MODEL_MODULES``, the set the
     dispatcher treats as absent) is reported exactly as a missing one and is not
-    imported, so the survey is the same on every machine (CB-13 S11)."""
+    imported by this check, so its row is the same on every machine. (spaCy, surveyed
+    in the core tier, still probes torch when it loads.)"""
     if stub_active() and dep.import_name in MODEL_MODULES:
         return {
             "installed": False,
@@ -697,7 +699,7 @@ def survey_all(tiers: list[str] | None = None) -> dict[str, Any]:
 def _mode_disabled(row: dict[str, Any]) -> bool:
     """A row reported absent only because setec_hermetic_backend=stub is on.
     Installing the package cannot clear it while the mode is active, so no
-    install advice is given for it (CB-13 S11)."""
+    install advice is given for it."""
     return stub_active() and row.get("import_name") in MODEL_MODULES
 
 
@@ -828,8 +830,8 @@ def render_human(survey: dict[str, Any]) -> str:
     lines.append(f"Plugin root: {survey['plugin_root']}")
     if stub_active():
         lines.append(
-            f"Mode: {MODE_ENV}={STUB}. Model libraries are reported absent "
-            "and not imported; installing them changes nothing while this "
+            f"Mode: {MODE_ENV}=stub. Model libraries are reported absent; "
+            "installing them changes nothing while this "
             "mode is on."
         )
     lines.append("")
@@ -862,7 +864,7 @@ def render_human(survey: dict[str, Any]) -> str:
                 names = ", ".join(r["name"] for r in installable)
                 lines.append(
                     f"  → install {names} individually to fix missing required "
-                    f"deps; the rest are disabled by {MODE_ENV}={STUB}."
+                    f"deps; the rest are disabled by {MODE_ENV}=stub."
                 )
             elif installable:
                 lines.append(
@@ -871,7 +873,7 @@ def render_human(survey: dict[str, Any]) -> str:
                 )
             else:
                 lines.append(
-                    f"  → disabled by {MODE_ENV}={STUB}; unset it to use this tier."
+                    f"  → disabled by {MODE_ENV}=stub; unset it to use this tier."
                 )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -888,13 +890,13 @@ def render_suggest(survey: dict[str, Any]) -> str:
         if any_disabled:
             return (
                 f"Nothing to install. Model libraries are reported absent because "
-                f"{MODE_ENV}={STUB} is on; unset it to use them.\n"
+                f"{MODE_ENV}=stub is on; unset it to use them.\n"
             )
         return "All required dependencies are present. Nothing to install.\n"
     plat = survey["python"]["platform"]
     lines = [f"# Install commands for {plat}:", ""]
     if any_disabled:
-        lines += [f"# Model libraries are reported absent because {MODE_ENV}={STUB} "
+        lines += [f"# Model libraries are reported absent because {MODE_ENV}=stub "
                   "is on; they are not listed here. Unset it to use them.", ""]
     required = [c for c in cmds if not c["optional"]]
     optional = [c for c in cmds if c["optional"]]
@@ -964,6 +966,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()  # the survey prints an arrow a cp1252 pipe cannot encode
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

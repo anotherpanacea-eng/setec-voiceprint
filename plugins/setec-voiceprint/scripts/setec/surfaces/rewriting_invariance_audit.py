@@ -227,7 +227,7 @@ def _api_rewrite_fn(model: str, *, prompt_template: str = REWRITE_PROMPT,
     NEVER exercised in tests (tests inject a stub instead).
 
     Under setec_hermetic_backend=stub it refuses with ``RewriteError`` before the
-    SDK import, and the returned function refuses again at call time (CB-13 S6/A1)."""
+    SDK import."""
     if stub_active():
         raise RewriteError(disabled_message("the anthropic rewrite backend"))
     try:
@@ -246,8 +246,6 @@ def _api_rewrite_fn(model: str, *, prompt_template: str = REWRITE_PROMPT,
         ) from exc
 
     def _run(text: str, *, trial: int = 0) -> str:
-        if stub_active():
-            raise RewriteError(disabled_message("the anthropic rewrite backend"))
         try:
             msg = client.messages.create(
                 model=model,
@@ -466,7 +464,7 @@ def main(argv: list[str] | None = None,
             )
         except RewriteError as exc:
             # Only the hermetic refusal is reported here; any other construction
-            # failure propagates exactly as before (spec review A5).
+            # failure propagates.
             if not stub_active():
                 raise
             sys.stderr.write(f"Rewrite backend error: {exc}\n")

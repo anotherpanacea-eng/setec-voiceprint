@@ -706,7 +706,7 @@ def check_budget(run: Path, step: str, max_usd: float) -> dict:
 
 
 def _refuse_if_hermetic(what: str) -> None:
-    """CB-13 S7/S8: under setec_hermetic_backend=stub the network and headless steps
+    """Under setec_hermetic_backend=stub the network and headless steps
     refuse before anything is read, imported or launched; main reports it as
     ``refused:`` with exit 2. The other steps are unaffected."""
     if stub_active():

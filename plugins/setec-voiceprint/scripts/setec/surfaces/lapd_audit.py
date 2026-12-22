@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -21,7 +20,10 @@ if find_spec("setec") is None:  # Direct nested launch from a detached directory
 
 from setec.contract.claim_license import ClaimLicense
 from setec.contract.output_schema import build_error_output, build_output
-from setec.core.surprisal_backend import VALID_DTYPES, SurprisalBackend, SurprisalBackendError
+from setec.core.hermetic import stub_active
+from setec.core.surprisal_backend import (
+    HERMETIC_REFUSAL, VALID_DTYPES, SurprisalBackend, SurprisalBackendError,
+)
 from setec.core.textprims import count_words_alpha_lower
 
 
@@ -435,8 +437,8 @@ def _parse_args(argv):
 
 
 def _run(args) -> dict:
-    if os.environ.get("setec_hermetic_backend") == "stub":
-        raise SurprisalBackendError("setec_hermetic_backend=stub disables transformers and torch")
+    if stub_active():
+        raise SurprisalBackendError(HERMETIC_REFUSAL)
     text = args.target.read_text(encoding="utf-8")
     options = {"dtype": args.surprisal_dtype, "device": args.device,
                "local_files_only": args.local_files_only}
