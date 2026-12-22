@@ -197,7 +197,8 @@ def harness(tmp_path):
         for i in range(2):
             f.write(json.dumps({"story_id": f"s{i}", "story_text": _doc(i + 5)}) + "\n")
 
-    def run(*args: str, mode: str | None, stdio: str = "utf-8") -> subprocess.CompletedProcess:
+    def run(*args: str, mode: str | None, stdio: str = "utf-8",
+            also: tuple[str, ...] = ()) -> subprocess.CompletedProcess:
         for m in markers.iterdir():
             m.unlink()
         # Windows upper-cases environment keys, so match the mode key case-insensitively.
@@ -205,7 +206,7 @@ def harness(tmp_path):
         if mode is not None:
             env[MODE] = mode
         env.update(PYTHONPATH=str(poison), CB13_POISON_MARKERS=str(markers),
-                   CB13_POISON_NAMES=",".join(POISONED), PYTHONIOENCODING=stdio,
+                   CB13_POISON_NAMES=",".join(POISONED + also), PYTHONIOENCODING=stdio,
                    HIP_VISIBLE_DEVICES="-1", CUDA_VISIBLE_DEVICES="-1")
         argv = list(args)
         if argv[0].endswith(".py") and not os.path.isabs(argv[0]):
@@ -233,6 +234,14 @@ def test_backend_launchers_import_no_model_library(harness, launcher):
     proc = harness(launcher, "target.txt", "--json", mode="stub")
     assert proc.returncode == 3, proc.stderr
     assert f"{MODE}=stub: the " in proc.stdout + proc.stderr
+    assert harness.markers() == []
+
+
+def test_colab_tool_refuses_to_score_without_import(harness):
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import setec_remote; "
+            "setec_remote.prepare({}, {}, 'cpu')")
+    proc = harness("-c", code, str(SCRIPTS.parents[2] / "tools"), mode="stub")
+    assert "Hermetic mode disables scoring" in proc.stderr
     assert harness.markers() == []
 
 
@@ -270,6 +279,13 @@ def test_pair_launcher_names_the_mode_and_gives_no_install_advice(harness, launc
     assert off["reason_category"] == "missing_dependency", off
     assert MODE not in off["reason"] and "Install it" in off["reason"]
     assert "transformers" in harness.markers()
+
+
+def test_cosine_explanation_names_the_mode_where_numpy_is_missing_too(harness):
+    env = json.loads(harness("cosine_explanation.py", "target.txt", "--comparison",
+                             "comparison.txt", "--json", mode="stub", also=("numpy",)).stdout)
+    assert env["reason_category"] == "missing_dependency", env
+    assert f"{MODE}=stub" in env["reason"]
 
 
 def test_crosslingual_encoder_block_matches_an_absent_encoder_tier(harness):

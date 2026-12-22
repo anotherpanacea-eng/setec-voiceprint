@@ -16,6 +16,6 @@ Behave as if the dependency were absent:
 - `biber_features`, `period_ruler`, `period_lm_contrast` and `meaning_preservation`: their existing `missing_dependency` reason, plus ` (setec_hermetic_backend=stub)`.
 - `dependency_check`: `torch`, `transformers` and `sentence_transformers` are reported missing, and neither the terminal survey nor `--suggest` gives install advice for them.
 
-One exception: spaCy imports torch itself when it loads and torch is installed. That still happens under the mode in the tools that load spaCy (`variance_audit`, `manuscript_audit`, `period_ruler`'s architecture channel and `dependency_check`'s core tier). It loads no model.
+One exception: spaCy imports torch itself when it loads and torch is installed. That still happens under the mode in every tool that loads spaCy, for example `variance_audit` and `manuscript_audit`. It loads no model.
 
-With the mode off, two things change. Importing `variance_audit` or running `manuscript_audit` no longer imports `sentence-transformers` up front; Tier 3 checks for it when it runs, with the same result. And `dependency_check` writes UTF-8, so its terminal survey no longer crashes when output is piped on Windows and a dependency is missing.
+With the mode off, three things change. A `manuscript_audit` chapter cache now records whether the mode was on. Importing `variance_audit` or running `manuscript_audit` no longer imports `sentence-transformers` up front; Tier 3 checks for it when it runs, with the same result. And `dependency_check` writes UTF-8, so its terminal survey no longer crashes when output is piped on Windows and a dependency is missing.
