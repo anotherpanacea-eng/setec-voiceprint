@@ -151,3 +151,24 @@ def test_profile_band_stays_inside_observed_values(tmp_path):
     values = [v[key] for v in vecs]
     assert values[0] != values[1]
     assert min(values) <= lo <= hi <= max(values)
+
+
+def test_both_reports_carry_a_claim_license(tmp_path):
+    for name, text in (("a", "Perhaps this holds. " * 20), ("b", "Obviously this holds. " * 20)):
+        folder = tmp_path / name
+        folder.mkdir()
+        for i in range(2):
+            (folder / f"{i}.txt").write_text(text, encoding="utf-8")
+    (tmp_path / "a" / "short.txt").write_text("Too short.", encoding="utf-8")
+
+    profile = amp.profile_corpus(tmp_path / "a", min_words=30)
+    compare = amp.compare_corpora(tmp_path / "a", tmp_path / "b", min_words=30)
+    assert profile["claim_license"]["comparison_set"] == {
+        "n_docs": 2, "n_skipped": 1, "min_words": 30}
+    assert compare["claim_license"]["comparison_set"] == {
+        "n_A": 2, "n_B": 2, "min_words": 30}
+    for result, render in ((profile, amp.render_profile_md), (compare, amp.render_compare_md)):
+        lic = result["claim_license"]
+        assert lic["task_surface"] == amp.TASK_SURFACE
+        assert lic["licenses"] and "about AI use" in lic["does_not_license"]
+        assert lic["does_not_license"] in render(result)

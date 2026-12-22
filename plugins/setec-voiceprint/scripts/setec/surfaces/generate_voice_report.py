@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from setec.paths import scripts_dir
+from setec.contract.claim_license import ClaimLicense
 from setec.contract.output_schema import unwrap_envelope
 
 SCRIPT_DIR = scripts_dir()
@@ -74,7 +75,7 @@ from setec.core import acquisition_primitives as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence"
 TOOL_NAME = "generate_voice_report"
-SCRIPT_VERSION = "1.0"
+SCRIPT_VERSION = "1.1"
 
 
 # Default location for the canonical template that ships with the
@@ -861,6 +862,44 @@ def render_whats_distinctive(inputs: ReportInputs) -> list[str]:
     return lines
 
 
+# --------------- Claim license -----------------------------------
+
+
+def render_claim_license(inputs: ReportInputs) -> list[str]:
+    """What the tables entitle a reader to claim. The input reports carry
+    their own licenses; this one covers only their arrangement here."""
+    supplied = ["voice_profile"] + [
+        name for name in ("voice_drift", "idiolect_n1", "idiolect_n2",
+                          "idiolect_n3", "comparison_drift")
+        if getattr(inputs, name)
+    ]
+    baseline = _baseline_summary(inputs.voice_profile)
+    block = ClaimLicense(
+        task_surface=TASK_SURFACE,
+        licenses=(
+            "A rearrangement of measurements already made by the input reports "
+            "listed below. Nothing was measured for this report."
+        ),
+        does_not_license=(
+            "Any verdict about authorship, identity, AI use or quality. The "
+            "readings written in place of the TODO markers are the editor's, and "
+            "this statement does not support them."
+        ),
+        comparison_set={
+            "inputs": ", ".join(supplied),
+            "n_files": baseline["n_files"],
+            "total_words": baseline["total_words"],
+            "cv_ceiling": inputs.cv_ceiling,
+        },
+        additional_caveats=[
+            "The inputs can share source texts, so agreement between sections is "
+            "not independent confirmation.",
+            "Each input report's own claim license still applies.",
+        ],
+    )
+    return [block.render_block()]
+
+
 # --------------- Footer ------------------------------------------
 
 
@@ -896,6 +935,7 @@ def render_report(inputs: ReportInputs) -> str:
         render_three_observations(inputs),
         render_what_cannot_say(inputs),
         render_whats_distinctive(inputs),
+        render_claim_license(inputs),
         render_footer(inputs),
     ]
     body = "\n".join("\n".join(s) for s in sections if s)

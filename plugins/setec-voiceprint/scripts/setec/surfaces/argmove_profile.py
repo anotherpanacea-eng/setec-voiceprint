@@ -42,8 +42,9 @@ from stance_modality_audit import audit_stance_modality  # type: ignore  # noqa:
 from agency_abstraction_audit import audit_agency_abstraction  # type: ignore  # noqa: E402
 import concreteness  # type: ignore  # noqa: E402
 import re  # noqa: E402
+from claim_license import ClaimLicense  # type: ignore  # noqa: E402
 
-SCRIPT_VERSION = "0.1.0"
+SCRIPT_VERSION = "0.2.0"
 TASK_SURFACE = "assertoric"
 MIN_WORDS = 300  # substantiality floor (argument-bearing structure needs length)
 
@@ -155,6 +156,61 @@ def argmove_vector(text: str) -> dict[str, Any]:
     return vec
 
 
+# ---------------------------------------------------------------- claim license
+_SHARED_LIMITS = (
+    "Any verdict about who or what wrote a text, about AI use, or about whether an "
+    "argument is sound. The markers are English word patterns counted out of context: "
+    "`since`, `for`, `so` and `still` are counted whether or not they do argumentative "
+    "work. No paragraph role or discourse mode is labelled."
+)
+
+
+def _profile_license(prof: dict[str, Any]) -> ClaimLicense:
+    return ClaimLicense(
+        task_surface=TASK_SURFACE,
+        licenses=(
+            "A description of how often stance, abstraction and argument-marker patterns "
+            "occur in the documents counted here: mean, spread, median and p10-p90 band "
+            "per signal."
+        ),
+        does_not_license=(
+            _SHARED_LIMITS + " The bands describe this corpus. They are not norms for its "
+            "register, and a text outside a band is not thereby anomalous."
+        ),
+        comparison_set={
+            "n_docs": prof["n_docs"], "n_skipped": prof["n_skipped"],
+            "min_words": prof["min_words"],
+        },
+        additional_caveats=[
+            "Each document counts once, whatever its length.",
+            "With few documents the spread and bands mostly reflect which ones were chosen.",
+        ],
+    )
+
+
+def _compare_license(cmp: dict[str, Any]) -> ClaimLicense:
+    return ClaimLicense(
+        task_surface=TASK_SURFACE,
+        licenses=(
+            "A description of how far each signal's per-document values separate these two "
+            "collections: Cliff's delta (rank-based, primary) and Cohen's d (secondary)."
+        ),
+        does_not_license=(
+            _SHARED_LIMITS + " A separation does not say why the collections differ. Topic, "
+            "register, period, length and authorship can each produce one, and the result "
+            "does not classify a single document."
+        ),
+        comparison_set={
+            "n_A": cmp["n_A"], "n_B": cmp["n_B"], "min_words": cmp["min_words"],
+        },
+        additional_caveats=[
+            "Many signals are compared at once with no significance test or correction, so "
+            "some large deltas are expected by chance, especially in small collections.",
+            "A signal with fewer than two values in either collection is left out.",
+        ],
+    )
+
+
 # ---------------------------------------------------------------- corpus walk + aggregate
 def iter_docs(root: Path, min_words: int = MIN_WORDS) -> tuple[list[tuple[Path, str]], int]:
     """Recursive walk of *.txt / *.md under root, above the substantiality floor."""
@@ -200,13 +256,15 @@ def profile_corpus(root: Path, min_words: int = MIN_WORDS) -> dict[str, Any]:
             "band_p10_p90": [round(qs[0], 4), round(qs[-1], 4)] if qs else None,
             "n": len(col),
         }
-    return {
+    prof = {
         "tool": "argmove_profile", "version": SCRIPT_VERSION,
         "corpus": str(root), "n_docs": len(docs), "n_skipped": skipped,
         "min_words": min_words,
         "calibration_status": "empirically_oriented",  # operator corpus baseline (NOT calibrated)
         "signals": signals,
     }
+    prof["claim_license"] = _profile_license(prof).to_dict()
+    return prof
 
 
 # ---------------------------------------------------------------- compare (the separation test)
@@ -249,7 +307,7 @@ def compare_corpora(root_a: Path, root_b: Path, min_words: int = MIN_WORDS) -> d
             "mean_A": round(statistics.fmean(ca), 4), "mean_B": round(statistics.fmean(cb), 4),
         })
     rows.sort(key=lambda r: -abs(r["cliffs_delta"]))
-    return {
+    result = {
         "tool": "argmove_profile", "version": SCRIPT_VERSION, "mode": "compare",
         "A": str(root_a), "B": str(root_b), "n_A": len(da), "n_B": len(db),
         "min_words": min_words,
@@ -258,6 +316,8 @@ def compare_corpora(root_a: Path, root_b: Path, min_words: int = MIN_WORDS) -> d
                  "topic/time drift — read those deltas as suggestive, not definitive."),
         "signals": rows,
     }
+    result["claim_license"] = _compare_license(result).to_dict()
+    return result
 
 
 # ---------------------------------------------------------------- render
@@ -270,6 +330,7 @@ def render_profile_md(prof: dict[str, Any]) -> str:
     for k, v in prof["signals"].items():
         band = f"{v['band_p10_p90'][0]}–{v['band_p10_p90'][1]}" if v["band_p10_p90"] else "—"
         out.append(f"| {k} | {v['mean']} | {v['sd']} | {v['cv']} | {v['median']} | {band} | {v['n']} |")
+    out += ["", _profile_license(prof).render_block()]
     return "\n".join(out)
 
 
@@ -281,6 +342,7 @@ def render_compare_md(cmp: dict[str, Any]) -> str:
     for r in cmp["signals"]:
         out.append(f"| {r['signal']} | {r['cliffs_delta']} | {r['cohens_d']} | "
                    f"{r['mean_A']} | {r['mean_B']} |")
+    out += ["", _compare_license(cmp).render_block()]
     return "\n".join(out)
 
 
