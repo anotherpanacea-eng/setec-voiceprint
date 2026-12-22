@@ -107,13 +107,16 @@ ALLOWED = {
     "05_near_duplicate_filter": {"run", "verify"}, "06_package_smoke": {"approve", "verify"},
     "07_author_package": {"run", "verify"},
 }
-# For each acting stage, the predecessors holding files it reads that no receipt
-# hash covers.  Only these re-run their owning domain verifier; every other
-# predecessor is fully authenticated by its receipt and recomputed identities.
-# A stage that starts reading another uncovered file must be added here.
+# For each acting stage, the predecessors vouching for input that no receipt hash
+# covers and the stage's own child does not re-check.  Only these re-run their
+# owning domain verifier; the rest are authenticated by receipt and recomputed
+# identities.  A stage that starts relying on other uncovered input belongs here.
 UNCOVERED_INPUTS = {
     "02_source_approval": {"01_source_smoke"},  # smoke-tree texts and sidecars
-    "04_manifest_validate": {"03_source_acquire"},  # per-record texts and sidecars
+    # The approval binds the mbox, filter files and extraction code.  Acquisition
+    # skips that gate whenever the recipe sets `since` or `until`.
+    "03_source_acquire": {"02_source_approval"},
+    "04_manifest_validate": {"03_source_acquire"},  # per-record files the manifest names
     "05_near_duplicate_filter": {"03_source_acquire"},  # per-record texts
     "06_package_smoke": {"03_source_acquire"},  # per-record texts and sidecars
     "07_author_package": {"03_source_acquire"},  # per-record texts and sidecars
@@ -516,7 +519,7 @@ def _check_prior(root: Path, run_dir: Path, logs: Path, s: dict[str, Any], c: di
     lineage recomputed from the artifacts on disk.  That covers a stage's
     headline artifacts only: stage 03 lists the manifest, while the per-record
     texts and sidecars behind it have no receipt hash.  Where the acting stage
-    reads such files (UNCOVERED_INPUTS), the owning verifier runs again too.
+    relies on such input (UNCOVERED_INPUTS), the owning verifier runs again too.
     """
     expected = list(STAGES[:STAGES.index(stage)])
     if [x["stage_id"] for x in prior] != expected: raise Refusal("prior ordering refused")

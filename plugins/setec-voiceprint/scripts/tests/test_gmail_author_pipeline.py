@@ -551,7 +551,8 @@ def test_stage03_missing_lineage_verify_is_read_only_and_resume_continues(tmp_pa
     _private_file(case.root / case.source["manifest"], b"partial\n")
     before = len(fake.calls)
     rc, _ = P.run_request(_request(case, "03_source_acquire", "verify", _prior(case, 2)))
-    assert rc == 3 and len(fake.calls) == before  # nothing stage 03 reads is uncovered
+    assert rc == 3
+    assert fake.calls[before:] == [("acquire_gmail_sent.py", "verify-approval")]
     rc, _ = P.run_request(_request(case, "03_source_acquire", "resume", _prior(case, 2)))
     assert rc == 0
     assert fake.calls[-1] == ("acquire_gmail_sent.py", "acquire")
@@ -733,12 +734,30 @@ def test_uncovered_predecessor_files_are_reverified_before_each_stage(tmp_path):
 
     # A clean forward drive starts one child per stage plus one per re-verified
     # predecessor; re-running every predecessor's verifier took 28.
-    assert sum(map(len, started_by_stage.values())) == 12, started_by_stage
+    assert sum(map(len, started_by_stage.values())) == 13, started_by_stage
 
     # Explicit verification of a stage still covers its own uncovered files.
-    for tree, stage in ((smoke, "01_source_smoke"), (acquired, "03_source_acquire")):
+    for tree, stage, started in (
+        (smoke, "01_source_smoke", ["01_source_smoke:verify"]),
+        (acquired, "03_source_acquire", ["02_source_approval:verify", "03_source_acquire:verify"]),
+    ):
         for pick in (text, sidecar):
-            refuses(pick(tree), stage, "verify", "domain child refused", [f"{stage}:verify"])
+            refuses(pick(tree), stage, "verify", "domain child refused", started)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the approval prompts need a POSIX pty")
+def test_date_bounded_acquisition_refuses_a_mailbox_changed_after_approval(tmp_path):
+    """With `since` or `until` set, acquisition itself skips the approval gate."""
+    case = _real_case(tmp_path)
+    case.source["since"] = "2000-01-01"
+    for stage in P.STAGES[:2]:
+        assert _drive(case, stage, ACTIONS[stage])[0] == 0
+    with (case.root / case.source["mbox"]).open("ab") as mbox:
+        mbox.write(b"\n")
+    rc, envelope, children = _drive(case, "03_source_acquire", "run")
+    assert (rc, envelope.get("reason")) == (3, "prior verifier refused")
+    assert children == ["02_source_approval:verify"]
+    assert not (case.root / case.source["manifest"]).exists()
 
 
 @pytest.mark.parametrize("artifact, stage", [
