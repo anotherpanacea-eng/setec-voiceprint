@@ -762,6 +762,7 @@ def fax_cover_fields(text: str) -> list[str]:
 
 # Attachments whose form shows what they are, whatever words they use.
 _PAGE_COUNTER_RE = re.compile(r"(?m)^\s*(\d{1,3})/(\d{1,3})\s*$")
+_PRINT_DATE_RE = re.compile(r"(?m)^\s*\d{1,2}/\d{1,2}/\d{2,4}\b")
 _URL_RE = re.compile(r"\bhttps?://\S+")
 _PRESS_RELEASE_RE = re.compile(
     r"(?m)^[^\n]{0,40}\b(?:PRESS RELEASE|NEWS RELEASE|FOR IMMEDIATE RELEASE)\b"
@@ -781,19 +782,21 @@ _FACT_SHEET_RE = re.compile(r"(?im)^\s*(?:fast|quick) facts\b|^\s*fact sheet\b")
 _OUTREACH_RE = re.compile(r"(?i)\bfollow us on\b|\bvisit our web\s?site\b|\blike us on\b")
 _MEMORANDUM_RE = re.compile(r"(?m)^\s*(?:MEMORANDUM|Memorandum)\s*$")
 _DOCKET_ID_RE = re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]{2,})*-\d{4}-\d{4}\b")
-_SLIDE_HEADING_RE = re.compile(r"(?im)^\s*(?:agenda|outline|questions\??|thank you!?)\s*$")
+_DASHES_RE = re.compile("[\u2010-\u2015\u2212]")
+_SLIDE_HEADING_RE = re.compile(r"(?im)^\s*(?:agenda|outline|questions\??)\s*$")
+_SALUTATION_RE = re.compile(r"(?im)^\s*(?:dear\b|to whom it may concern)")
 _SLIDE_MAX_PROSE_SHARE = 0.10
 _PROSE_PARAGRAPH_MIN_WORDS = 25
 
 
 def _prose_share(text: str) -> float:
-    """Share of the words that sit in full paragraphs ending a sentence."""
+    """Share of the words in full paragraphs ending a sentence or its note number."""
     total = prose = 0
     for block in re.split(r"\n\s*\n", ac.reflow_hard_wraps(text)):
         words = len(block.split())
         total += words
         if (words >= _PROSE_PARAGRAPH_MIN_WORDS
-                and re.search(r"[.!?][\"\u201d\u2019)]?\s*$", block)):
+                and re.search(r"[.!?][\"\u201d\u2019)]?\s*\[?\d{0,3}\]?\s*$", block)):
             prose += words
     return prose / total if total else 0.0
 
@@ -809,12 +812,16 @@ def attached_document_signals(text: str, docket: str | None = None) -> list[str]
     """
     opening = text[:_OPENING_CHARS]
     signals = []
-    # A browser's print footer: 1/7, 2/7, 3/7 ... on their own lines, and links.
+    # A browser prints the date, the page's own address and 1/7, 2/7, 3/7 ... on
+    # every sheet. A letter can have page counters and links, but not that repeat.
     pages: dict[str, set[str]] = {}
     for page, of in _PAGE_COUNTER_RE.findall(text):
         if 1 <= int(page) <= int(of):
             pages.setdefault(of, set()).add(page)
-    if max(map(len, pages.values()), default=0) >= 3 and len(_URL_RE.findall(text)) >= 3:
+    urls = _URL_RE.findall(text)
+    if (max(map(len, pages.values()), default=0) >= 3
+            and len(_PRINT_DATE_RE.findall(text)) >= 3
+            and max(map(urls.count, set(urls)), default=0) >= 3):
         signals.append("printed_web_page")
     if _PRESS_RELEASE_RE.search(opening[:1000]):
         signals.append("press_release")
@@ -825,10 +832,11 @@ def attached_document_signals(text: str, docket: str | None = None) -> list[str]
     if _FACT_SHEET_RE.search(opening[:1000]) and _OUTREACH_RE.search(text):
         signals.append("fact_sheet")
     if docket and _MEMORANDUM_RE.search(opening):
-        named = set(_DOCKET_ID_RE.findall(opening))
+        named = set(_DOCKET_ID_RE.findall(_DASHES_RE.sub("-", opening)))
         if named and not any(name.startswith(docket) for name in named):
             signals.append("memo_to_another_docket")
-    if _SLIDE_HEADING_RE.search(text) and _prose_share(text) < _SLIDE_MAX_PROSE_SHARE:
+    if (_SLIDE_HEADING_RE.search(text) and not _SALUTATION_RE.search(opening)
+            and _prose_share(text) < _SLIDE_MAX_PROSE_SHARE):
         signals.append("slide_deck")
     return sorted(signals)
 

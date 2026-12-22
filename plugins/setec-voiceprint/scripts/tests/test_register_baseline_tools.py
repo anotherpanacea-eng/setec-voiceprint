@@ -368,6 +368,20 @@ def test_labels_from_two_judges_or_for_changed_text_build_nothing(bench, capsys)
     assert not (bench.root / "out").exists()
 
 
+def test_labels_outside_the_lists_are_counted_on_the_result_page(bench):
+    assert bench.judge() == 0
+    edit_label(bench, "d1", lambda m: [entry.update(role="claim") for entry in m["values"]["paragraphs"][:3]])
+    assert bench.build() == 0
+    assert "3 of 105 judged paragraphs lack a role or mode" in (
+        bench.root / "out" / "RESULT.md").read_text(encoding="utf-8")
+
+
+def test_a_genre_with_too_few_labels_builds_nothing_and_is_named(bench, capsys):
+    assert bench.judge("--sample", "1") == 0
+    assert bench.build() == 1
+    assert "g: a genre needs at least two judged build documents" in capsys.readouterr().err
+
+
 def test_a_result_is_not_overwritten_unasked_and_names_no_document(bench):
     assert bench.judge() == 0 and bench.build() == 0
     with pytest.raises(SystemExit):

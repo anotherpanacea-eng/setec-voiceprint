@@ -306,6 +306,9 @@ def evaluate_genre(
         "passed": all(check["passed"] for check in checks),
         "documents": {side: sum(s == side for s in side_of.values()) for side in SIDES},
         "unjudged": sum(row["id"] not in first for row in rows),
+        "unlabeled": (sum(label["role"] is None or label["mode"] is None
+                          for labels in first.values() for label in labels),
+                      sum(map(len, first.values()))),
         "misread": (misread, len(readable)), "by_source": by_source,
         "dates": (min(str(r.get("date")) for r in rows), max(str(r.get("date")) for r in rows)),
     }
@@ -355,7 +358,8 @@ def result_page(results: dict[str, dict[str, Any]], judge: dict[str, Any], *, sp
             check["name"] for check in result["checks"] if not check["passed"]) + " failed"
         lines += ["", f"## {genre}: {verdict}", "",
                   f"{result['documents']['build']} build and {result['documents']['heldout']} held-out documents; "
-                  f"{result['unjudged']} without labels.", "",
+                  f"{result['unjudged']} without labels. {result['unlabeled'][0]} of {result['unlabeled'][1]} "
+                  "judged paragraphs lack a role or mode from the allowed lists.", "",
                   "| Signal | Build mean | SD | 10th-90th percentile | n | Held-out mean | Op-ed mean |",
                   "|---|---|---|---|---|---|---|"]
         for key, s in result["stats"].items():
@@ -433,8 +437,11 @@ def main(argv: list[str] | None = None) -> int:
                         found[row["id"]], identity = read_labels(path, texts[row["id"]])
                         identities.append(identity)
                 passes.append(found)
-            results[genre.replace("_", "-")] = evaluate_genre(
-                mine, texts, *passes, cutoff=args.cutoff, seed=args.seed)
+            try:
+                results[genre.replace("_", "-")] = evaluate_genre(
+                    mine, texts, *passes, cutoff=args.cutoff, seed=args.seed)
+            except BuildError as exc:
+                raise BuildError(f"{genre}: {exc}") from None
         judge = judge_summary(identities)
     except (BuildError, OSError, ValueError, KeyError) as exc:
         print(f"error: {exc if isinstance(exc, (BuildError, OSError)) else repr(exc)}", file=sys.stderr)

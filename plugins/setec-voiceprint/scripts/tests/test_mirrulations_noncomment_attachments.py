@@ -33,7 +33,8 @@ BODY = "\n\n".join([
 FAX = ("FACSIMILE TRANSMITTAL\n\nTo: Docket Clerk\nPages: 5 (including cover)\n"
        "(1/5) 10/24/2018 03:55\n\nRe: Lantern standard\n\n" + BODY)
 WEB_PAGE = ("Harbor lamps face new rule\n\n" + BODY + "".join(
-    f"\nhttps://news.example/harbor-lamps?page={n}\n\n{n}/4\n" for n in range(1, 5)))
+    f"\n10/24/2018\n\nHarbor lamps face new rule\n\nhttps://news.example/harbor-lamps\n\n{n}/4\n"
+    for n in range(1, 5)))
 PRESS_RELEASE = "FOR IMMEDIATE RELEASE\n\nHarbor group questions lantern standard\n\n" + BODY
 JOURNAL = ("Brightness of harbor lamps\n\nA. Example\n\n"
            "Received: 3 March 2016; Accepted: 9 June 2016\n\n" + BODY)
@@ -62,6 +63,12 @@ COMMENTS = {
     "letter citing links": "Dear Docket Clerk:\n\n" + BODY + "".join(
         f"\nSee https://ports.example/study-{n}\n" for n in range(5)),
     "letter with page counters": "Dear Docket Clerk:\n\n" + BODY + "\n1/3\n\n2/3\n\n3/3\n",
+    "letter with page counters and links": "Dear Docket Clerk:\n\n" + BODY + "".join(
+        f"\nSee https://ports.example/study-{n}\n\n{n}/3\n" for n in range(1, 4)),
+    "comment whose paragraphs end in note numbers": (
+        BODY.replace(".\n", ".9\n") + "\nQuestions?\n\nCall the league office.\n\nThank you\n"),
+    "letter made of bullets": "Dear Docket Clerk:\n\nQuestions?\n\n" + "\n\n".join(
+        f"\u2022 Lamp {n} should be judged by its measured brightness" for n in range(20)),
     "letter about a press release": (
         "Dear Docket Clerk:\n\nThe agency's press release of May 3 announced the proposed rule.\n\n" + BODY),
     "letter with a received stamp": "Received May 3, 2018\n\nDear Docket Clerk:\n\n" + BODY,
@@ -71,6 +78,9 @@ COMMENTS = {
         + "\nVisit our website for the full survey.\n"),
     "memo to this docket": (
         f"MEMORANDUM\n\nTo: Docket {DOCKET}\nFrom: Example Harbor League\n"
+        "Subject: Comments, with reference to EXA-2011-0007\n\n" + BODY),
+    "memo with its docket printed in en dashes": (
+        "MEMORANDUM\n\nTo: Docket " + DOCKET.replace("-", "\u2013") + "\nFrom: Example Harbor League\n"
         "Subject: Comments, with reference to EXA-2011-0007\n\n" + BODY),
     "letter citing another docket": (
         "Dear Docket Clerk:\n\nWe raised this in docket EXA-2011-0007 as well.\n\n" + BODY),
