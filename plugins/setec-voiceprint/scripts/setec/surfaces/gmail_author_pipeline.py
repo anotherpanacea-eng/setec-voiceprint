@@ -107,6 +107,17 @@ ALLOWED = {
     "05_near_duplicate_filter": {"run", "verify"}, "06_package_smoke": {"approve", "verify"},
     "07_author_package": {"run", "verify"},
 }
+# For each acting stage, the predecessors holding files it reads that no receipt
+# hash covers.  Only these re-run their owning domain verifier; every other
+# predecessor is fully authenticated by its receipt and recomputed identities.
+# A stage that starts reading another uncovered file must be added here.
+UNCOVERED_INPUTS = {
+    "02_source_approval": {"01_source_smoke"},  # smoke-tree texts and sidecars
+    "04_manifest_validate": {"03_source_acquire"},  # per-record texts and sidecars
+    "05_near_duplicate_filter": {"03_source_acquire"},  # per-record texts
+    "06_package_smoke": {"03_source_acquire"},  # per-record texts and sidecars
+    "07_author_package": {"03_source_acquire"},  # per-record texts and sidecars
+}
 SOURCE_KEYS = {"adapter", "mbox", "own_addresses", "persona", "author", "register", "since",
     "until", "sent_label_token", "recipient_map", "name_map", "own_signature_lines",
     "consent_status", "min_words_per_piece", "max_items", "allow_empty", "output_dir",
@@ -289,6 +300,10 @@ def _validate(req: Any) -> tuple[Path, Path, dict[str, Any], dict[str, Any], str
         _rel(root, corpus[key])
     paths = [str(_rel(root, source[key])) for key in ("output_dir", "manifest", "smoke_dir")] + [str(_rel(root, corpus[key])) for key in ("dedup_manifest", "dedup_report", "package_smoke_dir", "package_dir", "producer_envelope")]
     if len(paths) != len(set(paths)) or Path(corpus["package_smoke_dir"]).parent != Path(corpus["package_dir"]).parent: raise Refusal("output collision refused")
+    # Stages 06 and 07 resolve record texts and sidecars against the dedup
+    # manifest's directory; stage 03's verifier checks the source manifest's.
+    if _rel(root, corpus["dedup_manifest"]).parent != _rel(root, source["manifest"]).parent:
+        raise Refusal("manifests must share a directory")
     prior = req["prior"]
     if type(prior) is not list or any(
         type(x) is not dict or set(x) != {"stage_id", "receipt_sha256", "domain_identity"}
@@ -495,15 +510,13 @@ def _strict_author_envelope(value: Any, receipt: dict[str, Any], *, verifying: b
     return value
 
 def _check_prior(root: Path, run_dir: Path, logs: Path, s: dict[str, Any], c: dict[str, Any], stage: str, prior: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Re-verify every predecessor through its owning domain verifier.
+    """Authenticate every predecessor, re-running a verifier only where needed.
 
-    Hashing the lineage receipt and the artifacts it lists is NOT sufficient
-    here.  A stage's `output_identities` name only its headline artifacts -- for
-    stage 03, the manifest -- while its verifier also revalidates the committed
-    per-record text files, sidecars, hashes, and locators that no receipt hash
-    covers.  Dropping the re-run makes predecessor authentication quadratic-free
-    but blind to tampering with those files.  See the handoff for the
-    measurement and the proposed narrower fix.
+    Every predecessor must match its receipt hash, its receipt's shape, and the
+    lineage recomputed from the artifacts on disk.  That covers a stage's
+    headline artifacts only: stage 03 lists the manifest, while the per-record
+    texts and sidecars behind it have no receipt hash.  Where the acting stage
+    reads such files (UNCOVERED_INPUTS), the owning verifier runs again too.
     """
     expected = list(STAGES[:STAGES.index(stage)])
     if [x["stage_id"] for x in prior] != expected: raise Refusal("prior ordering refused")
@@ -523,11 +536,12 @@ def _check_prior(root: Path, run_dir: Path, logs: Path, s: dict[str, Any], c: di
                 or not _valid_identity_list(stored.get("input_identities"), prior=True)
                 or not _valid_identity_list(stored.get("output_identities"))):
             raise Refusal("prior lineage shape refused")
-        argv, _ = _argv(root, s, c, "verify", prior_stage)
-        proc = _run_child(logs, prior_stage, "verify", argv)
-        child_json = _safe_json(proc.stdout)
-        if proc.returncode or (type(child_json) is dict and child_json.get("available") is False):
-            raise Refusal("prior verifier refused")
+        if prior_stage in UNCOVERED_INPUTS.get(stage, ()):
+            argv, _ = _argv(root, s, c, "verify", prior_stage)
+            proc = _run_child(logs, prior_stage, "verify", argv)
+            child_json = _safe_json(proc.stdout)
+            if proc.returncode or (type(child_json) is dict and child_json.get("available") is False):
+                raise Refusal("prior verifier refused")
         output = _output_identities(root, s, c, prior_stage)
         expected_lineage = _lineage(prior_stage, config, output, inputs)
         if (stored != expected_lineage or raw != _canon(expected_lineage)

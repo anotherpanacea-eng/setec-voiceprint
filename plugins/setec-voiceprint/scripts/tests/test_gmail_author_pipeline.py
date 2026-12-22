@@ -5,6 +5,10 @@ pre-child path confinement 6; recursive lineage 5; author envelope 7; TTY 3;
 stream/CLI confinement 3; stage-03 recovery/idempotence 2; kill/adopt 1;
 facade verifier planted-write 1; domain verifier success/refusal 5.  Domain
 behavior matrices remain in their owning suites rather than being copied here.
+
+Predecessor authentication has its own section at the end.  The fake domain
+boundary cannot show that an uncovered file is still checked, so those cases
+drive the real L2 tools over the synthetic Gmail fixture.
 """
 from __future__ import annotations
 
@@ -14,6 +18,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -546,7 +551,7 @@ def test_stage03_missing_lineage_verify_is_read_only_and_resume_continues(tmp_pa
     _private_file(case.root / case.source["manifest"], b"partial\n")
     before = len(fake.calls)
     rc, _ = P.run_request(_request(case, "03_source_acquire", "verify", _prior(case, 2)))
-    assert rc == 3 and len(fake.calls) == before + 2  # only the two prior verifiers
+    assert rc == 3 and len(fake.calls) == before  # nothing stage 03 reads is uncovered
     rc, _ = P.run_request(_request(case, "03_source_acquire", "resume", _prior(case, 2)))
     assert rc == 0
     assert fake.calls[-1] == ("acquire_gmail_sent.py", "acquire")
@@ -622,3 +627,151 @@ def test_verifier_success_and_refusal_do_not_write(monkeypatch, tmp_path):
     assert rc == 3
     assert descriptor.read_bytes() == artifact_before
     assert fake.calls.count(("acquire_gmail_sent.py", "smoke")) == 1
+
+
+# --------------- predecessor authentication, real domain tools ----
+
+
+ACTIONS = dict(zip(P.STAGES, ("run", "approve", "run", "run", "run", "approve", "run")))
+
+
+def _real_case(tmp_path: Path) -> Case:
+    """The synthetic Takeout fixture under a root the domain tools call private."""
+    from test_data.acquisition_gmail_fixture import build_fixture as bf
+
+    case = _case(tmp_path / "ai-prose-baselines-private")
+    bf.build_fixture(case.root / case.source["mbox"])
+    case.source.update(own_addresses=[bf.OWN], min_words_per_piece=5, max_items=1000,
+                       smoke_since="2000-01-01", smoke_until="2100-01-01")
+    case.corpus.update(allowed_ai_status=["ai_assisted", "pre_ai_human", "unknown"],
+                       dedup_num_perm=128, smoke_max_text_bytes=100_000)
+    return case
+
+
+def _drive(case: Case, stage: str, action: str) -> tuple[int, dict[str, Any], list[str]]:
+    """Run the facade on a real terminal; return rc, envelope, and children started.
+
+    The facade appends one marker per domain child to that child's owner log, so
+    the count comes from its own record and needs no patching.
+    """
+    import pty
+
+    def children() -> dict[str, list[str]]:
+        return {
+            name: re.findall(r"^\[setec-pipeline (\S+)\]$", path.read_text(encoding="utf-8"), re.M)
+            for name in P.STAGES
+            if (path := case.run / "logs" / f"{name}.domain.stdout").exists()
+        }
+
+    before = children()
+    request = _request(case, stage, action, _prior(case, P.STAGES.index(stage)))
+    master, slave = pty.openpty()
+    try:
+        os.write(master, b"y\n")
+        proc = subprocess.run([sys.executable, str(FACADE), "--json", "--request", str(request)],
+                              stdin=slave, capture_output=True, text=True, timeout=120,
+                              # near_dup_dedup creates its manifest with the caller's
+                              # umask, and the facade refuses a group-readable one.
+                              umask=0o077)
+    finally:
+        os.close(slave)
+        os.close(master)
+    started = [f"{name}:{act}" for name, acts in children().items()
+               for act in acts[len(before.get(name, [])):]]
+    return proc.returncode, json.loads(proc.stdout), started
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the approval prompts need a POSIX pty")
+def test_uncovered_predecessor_files_are_reverified_before_each_stage(tmp_path):
+    """Tamper with every file class no receipt hash covers, then drive the stage.
+
+    Each stage must refuse because the predecessor's verifier did, before its own
+    child starts; with the file restored, the same stage must complete.
+    """
+    case = _real_case(tmp_path)
+    acquired, smoke = case.root / "acquired", case.root / "smoke"
+
+    def text(tree: Path) -> Path:
+        return sorted(tree.glob("*.txt"))[0]
+
+    def sidecar(tree: Path) -> Path:
+        return sorted(tree.glob("*.meta.json"))[0]
+
+    def refuses(target: Path, stage: str, action: str, reason: str, started: list[str]) -> None:
+        original = target.read_bytes()
+        if target.suffix == ".txt":
+            changed = original + b"tampered\n"
+        else:
+            # The smoke verifier binds a sidecar by its content hash; the
+            # acquisition verifier also reproduces the group locator, which is
+            # what keeps one conversation from straddling a split.
+            key = "content_hash" if target.parent == smoke else "author_corpus_thread_locator"
+            data = json.loads(original)
+            assert key in data
+            data[key] = "sha256:" + "0" * 64
+            changed = json.dumps(data).encode("utf-8")
+        target.write_bytes(changed)
+        rc, envelope, children = _drive(case, stage, action)
+        target.write_bytes(original)
+        assert (rc, envelope.get("reason"), children) == (3, reason, started), (stage, target.name)
+
+    tampers = {
+        "02_source_approval": ("01_source_smoke", smoke, (text, sidecar)),
+        "04_manifest_validate": ("03_source_acquire", acquired, (text, sidecar)),
+        "05_near_duplicate_filter": ("03_source_acquire", acquired, (text,)),
+        "06_package_smoke": ("03_source_acquire", acquired, (text, sidecar)),
+        "07_author_package": ("03_source_acquire", acquired, (text, sidecar)),
+    }
+    started_by_stage = {}
+    for stage, action in ACTIONS.items():
+        if stage in tampers:
+            owner, tree, picks = tampers[stage]
+            for pick in picks:
+                refuses(pick(tree), stage, action, "prior verifier refused", [f"{owner}:verify"])
+        rc, envelope, started_by_stage[stage] = _drive(case, stage, action)
+        assert rc == 0, (stage, envelope)
+
+    # A clean forward drive starts one child per stage plus one per re-verified
+    # predecessor; re-running every predecessor's verifier took 28.
+    assert sum(map(len, started_by_stage.values())) == 12, started_by_stage
+
+    # Explicit verification of a stage still covers its own uncovered files.
+    for tree, stage in ((smoke, "01_source_smoke"), (acquired, "03_source_acquire")):
+        for pick in (text, sidecar):
+            refuses(pick(tree), stage, "verify", "domain child refused", [f"{stage}:verify"])
+
+
+@pytest.mark.parametrize("artifact, stage", [
+    ("smoke/.smoke_descriptor.json", "03_source_acquire"),
+    ("smoke/draft_manifest.jsonl", "03_source_acquire"),
+    ("acquired/.live_smoke_passed", "03_source_acquire"),
+    ("acquired/source.jsonl", "05_near_duplicate_filter"),
+    ("acquired/dedup.jsonl", "06_package_smoke"),
+    ("dedup-report.json", "06_package_smoke"),
+    ("packages/smoke/producer_receipt.json", "07_author_package"),
+    ("packages/.author_corpus_export_live_smoke.json", "07_author_package"),
+])
+def test_headline_tampering_refuses_without_the_owning_verifier(
+    tmp_path, monkeypatch, artifact, stage,
+):
+    """The fake verifiers accept anything, so only the recomputed hashes can refuse."""
+    case = _case(tmp_path)
+    index = P.STAGES.index(stage)
+    _run_through(case, monkeypatch, index)
+    _private_file(case.root / artifact, b"tampered\n")
+    rc, envelope = P.run_request(_request(case, stage, ACTIONS[stage], _prior(case, index)))
+    assert rc == 3 and envelope["reason"] == "prior lineage refused"
+    assert not (case.run / "producer-receipts" / f"{stage}.json").exists()
+
+
+def test_dedup_manifest_outside_the_source_directory_refuses_before_any_child(
+    tmp_path, monkeypatch, capsys,
+):
+    case = _case(tmp_path)
+    case.corpus["dedup_manifest"] = "elsewhere/dedup.jsonl"
+    calls = []
+    monkeypatch.setattr(P.subprocess, "run", lambda *a, **k: calls.append(a))
+    request = _request(case, "01_source_smoke", "run", [])
+    assert P.main(["--json", "--request", str(request)]) == 2
+    assert json.loads(capsys.readouterr().out)["reason_category"] == "bad_input"
+    assert calls == []
