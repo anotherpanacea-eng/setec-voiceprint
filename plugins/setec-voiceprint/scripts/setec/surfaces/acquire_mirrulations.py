@@ -675,11 +675,14 @@ def email_wrapper_headers(text: str) -> list[str]:
     names: set[str] = set()
     addressed: set[str] = set()
     dated_with_time = False
+    bare_labels = 0
     for ln in lines:
         m = _EMAIL_HEADER_RE.match(ln)
         if m:
             name = m.group(1).title()
             names.add(name)
+            if not ln[m.end():].strip():
+                bare_labels += 1
             if _EMAIL_ADDRESS_RE.search(ln):
                 addressed.add(name)
             if name in ("Date", "Sent") and _CLOCK_TIME_RE.search(ln):
@@ -691,10 +694,12 @@ def email_wrapper_headers(text: str) -> list[str]:
     # An email client's header block: a Date line stamped with a clock time
     # beside To or Subject. A memo dates itself without a time, whatever
     # address its From line carries. A printout that also lists Cc or
-    # Attachments is a client header outright.
+    # Attachments, its labels standing alone with the values printed below
+    # them, is a client header outright; a memo that lists its attachments
+    # gives each label a value.
     if dated_with_time and names & {"To", "Subject"}:
         return sorted(names)
-    if names & {"Cc", "Attachments"} and len(names) >= 4:
+    if names & {"Cc", "Attachments"} and len(names) >= 4 and bare_labels >= 3:
         return sorted(names)
     return []
 

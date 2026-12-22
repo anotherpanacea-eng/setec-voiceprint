@@ -68,6 +68,9 @@ def test_memo_headers_are_still_not_a_wrapper():
     )
     assert mr.email_wrapper_headers(memo) == []
     assert mr.web_form_cover_fields(memo) == []
+    # A memo that lists its attachments gives each label a value.
+    listed = memo.replace("Subject:", "Attachments: Table 1\nSubject:", 1)
+    assert mr.email_wrapper_headers(listed) == []
     # Counsel's address on the memo's From line does not make it an email.
     counsel = memo.replace("Example Association", "Jane Counsel <jane@law.example>", 1)
     assert mr.email_wrapper_headers(counsel) == []
