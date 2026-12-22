@@ -450,10 +450,13 @@ def test_report_licenses_only_the_supplied_inputs():
     profile_only = gvr.render_report(load_inputs())
     with_drift = gvr.render_report(load_inputs(
         voice_drift=json.loads(DRIFT.read_text(encoding="utf-8"))))
-    for report in (profile_only, with_drift):
+    lone_control = gvr.render_report(load_inputs(
+        comparison_drift=json.loads(CONTROL_DRIFT.read_text(encoding="utf-8"))))
+    for report in (profile_only, with_drift, lone_control):
         assert report.count("## What this result licenses") == 1
         assert "AI use" in report.split("**Does NOT report:**")[1]
     assert "- **inputs:** voice_profile" in profile_only.splitlines()
+    assert "- **inputs:** voice_profile" in lone_control.splitlines()
     assert "- **inputs:** voice_profile, voice_drift" in with_drift.splitlines()
 
 

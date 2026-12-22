@@ -23,7 +23,7 @@ Three report shapes are supported, chosen by which inputs are present:
 
   * **Profile-only.** ``--voice-profile`` only. Sections: Header,
     Durable voiceprint, Idiolectic vocabulary, Three observations,
-    What this cannot say.
+    What this cannot say, What this result licenses.
   * **Profile + drift.** Adds a drift section if ``--voice-drift`` is
     supplied.
   * **Profile + drift + comparison.** Adds a comparison-to-control
@@ -868,11 +868,13 @@ def render_whats_distinctive(inputs: ReportInputs) -> list[str]:
 def render_claim_license(inputs: ReportInputs) -> list[str]:
     """What the tables entitle a reader to claim. The input reports carry
     their own licenses; this one covers only their arrangement here."""
-    supplied = ["voice_profile"] + [
-        name for name in ("voice_drift", "idiolect_n1", "idiolect_n2",
-                          "idiolect_n3", "comparison_drift")
+    used = ["voice_profile"] + [
+        name for name in ("voice_drift", "idiolect_n1", "idiolect_n2", "idiolect_n3")
         if getattr(inputs, name)
     ]
+    # The comparison section needs both drift reports, so a lone control feeds nothing.
+    if inputs.voice_drift and inputs.comparison_drift:
+        used.append("comparison_drift")
     baseline = _baseline_summary(inputs.voice_profile)
     block = ClaimLicense(
         task_surface=TASK_SURFACE,
@@ -886,12 +888,15 @@ def render_claim_license(inputs: ReportInputs) -> list[str]:
             "this statement does not support them."
         ),
         comparison_set={
-            "inputs": ", ".join(supplied),
+            "inputs": ", ".join(used),
             "n_files": baseline["n_files"],
             "total_words": baseline["total_words"],
             "cv_ceiling": inputs.cv_ceiling,
         },
         additional_caveats=[
+            "This script chose what to show: the variation cutoff for durable "
+            "features, a stopword rule that sorts phrases into topic and "
+            "rhetorical, and the largest pair as the headline drift.",
             "The inputs can share source texts, so agreement between sections is "
             "not independent confirmation.",
             "Each input report's own claim license still applies.",

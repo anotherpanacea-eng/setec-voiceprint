@@ -170,5 +170,5 @@ def test_both_reports_carry_a_claim_license(tmp_path):
     for result, render in ((profile, amp.render_profile_md), (compare, amp.render_compare_md)):
         lic = result["claim_license"]
         assert lic["task_surface"] == amp.TASK_SURFACE
-        assert lic["licenses"] and "about AI use" in lic["does_not_license"]
+        assert lic["licenses"] and "AI use" in lic["does_not_license"]
         assert lic["does_not_license"] in render(result)
