@@ -29,14 +29,16 @@ file you pass in, in one dictionary keyed by lowercase SHA256: that dictionary i
 ```python
 from setec.core import argument_pilot_producers as producers
 
+# reply: the bytes received, or None if none arrived. failure_code: why, set by your transport code.
 if reply:                      # any bytes at all, even a refusal in prose
     raw, failed = reply, False
-else:                          # nothing came back, after the one allowed retry
-    raw, failed = producers.make_failure_response("timeout"), True
+else:                          # after the one allowed retry; a zero-byte body is "empty_response"
+    raw, failed = producers.make_failure_response(failure_code), True
 candidate, diagnostics = producers.parse_labeler_response(
     block_map, raw, run_id, transport_failure=failed)
 ```
 
+The codes are `timeout`, `http_error`, `empty_response`, `refused` and `other`.
 Set `transport_failure=True` only for bytes that `make_failure_response` wrote. A model reply is
 always parsed as a reply, even if it copies a failure record, so the two states stay apart:
 `provider_failure` means no reply arrived, and `missing_or_malformed` means a reply arrived without
@@ -52,7 +54,8 @@ hold counts only and never repeat what a model wrote.
 - `ProducerError` carries a reason code and at most an ordinal, never input text.
 - Timestamps must look like `2026-01-31T09:00:00Z`. The builder, not this module, checks that
   records happened in the right order.
-- `make_label_run` refuses a context check that does not fit, or that was made for another
+- `make_label_run` parses the raw response again and refuses labels it does not produce. It also
+  refuses a context check that does not fit, or that was made for another
   labeler, template, settings or work. The token counts themselves are the operator's.
 - `make_adjudication` cannot see the block map, so the builder is what refuses entries that skip a
   paragraph.

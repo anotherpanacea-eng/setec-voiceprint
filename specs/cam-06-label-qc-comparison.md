@@ -40,7 +40,7 @@ Drawing needs the full set of runs and refuses a partial one. The Python version
 
 Stage 1 validates every candidate and final annotation with `validate_candidate_bundle`. It checks that the records belong to the same freeze, and redraws the audit sample from the recorded seed. A sample that differs from the redraw is refused. Per population and field it gives:
 
-- unit count, each labeler's state counts and failed share, and the units where either labeler is in each unassigned state;
+- unit count, each labeler's state counts and failed share, and the count and share of units where either labeler is in each unassigned state;
 - jointly assigned units, same and different values, raw agreement, and Cohen's kappa (null when undefined);
 - the value matrix and the 5×5 state matrix, labeler A (the protocol's first) in rows;
 - **disagreement resolution**, in three tables: different values, A assigned while B abstained, and A abstained while B assigned. Each counts final answers as `toward_a`, `toward_b`, `other_value`, `abstention` or `pending`. In the two abstention tables a final abstention also sides with the labeler who abstained; it is counted once, under `abstention`, and the table says which labeler that was;

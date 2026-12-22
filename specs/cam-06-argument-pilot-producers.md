@@ -6,14 +6,14 @@
 - **Fleet card:** CAM-06. The procedure is the pilot protocol; the cohort's identities and the owner's decision wording are in a private run plan. This file is the build contract for the producers only.
 - **Tier:** near-term.
 - **GPU required:** no.
-- **Upstream / prior art:** the two landed Arc 2 modules, `setec.core.argument_annotation_contract` (`references/argument-annotation-contract.md`) and `setec.core.argument_descriptive_report` (`references/argument-descriptive-report.md`). **Voiceprint issue #438 is normative** for every record's field types and fixed values; that reference already calls it "the complete field-level contract". This spec does not retype #438. It adds what #438 lacks: the producer functions, their signatures, the response parser and the prompt renderer. Role and mode taxonomies: `setec.core.argument_feature_schema` `ROLE_OPTIONS`, `MODE_OPTIONS`.
+- **Upstream / prior art:** the two landed Arc 2 modules, `setec.core.argument_annotation_contract` (`plugins/setec-voiceprint/references/argument-annotation-contract.md`) and `setec.core.argument_descriptive_report` (`plugins/setec-voiceprint/references/argument-descriptive-report.md`). **Voiceprint issue #438 is normative** for every record's field types and fixed values; that reference already calls it "the complete field-level contract". This spec does not retype #438. It adds what #438 lacks: the producer functions, their signatures, the response parser and the prompt renderer. Role and mode taxonomies: `setec.core.argument_feature_schema` `ROLE_OPTIONS`, `MODE_OPTIONS`.
 - **License decision:** N/A. Clean-room producers for this repo's own record schemas; no third-party code or weights.
 - **Base commit:** `origin/main` at `18391c1c`. The two Arc 2 modules are unchanged since the draft's base, `cc8371a6`.
 - **Fleet build fields:** `tier: COMPLEX`, `builder: Claude (Opus class)`. Reason: many small functions that must emit byte-exact records a strict validator accepts.
 
 ## Motivation
 
-The builder validates a graph of nine record kinds plus opaque supporting artifacts, and refuses on any mismatch. Before this change, main had no code that wrote any of the nine: `git grep -l` on `cc8371a6` for each schema id (`argument_block_map`, `argument_annotation_candidate`, `argument_label_run`, `argument_adjudication`, `argument_report_cohort`, `argument_report_protocol`, `argument_source_review`, `argument_applicability`, `argument_descriptive_report_input`) found only the validator, the builder, their reference docs and the builder's test. An operator would have had to hand-write every record; the builder's own test fixture (`tests/test_argument_descriptive_report.py`, `bundle()`) shows how many cross-links that involves.
+The builder validates a graph of nine record kinds plus opaque supporting artifacts, and refuses on any mismatch. Before this change, main had no code that wrote any of the nine: `git grep -l` on `cc8371a6` for each schema id (`argument_block_map`, `argument_annotation_candidate`, `argument_label_run`, `argument_adjudication`, `argument_report_cohort`, `argument_report_protocol`, `argument_source_review`, `argument_applicability`, `argument_descriptive_report_input`) found only the validator, the builder, their reference docs and the builder's test. An operator would have had to hand-write every record; the builder's own test fixture (`plugins/setec-voiceprint/scripts/tests/test_argument_descriptive_report.py`, `bundle()`) shows how many cross-links that involves.
 
 **Orthogonality:** adds no measurement, signal or verdict. It only produces inputs for the existing calculator.
 
@@ -23,6 +23,7 @@ The builder validates a graph of nine record kinds plus opaque supporting artifa
 2. **Context evidence is a record, not free bytes.** `make_context_evidence` writes every field the protocol's §8 lists and computes the fit result. `make_label_run` refuses evidence that does not fit or was made for another labeler, template, settings or block map.
 3. **The parser identity is not an argument.** `make_protocol` always binds this module's identity, from `make_parser_identity`.
 4. **Repeated JSON keys are malformed.** The draft's table did not say. Neither value is picked.
+5. **A label run is parsed twice.** `make_label_run` takes the block map, parses the raw response again, and refuses a candidate or diagnostics that response does not produce. Pieces of two attempts cannot be bound as one run.
 
 ## Method
 
@@ -48,7 +49,7 @@ Keys and types: #438 and the builder's `_record` strings at `cc8371a6`. Argument
 | `make_source_review(source_bytes, block_map_bytes, *, work_id, reviewer_id, reviewed_at, evidence_bytes) -> bytes` | `setec.argument_source_review.v1` with the two fixed dispositions | `source_sha256`, `block_map_sha256` |
 | `make_cohort(*, cohort_id, frozen_at, populations: list[str], works: list[dict], source_reviews: list[bytes]) -> bytes` | `setec.argument_report_cohort.v1` | per work: `source_sha256`, `block_map_sha256`, `source_review_sha256` from its review |
 | `make_protocol(*, protocol_id, frozen_at, rubric_bytes, adjudication_rule_bytes, applicability_form_bytes, adjudicator_id, applicability_reviewer_id, labelers: list[dict], independence_basis, independence_note) -> bytes` | `setec.argument_report_protocol.v1` | artifact hashes; `parser_identity_sha256` is this module's |
-| `make_label_run(cohort_bytes, protocol_bytes, candidate_bytes, *, run_id, work_id, labeler_id, context_checked_at, started_at, completed_at, rendered_prompt_bytes, raw_response_bytes, parse_diagnostics_bytes, context_evidence_bytes) -> bytes` | `setec.argument_label_run.v1` | `cohort_sha256`, `protocol_sha256`, the work's `source_sha256` and `block_map_sha256` from the cohort, `parser_identity_sha256` from the protocol's labeler entry |
+| `make_label_run(cohort_bytes, protocol_bytes, candidate_bytes, *, run_id, work_id, labeler_id, context_checked_at, started_at, completed_at, block_map_bytes, rendered_prompt_bytes, raw_response_bytes, parse_diagnostics_bytes, context_evidence_bytes) -> bytes` | `setec.argument_label_run.v1` | `cohort_sha256`, `protocol_sha256`, the work's `source_sha256` and `block_map_sha256` from the cohort, `parser_identity_sha256` from the protocol's labeler entry |
 | `make_adjudication(cohort_bytes, protocol_bytes, label_runs: list[bytes], *, adjudication_id, work_id, completed_at, entries: list[dict]) -> tuple[bytes, bytes]` | (adjudication, final annotation candidate) | `adjudicator_id` from the protocol; run hashes ordered by the protocol's `labelers` |
 | `make_applicability(cohort_bytes, protocol_bytes, adjudications: list[bytes], *, population_id, completed_at, disposition, reasons: str) -> bytes` | `setec.argument_applicability.v1` | `reviewer_id` from the protocol's `applicability_reviewer_id` |
 | `make_report_input(cohort_bytes, protocol_bytes, adjudications: list[bytes], applicabilities: list[bytes]) -> bytes` | `setec.argument_descriptive_report_input.v1` | everything, in cohort order |
@@ -85,7 +86,7 @@ Notes from #438 and the builder that producers enforce early, with `ProducerErro
 | Role is the literal `"none"` | `substantive_abstention`/`no_supported_argumentative_function` |
 | Field present, any other value (including `"none"` as a mode) | `missing_or_malformed`/`unsupported_response_value` |
 
-With `transport_failure=False` the bytes are always read as a model reply, so a reply that copies the failure record is `no_paragraph_list`, never a provider failure. No near-miss coercion: a JSON object inside a Markdown code fence is `not_json`, so the prompt template must ask for bare JSON. `PARSER_VERSION` is a module constant; the parser identity artifact is the module name and `PARSER_VERSION`.
+With `transport_failure=False` the bytes are always read as a model reply, so a reply that copies the failure record is `no_paragraph_list`, never a provider failure. No near-miss coercion: a JSON object inside a Markdown code fence is `not_json`, so the prompt template must ask for bare JSON. `NaN` and `Infinity` are not JSON. An integer too long for Python to convert (over 4,300 digits by default) also makes the reply `not_json`. `PARSER_VERSION` is a module constant; the parser identity artifact is the module name and `PARSER_VERSION`.
 
 **Parse diagnostics** are canonical JSON with exactly these keys: `schema` (`setec.argument_pilot_parse_diagnostics.v1`), `parser_version`, `whole_response_failure` (null or one of `provider_failure`, `not_json`, `not_object`, `no_paragraph_list`), `ignored_items`, `duplicate_indexes`, `units_missing`, `fields_unsupported`, `fields_missing`. The two field counts cover units with exactly one item; `duplicate_indexes` and `units_missing` count units. All counts are 0 when `whole_response_failure` is set. Counts only. They never echo a response value, because a model can quote source text in a bad field.
 
@@ -103,7 +104,7 @@ The adjudicator may not carry `missing_or_malformed` or `provider_failure` into 
 
 ### Supporting artifacts
 
-The builder checks these only for presence, non-empty bytes and hash; it cannot judge their content. `make_label_run` also checks that the diagnostics are a parser record and that the context evidence belongs to this run and fits.
+The builder checks these only for presence, non-empty bytes and hash; it cannot judge their content. `make_label_run` also checks that the diagnostics and candidate are what the raw response parses to, and that the context evidence belongs to this run and fits.
 
 | Artifact | Pilot content (#438 lists) |
 |---|---|
@@ -119,7 +120,7 @@ The builder checks these only for presence, non-empty bytes and hash; it cannot 
 
 - **task_surface:** none. Library only; no CLI, no `capabilities.d/` fragment, no claim-license surface, like the two landed modules. A CLI can follow if the pilot shows a need.
 - **Claim license:** unchanged from the builder: the outputs are inputs to a private descriptive report and a content-free receipt; no admission, calibration, baseline or verdict.
-- **Deliverables:** the module; `tests/test_argument_pilot_producers.py`; `references/argument-pilot-producers.md`; a `changelog.d/` fragment.
+- **Deliverables:** the module; `plugins/setec-voiceprint/scripts/tests/test_argument_pilot_producers.py`; `plugins/setec-voiceprint/references/argument-pilot-producers.md`; a `changelog.d/` fragment.
 - **Dependencies:** none new.
 
 ## Test contract
@@ -135,7 +136,7 @@ File `plugins/setec-voiceprint/scripts/tests/test_argument_pilot_producers.py`, 
 7. **Copied fields.** `adjudicator_id` and the applicability `reviewer_id` come from the protocol; `parser_identity_sha256` in a label run comes from the protocol's labeler entry; `make_cohort` refuses duplicate `duplicate_family_id`s and source-plus-version pairs before the builder sees them.
 8. **Timestamps.** A `+00:00` timestamp is refused by the producer.
 9. **Determinism.** Same inputs give byte-identical output.
-10. **Context evidence.** A label run is refused when the check does not fit, at each limit's edge, or was made for another template or settings.
+10. **Run binding.** A label run is refused when its raw response comes from another attempt than its labels, when the check does not fit, at each limit's edge, or was made for another template or settings.
 11. **No regression and packaging.** `test_argument_annotation_contract.py`, `test_argument_descriptive_report.py` and `test_argument_judge.py` pass unchanged; `tools/check_layering.py` passes (the module is L1 and imports only L0 and L1); no flat launcher is added under `scripts/`; the module imports with only the standard library present (#438's packaging acceptance).
 
 ## Calibration posture
@@ -144,7 +145,7 @@ Nothing is calibrated. The producers make a descriptive pilot possible; they do 
 
 ## Out of scope / non-goals
 
-- Editing `argument_judge.py`, `argument_decision_audit` or its contract fixture. The pinned default prompt fingerprint is in `references/contract_fixtures/argument_decision_audit.json`; this card leaves it alone.
+- Editing `argument_judge.py`, `argument_decision_audit` or its contract fixture. The pinned default prompt fingerprint is in `plugins/setec-voiceprint/references/contract_fixtures/argument_decision_audit.json`; this card leaves it alone.
 - Any change to the two landed Arc 2 modules. If a producer cannot meet a builder rule, that is a separate reviewed change to the builder.
 - A C1 baseline row, a baseline builder, `n`/`sd` fields on `SignalBaseline`, AI comparison, discrimination rows.
 - Prompt wording. The template is a private protocol artifact.

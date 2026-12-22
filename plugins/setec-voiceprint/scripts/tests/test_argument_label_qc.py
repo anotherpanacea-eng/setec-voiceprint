@@ -75,7 +75,7 @@ def test_matrices_agree_with_the_descriptive_builder(graph):
     ([], None),
 ])
 def test_kappa_against_worked_values(pairs, expected):
-    got = qc._kappa(pairs, ("x", "y"))
+    got = qc.cohens_kappa(pairs, ("x", "y"))
     assert got == (None if expected is None else pytest.approx(expected))
 
 

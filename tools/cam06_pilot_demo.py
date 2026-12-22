@@ -211,7 +211,7 @@ def run() -> dict[str, Any]:
             runs[work_id].append(keep(pp.make_label_run(
                 cohort, protocol, keep(candidate), run_id=run_id, work_id=work_id, labeler_id=name,
                 context_checked_at="2026-01-04T00:00:00Z", started_at="2026-01-04T01:00:00Z",
-                completed_at="2026-01-04T02:00:00Z", rendered_prompt_bytes=prompt,
+                completed_at="2026-01-04T02:00:00Z", block_map_bytes=block_map, rendered_prompt_bytes=prompt,
                 raw_response_bytes=raw, parse_diagnostics_bytes=keep(diagnostics),
                 context_evidence_bytes=context)))
 
@@ -291,8 +291,15 @@ def cases(first: dict[str, Any], second: dict[str, Any]) -> list[tuple[str, bool
         return table == {**dict.fromkeys(table, 0), **expected}
 
     def suppressed(row: dict[str, Any]) -> set[str]:
-        return {name for name, value in row["measure_sensitivity"].items()
-                if value["suppressed_by_disposition"]}
+        """Measures the builder withheld from every work, if the QC report says the same."""
+        works = [w for w in first["private_report"]["works"] if w["population_id"] == row["population_id"]]
+        withheld = [{name for name, value in measures.items()
+                     if value["unavailable_reason"] == "applicability_not_permitted" and value["value"] is None}
+                    for w in works for measures in
+                    (w["final_measures"], *(c["measures"] for c in w["candidate_diagnostics"]))]
+        flagged = {name for name, value in row["measure_sensitivity"].items()
+                   if value["suppressed_by_disposition"]}
+        return flagged if all(names == flagged for names in withheld) else {"builder and QC report disagree"}
 
     one_run = json.loads(first["runs"]["statement-1"][0])
     damaged = {**artifacts, one_run["candidate_sha256"]: b"{}"}
@@ -300,6 +307,9 @@ def cases(first: dict[str, Any], second: dict[str, Any]) -> list[tuple[str, bool
     return [
         ("a timeout is bound as a typed failure record", failure("brief-1", 0, "timeout")),
         ("a zero-byte reply is bound as a typed failure record", failure("brief-1", 1, "empty_response")),
+        ("runs with no reply are counted as provider failures, field by field",
+         all([s["counts"]["provider_failure"] for s in briefs[f]["labeler_states"]] == [3, 3]
+             for f in ("role", "mode"))),
         ("an unparseable reply is kept as a reply and marked malformed",
          raw_and_diagnostics("brief-2", 0) == (None, "not_json")
          and briefs["role"]["labeler_states"][0]["counts"]["missing_or_malformed"] == 2),

@@ -172,7 +172,7 @@ def make_block_map(source_bytes: bytes, spans: list[tuple[int, int, str]]) -> by
     except UnicodeDecodeError:
         raise ProducerError("invalid_utf8") from None
     nodes = []
-    for ordinal, span in enumerate(spans):
+    for ordinal, span in enumerate(_list(spans)):
         if type(span) not in (tuple, list) or len(span) != 3:
             raise ProducerError("invalid_span", ordinal)
         start, end, kind = span
@@ -258,6 +258,10 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _not_json(_token: str) -> None:
+    raise ValueError  # NaN and Infinity are Python extensions, not JSON
+
+
 def _parse_value(item: dict[str, Any], name: str, options: tuple[str, ...]) -> dict[str, Any]:
     if name not in item:
         return _field(None, "missing_or_malformed", "missing_response_field")
@@ -271,7 +275,8 @@ def _parse_value(item: dict[str, Any], name: str, options: tuple[str, ...]) -> d
 
 def _paragraph_list(raw: bytes) -> tuple[list[Any] | None, str | None]:
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs,
+                           parse_constant=_not_json)
     except (ValueError, RecursionError):
         return None, "not_json"
     if type(value) is not dict:
@@ -452,19 +457,25 @@ def _bound(record: dict[str, Any], hashes: dict[str, str]) -> dict[str, Any]:
 
 def make_label_run(cohort_bytes: bytes, protocol_bytes: bytes, candidate_bytes: bytes, *,
                    run_id: str, work_id: str, labeler_id: str, context_checked_at: str,
-                   started_at: str, completed_at: str, rendered_prompt_bytes: bytes,
-                   raw_response_bytes: bytes, parse_diagnostics_bytes: bytes,
-                   context_evidence_bytes: bytes) -> bytes:
+                   started_at: str, completed_at: str, block_map_bytes: bytes,
+                   rendered_prompt_bytes: bytes, raw_response_bytes: bytes,
+                   parse_diagnostics_bytes: bytes, context_evidence_bytes: bytes) -> bytes:
+    """Bind one run. The raw response is parsed again, so the candidate and
+    diagnostics must be exactly what that response produces.
+    """
     cohort, protocol, hashes = _frozen(cohort_bytes, protocol_bytes)
     work = _work(cohort, work_id)
     labeler = next((row for row in protocol["labelers"] if row["labeler_id"] == labeler_id), None)
     if labeler is None:
         raise ProducerError("unknown_labeler")
-    candidate = _record(candidate_bytes, ANNOTATION_SCHEMA)
-    if (candidate["annotator_run_id"] != _text(run_id)
-            or candidate["block_map_sha256"] != work["block_map_sha256"]):
-        raise ProducerError("candidate_mismatch")
-    _record(parse_diagnostics_bytes, DIAGNOSTICS_SCHEMA)
+    if _sha(_bytes(block_map_bytes)) != work["block_map_sha256"]:
+        raise ProducerError("block_map_mismatch")
+    diagnostics = _record(parse_diagnostics_bytes, DIAGNOSTICS_SCHEMA)
+    parsed = parse_labeler_response(
+        block_map_bytes, raw_response_bytes, run_id,
+        transport_failure=diagnostics.get("whole_response_failure") == "provider_failure")
+    if parsed != (candidate_bytes, parse_diagnostics_bytes):
+        raise ProducerError("parse_mismatch")
     context = _record(context_evidence_bytes, CONTEXT_SCHEMA)
     if (context["labeler_id"] != labeler_id
             or context["block_map_sha256"] != work["block_map_sha256"]

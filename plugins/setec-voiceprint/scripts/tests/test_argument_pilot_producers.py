@@ -114,11 +114,12 @@ class Graph:
         self.artifacts[sha(data)] = data
         return data
 
-    def label_run(self, name, source, block_map, labeler, failure=None, **changes):
+    def label_run(self, name, source, block_map, labeler, failure=None, bind=None, **changes):
         raw = self.keep(pp.make_failure_response(failure) if failure else reply(items(AGREED)))
         run_id = f"{name} {labeler}"
         candidate, diagnostics = pp.parse_labeler_response(block_map, raw, run_id,
                                                            transport_failure=bool(failure))
+        raw, candidate, diagnostics = (bind or (lambda *parts: parts))(raw, candidate, diagnostics)
         evidence = dict(labeler_id=labeler, template_bytes=TEMPLATE,
                         settings_bytes=b"set " + labeler.encode("utf-8"), block_map_bytes=block_map,
                         context_limit_tokens=300, prompt_tokens=100, max_output_tokens=200,
@@ -127,7 +128,7 @@ class Graph:
             self.cohort, self.protocol, self.keep(candidate), run_id=run_id, work_id=name,
             labeler_id=labeler, context_checked_at="2026-01-03T00:00:00Z",
             started_at="2026-01-03T00:00:00Z", completed_at="2026-01-03T00:00:00Z",
-            rendered_prompt_bytes=self.keep(pp.render_prompt(source, block_map, TEMPLATE)),
+            block_map_bytes=block_map, rendered_prompt_bytes=self.keep(pp.render_prompt(source, block_map, TEMPLATE)),
             raw_response_bytes=raw, parse_diagnostics_bytes=self.keep(diagnostics),
             context_evidence_bytes=self.keep(pp.make_context_evidence(**{**evidence, **changes}))))
 
@@ -193,11 +194,12 @@ ABSTAINED = ("substantive_abstention", "no_supported_argumentative_function")
     (b"I decline.", "not_json"),
     (b"```json\n{\"paragraphs\": []}\n```", "not_json"),
     (b"[" * 100000, "not_json"),
+    (b"{\"paragraphs\": [NaN]}", "not_json"),
     (b"[]", "not_object"),
     (b"{}", "no_paragraph_list"),
     (b"{\"paragraphs\": {}}", "no_paragraph_list"),
     (b"{\"paragraphs\": [], \"paragraphs\": []}", "no_paragraph_list"),
-], ids=["bytes", "prose", "fenced", "deep", "array", "no-key", "not-list", "repeated-key"])
+], ids=["bytes", "prose", "fenced", "deep", "nan", "array", "no-key", "not-list", "repeated-key"])
 def test_an_unusable_reply_marks_every_field_malformed_not_failed(raw, whole):
     entries, diagnostics = parse(raw)
     assert {(e[f]["state"], e[f]["reason"]) for e in entries for f in ("role", "mode")} == {MISSING}
@@ -229,6 +231,13 @@ def test_each_parsing_rule_affects_only_its_own_unit(first, role, mode, count):
     assert [e["role"]["value"] for e in entries[1:]] == ["thesis", "thesis"]
     if count:
         assert diagnostics[count] == 1
+
+
+def test_a_repeated_index_leaves_the_item_unplaced():
+    entries, diagnostics = parse(b"{\"paragraphs\": [{\"index\": 1, \"index\": 2, \"role\": \"support\", "
+                                 b"\"mode\": \"narration\"}]}")
+    assert {e["role"]["state"] for e in entries} == {"missing_or_malformed"}
+    assert diagnostics["ignored_items"] == 1
 
 
 def test_a_repeated_key_is_not_resolved_by_picking_one_value():
@@ -321,6 +330,17 @@ def test_label_run_refuses_a_failed_or_foreign_context_check(change, reason):
     graph = Graph()
     source, spans = document("w1")
     refuses(reason, graph.label_run, "w1", source, pp.make_block_map(source, spans), "A", **change)
+
+
+def test_label_run_refuses_a_reply_bound_to_another_attempts_labels():
+    graph = Graph()
+    source, spans = document("w1")
+    block_map = pp.make_block_map(source, spans)
+    timeout = pp.make_failure_response("timeout")
+    failed = pp.parse_labeler_response(block_map, timeout, "w1 A", transport_failure=True)
+    call = (graph.label_run, "w1", source, block_map, "A")
+    refuses("parse_mismatch", *call, bind=lambda _raw, *parsed: (timeout, *parsed))
+    refuses("not_a_failure_record", *call, bind=lambda raw, *_parsed: (raw, *failed))
 
 
 @pytest.mark.parametrize("stamp", ["2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00",

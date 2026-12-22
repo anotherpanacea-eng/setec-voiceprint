@@ -61,7 +61,15 @@ def _record(data: Any, schema: str) -> dict[str, Any]:
     return value
 
 
+def _list(value: Any) -> list[Any]:
+    if type(value) is not list:
+        raise LabelQCError("invalid_list")
+    return value
+
+
 def _get(artifacts: Mapping[str, bytes], key: str) -> bytes:
+    if not isinstance(artifacts, Mapping):
+        raise LabelQCError("invalid_artifacts")
     data = artifacts.get(key)
     if data is None:
         raise LabelQCError("missing_artifact")
@@ -95,7 +103,7 @@ def _labeled(cohort: dict[str, Any], labelers: list[str], hashes: dict[str, str]
     """Both labelers' validated units per work, refusing gaps and strays."""
     works = {work["work_id"]: work for work in cohort["works"]}
     found: dict[tuple[str, str], tuple[dict[str, Any], str]] = {}
-    for data in label_runs:
+    for data in _list(label_runs):
         run = _record(data, "setec.argument_label_run.v1")
         key = (run["work_id"], run["labeler_id"])
         if (key in found or run["work_id"] not in works or run["labeler_id"] not in labelers
@@ -212,7 +220,7 @@ def _matrix(labels: tuple[str, ...], pairs: list[tuple[str, str]]) -> dict[str, 
             "rows": [[pairs.count((first, second)) for second in labels] for first in labels]}
 
 
-def _kappa(pairs: list[tuple[str, str]], options: tuple[str, ...]) -> float | None:
+def cohens_kappa(pairs: list[tuple[str, str]], options: tuple[str, ...]) -> float | None:
     """Cohen's kappa, or None when it is undefined (no pairs, or chance agreement of 1)."""
     n = len(pairs)
     expected = sum(sum(a == value for a, _ in pairs) * sum(b == value for _, b in pairs)
@@ -271,6 +279,7 @@ def _field_report(works: list[list[tuple[Any, Any, Any]]], field: str, options: 
             per_work.append(sum(a == b for a, b in both) / len(both))
     usable = [row for row in rows if row[0][0] not in _FAILED and row[1][0] not in _FAILED]
     agreed = [row for row in usable if row[0] == row[1]]
+    either = {state: sum(state in pair for pair in states) for state in STATES[1:]}
     labeler_states = []
     for side, labeler in enumerate(labelers):
         counts = {state: sum(pair[side] == state for pair in states) for state in STATES}
@@ -279,9 +288,10 @@ def _field_report(works: list[list[tuple[Any, Any, Any]]], field: str, options: 
     report = {
         "unit_n": n,
         "labeler_states": labeler_states,
-        "either_labeler_state_n": {state: sum(state in pair for pair in states) for state in STATES[1:]},
+        "either_labeler_state_n": either,
+        "either_labeler_state_shares": {state: _share(count, n) for state, count in either.items()},
         "jointly_assigned_n": len(joint), "same_value_n": same, "different_value_n": len(joint) - same,
-        "raw_agreement": _share(same, len(joint)), "cohens_kappa": _kappa(joint, options),
+        "raw_agreement": _share(same, len(joint)), "cohens_kappa": cohens_kappa(joint, options),
         "value_matrix": _matrix(options, joint), "state_matrix": _matrix(STATES, states),
         "disagreement_resolution": {
             "different_values": _resolution(
@@ -310,7 +320,7 @@ def compare_labels(cohort_bytes: bytes, protocol_bytes: bytes, adjudications: li
     """Stage 1: compare candidates, finals and the audit, before applicability."""
     cohort, labelers, hashes = _frozen(cohort_bytes, protocol_bytes)
     by_work: dict[str, dict[str, Any]] = {}
-    for data in adjudications:
+    for data in _list(adjudications):
         record = _record(data, "setec.argument_adjudication.v1")
         if record["work_id"] in by_work or any(record[k] != v for k, v in hashes.items()):
             raise LabelQCError("adjudication_mismatch")
