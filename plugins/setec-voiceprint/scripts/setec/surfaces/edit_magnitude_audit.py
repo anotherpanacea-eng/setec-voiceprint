@@ -76,6 +76,7 @@ DEFAULT_BASE_MODEL = "roberta-large"
 DEFAULT_BASE_MODEL_LICENSE = "MIT"
 
 from setec.core.textprims import _WORD_RE
+from setec.core.hermetic import disabled_message, stub_active
 
 
 from setec.core.textprims import count_words_alpha_lower as count_words
@@ -109,7 +110,12 @@ def default_load_model(model_path: str) -> Any:
     (``provenance.json``) written by ``train_edit_magnitude.py`` describing
     the non-NC corpus the regressor was calibrated on; the audit surfaces
     that provenance so the band is never read out of its corpus context.
+
+    Under setec_hermetic_backend=stub it refuses before the path check and the
+    ``transformers`` import (CB-13 S3); the CLI prints it and exits 3.
     """
+    if stub_active():
+        raise EditMagnitudeModelError(disabled_message("the calibrated edit-magnitude model"))
     path = Path(model_path)
     if not path.exists():
         raise EditMagnitudeModelError(
@@ -163,6 +169,8 @@ def default_score_fn(model: Any, text: str) -> float:
     on a real operator checkpoint; tests inject a stub instead, so no real
     model forward pass ever runs in the suite.
     """
+    if stub_active():  # a model loaded before the mode was set is not used under it
+        raise EditMagnitudeModelError(disabled_message("the calibrated edit-magnitude model"))
     try:
         import torch  # type: ignore
     except ImportError as exc:

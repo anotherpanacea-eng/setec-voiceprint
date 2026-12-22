@@ -91,6 +91,7 @@ class RewriteError(RuntimeError):
 
 
 from setec.core.textprims import count_words_unicode_hyphen as count_words
+from setec.core.hermetic import disabled_message, stub_active
 
 
 def _tokenize(text: str) -> list[str]:
@@ -223,7 +224,12 @@ def _api_rewrite_fn(model: str, *, prompt_template: str = REWRITE_PROMPT,
     Mirrors narrative_judge's pluggable-client pattern: the SDK is
     lazy-imported on first construction and credentials come from the
     environment. This exists so an operator can spot-check a document; it is
-    NEVER exercised in tests (tests inject a stub instead)."""
+    NEVER exercised in tests (tests inject a stub instead).
+
+    Under setec_hermetic_backend=stub it refuses with ``RewriteError`` before the
+    SDK import, and the returned function refuses again at call time (CB-13 S6/A1)."""
+    if stub_active():
+        raise RewriteError(disabled_message("the anthropic rewrite backend"))
     try:
         import anthropic  # type: ignore
     except ImportError as exc:
@@ -240,6 +246,8 @@ def _api_rewrite_fn(model: str, *, prompt_template: str = REWRITE_PROMPT,
         ) from exc
 
     def _run(text: str, *, trial: int = 0) -> str:
+        if stub_active():
+            raise RewriteError(disabled_message("the anthropic rewrite backend"))
         try:
             msg = client.messages.create(
                 model=model,
@@ -452,9 +460,17 @@ def main(argv: list[str] | None = None,
             ],
         )
     else:
-        fn = rewrite_fn if rewrite_fn is not None else build_rewrite_fn(
-            args.judge
-        )
+        try:
+            fn = rewrite_fn if rewrite_fn is not None else build_rewrite_fn(
+                args.judge
+            )
+        except RewriteError as exc:
+            # Only the hermetic refusal is reported here; any other construction
+            # failure propagates exactly as before (spec review A5).
+            if not stub_active():
+                raise
+            sys.stderr.write(f"Rewrite backend error: {exc}\n")
+            return 1
         try:
             results = audit_rewriting_invariance(
                 text, fn, n=args.n, judge_model=args.judge,

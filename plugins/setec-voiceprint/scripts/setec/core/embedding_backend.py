@@ -45,10 +45,11 @@ The module does NOT manage:
 
 from __future__ import annotations
 
-import os
 
 from dataclasses import dataclass, field
 from typing import Any
+
+from setec.core.hermetic import disabled_message, stub_active
 
 # Candidate aliases per `internal/SPEC_embedding_model_choice.md` §6.1
 # (revision 4: no-priority posture; the §6.4 fixture test is the
@@ -246,9 +247,8 @@ class EmbeddingBackend:
         timeout — with a message naming the failure mode so the
         caller can surface it cleanly.
         """
-        if os.environ.get("setec_hermetic_backend") == "stub":
-            raise EmbeddingBackendError(
-                "setec_hermetic_backend=stub: the embedding backend is disabled.")
+        if stub_active():
+            raise EmbeddingBackendError(disabled_message("the embedding backend"))
         if self._model is not None:
             return self._model
         try:

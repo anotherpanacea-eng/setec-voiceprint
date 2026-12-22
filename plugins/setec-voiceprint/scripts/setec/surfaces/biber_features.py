@@ -43,6 +43,7 @@ from typing import Any, Callable
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
 
 TASK_SURFACE = "voice_coherence"
 TOOL_NAME = "biber_features"
@@ -327,7 +328,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         return build_error_output(
             task_surface=TASK_SURFACE, tool=TOOL_NAME, version=SCRIPT_VERSION,
             target_path=str(target_path),
-            reason=(
+            reason=absent_reason(
                 "Biber tagger not available. The Neurobiber tagger needs torch and "
                 "transformers (pip install -r requirements-surprisal.txt) and the "
                 f"{NEUROBIBER_MODEL_ID} checkpoint (downloaded on first use)."
@@ -417,7 +418,12 @@ def _try_load_real_tagger(*, chunk_words: int = DEFAULT_CHUNK_WORDS,
     torch/transformers absent, or the checkpoint unavailable (offline, no
     cache). Whether the separate ``neurobiber`` pip package is installed does
     not matter; the tagger loads the checkpoint through transformers.
+
+    Under setec_hermetic_backend=stub it returns None before any import, exactly
+    as when torch is absent (CB-13 S4, rule A).
     """
+    if stub_active():
+        return None
     try:
         import torch  # type: ignore  # noqa: F401
         import transformers  # type: ignore  # noqa: F401

@@ -77,6 +77,7 @@ import narrative_feature_schema as nfs  # type: ignore
 import narrative_longform_segment as nls  # type: ignore
 
 from setec.paths import references_dir
+from setec.core.hermetic import disabled_message, stub_active
 
 ATLAS_VERSION = "storyscope-atlas/1"
 SCHEMA_FILE = "atlas-schema-v1.json"
@@ -704,7 +705,16 @@ def check_budget(run: Path, step: str, max_usd: float) -> dict:
     return meta
 
 
+def _refuse_if_hermetic(what: str) -> None:
+    """CB-13 S7/S8: under setec_hermetic_backend=stub the network and headless steps
+    refuse before anything is read, imported or launched; main reports it as
+    ``refused:`` with exit 2. The other steps are unaffected."""
+    if stub_active():
+        raise AtlasError(disabled_message(what))
+
+
 def cmd_submit(args: argparse.Namespace) -> int:
+    _refuse_if_hermetic("the anthropic batch client")
     run: Path = args.run
     meta = check_budget(run, args.step, args.max_usd)
     import anthropic  # deferred: only the network steps need the SDK
@@ -725,6 +735,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
 
 def cmd_collect(args: argparse.Namespace) -> int:
+    _refuse_if_hermetic("the anthropic batch client")
     run: Path = args.run
     _verified_meta(run, args.step)
     st = _state(run)
@@ -886,6 +897,7 @@ def _supersede(prev: dict | None, row: dict) -> dict:
 
 
 def cmd_headless(args: argparse.Namespace) -> int:
+    _refuse_if_hermetic("the headless claude CLI")
     run: Path = args.run
     step = args.step
     meta = _verified_meta(run, step)

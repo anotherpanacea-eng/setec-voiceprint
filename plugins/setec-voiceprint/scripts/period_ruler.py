@@ -78,6 +78,7 @@ from typing import Any, Callable, Iterable
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
 
 TASK_SURFACE = "period_register"
 TOOL_NAME = "period_ruler"
@@ -1299,7 +1300,12 @@ class _ChronologicAuthenticity:
 
 
 def _load_scorers(channels, device):
-    """Return {channel: scorer} or None when torch/transformers are absent."""
+    """Return {channel: scorer} or None when torch/transformers are absent.
+
+    Under setec_hermetic_backend=stub it returns None before any import, exactly as
+    when they are absent (CB-13 S5, rule A); rows with precomputed scores still run."""
+    if stub_active():
+        return None
     try:
         import torch  # type: ignore  # noqa: F401
         import transformers  # type: ignore  # noqa: F401
@@ -1370,11 +1376,11 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     if need_model:
         loaded = _load_scorers(args.channels, args.device)
         if loaded is None:
-            return _error(
+            return _error(absent_reason(
                 "Some passages carry no precomputed scores and torch + transformers are not "
                 "installed. Install the surprisal tier (pip install -r requirements-surprisal.txt) "
                 f"to load {DATE_MODEL_ID} / {AUTH_MODEL_ID}, or supply date_estimate_year / "
-                "p_synthetic on every row (or a --score-cache).",
+                "p_synthetic on every row (or a --score-cache)."),
                 "missing_dependency", args.candidates)
         scorers = loaded
 

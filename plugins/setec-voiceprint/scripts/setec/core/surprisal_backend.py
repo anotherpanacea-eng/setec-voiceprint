@@ -57,6 +57,14 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
+from setec.core.hermetic import disabled_message, stub_active
+
+# The refusal every surprisal launcher reports under setec_hermetic_backend=stub:
+# SurprisalBackend._load raises it, and the launchers that probe torch before
+# building the backend print it in their own "backend construction failed" line
+# (CB-13 S10), so all of them name the mode the same way.
+HERMETIC_REFUSAL = disabled_message("the surprisal backend")
+
 # Candidate aliases per `internal/SPEC_surprisal_model_choice.md` §4.1
 # (no priority designated; §5.4 fixture test decides the user's CLI
 # default). Revised 2026-05-15 per the verification pass landing in
@@ -369,9 +377,8 @@ class SurprisalBackend:
         ``SurprisalBackendError`` on any failure with a message
         naming the failure mode.
         """
-        if os.environ.get("setec_hermetic_backend") == "stub":
-            raise SurprisalBackendError(
-                "setec_hermetic_backend=stub: the surprisal backend is disabled.")
+        if stub_active():
+            raise SurprisalBackendError(HERMETIC_REFUSAL)
         if self._model is not None and self._tokenizer is not None:
             return self._model, self._tokenizer
         try:
