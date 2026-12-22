@@ -22,7 +22,15 @@ on the extracted text before preprocessing:
                                 any case, "white paper" label, journal
                                 volume) and no comment-letter marker (docket,
                                 proposed rule, salutation, "To Whom It May
-                                Concern") in the opening.
+                                Concern") in the opening. Some attachments
+                                give themselves away whatever words they use:
+                                a printed web page, a press release, a journal
+                                article's review dates, a newsletter, a fact
+                                sheet, a slide deck, or a memorandum filed to
+                                another docket.
+
+A fax cover sheet (a page count "including cover" and a fax machine's page
+stamp) counts as an ``email-wrapper``.
 
 Both skip by default and are counted under ``skipped_filtered`` with those
 reason codes; ``--flagged-content keep`` keeps them and lists the flags in
@@ -122,7 +130,9 @@ TOOL_NAME = "acquire_mirrulations"
 # content filters, and standard-mode date_written.
 # 1.4: page-seam reflow, control characters and unmapped glyphs stripped,
 # cover-sheet and email-client wrappers and more attached publications skipped.
-SCRAPER_VERSION = "1.4"
+# 1.5: fax cover sheets, printed web pages, press releases, newsletters, fact
+# sheets, slide decks, journal review dates and other dockets' memos skipped.
+SCRAPER_VERSION = "1.5"
 
 METADATA_MAX_BYTES = 2 * 1024 * 1024
 _METADATA_REASONS = frozenset({
@@ -727,6 +737,110 @@ def web_form_cover_fields(text: str) -> list[str]:
     return fields if len(fields) >= _COVER_SHEET_MIN_FIELDS else []
 
 
+_FAX_COVER_FIELDS = {
+    "pages_including_cover": re.compile(
+        r"(?i)\bpages?\s*:?\s*\d+\s*\(?\s*incl(?:uding|\.)?\s+(?:the\s+|this\s+)?cover"
+    ),
+    # A fax machine's stamp: "(1/5) 10/24/2018 03:55", OCR spaces allowed.
+    "fax_page_stamp": re.compile(
+        r"\(\s*\d{1,3}\s*/\s*\d{1,3}\s*\)\s*\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{2}"
+    ),
+}
+
+
+def fax_cover_fields(text: str) -> list[str]:
+    """Field names when the text opens with a fax cover sheet, else ``[]``.
+
+    Needs both the cover's page count and a fax machine's page stamp. A
+    letterhead that prints a fax number has neither.
+    """
+    opening = text[:_OPENING_CHARS]
+    if all(rx.search(opening) for rx in _FAX_COVER_FIELDS.values()):
+        return sorted(_FAX_COVER_FIELDS)
+    return []
+
+
+# Attachments whose form shows what they are, whatever words they use.
+_PAGE_COUNTER_RE = re.compile(r"(?m)^\s*(\d{1,3})/(\d{1,3})\s*$")
+_URL_RE = re.compile(r"\bhttps?://\S+")
+_PRESS_RELEASE_RE = re.compile(
+    r"(?m)^[^\n]{0,40}\b(?:PRESS RELEASE|NEWS RELEASE|FOR IMMEDIATE RELEASE)\b"
+    r"|^\s*(?:Press|News) Release\s*$|^\s*For Immediate Release\b"
+)
+_REVIEW_DATES_RE = re.compile(
+    r"\breceived for review\b"
+    r"|\bReceived:?\s[^\n]{0,30}\d{4}\s*[;,.|/]?\s*(?:Revised|Accepted)\b"
+)
+_NEWSLETTER_SIGNALS = (
+    re.compile(r"(?im)^\s*in this issue\s*:?\s*$"),
+    re.compile(r"(?i)\b(?:weekly|monthly|bimonthly|quarterly) (?:publication|newsletter) of\b"),
+    re.compile(r"(?im)^[^\n]{0,40}\beditor\s*:"),
+    re.compile(r"(?im)^\s*(?:president|chair|editor)['\u2019]s (?:message|column|corner)\b"),
+)
+_FACT_SHEET_RE = re.compile(r"(?im)^\s*(?:fast|quick) facts\b|^\s*fact sheet\b")
+_OUTREACH_RE = re.compile(r"(?i)\bfollow us on\b|\bvisit our web\s?site\b|\blike us on\b")
+_MEMORANDUM_RE = re.compile(r"(?m)^\s*(?:MEMORANDUM|Memorandum)\s*$")
+_DOCKET_ID_RE = re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]{2,})*-\d{4}-\d{4}\b")
+_SLIDE_HEADING_RE = re.compile(r"(?im)^\s*(?:agenda|outline|questions\??|thank you!?)\s*$")
+_SLIDE_MAX_PROSE_SHARE = 0.10
+_PROSE_PARAGRAPH_MIN_WORDS = 25
+
+
+def _prose_share(text: str) -> float:
+    """Share of the words that sit in full paragraphs ending a sentence."""
+    total = prose = 0
+    for block in re.split(r"\n\s*\n", ac.reflow_hard_wraps(text)):
+        words = len(block.split())
+        total += words
+        if (words >= _PROSE_PARAGRAPH_MIN_WORDS
+                and re.search(r"[.!?][\"\u201d\u2019)]?\s*$", block)):
+            prose += words
+    return prose / total if total else 0.0
+
+
+def attached_document_signals(text: str, docket: str | None = None) -> list[str]:
+    """What an attachment's form shows it to be, else ``[]``.
+
+    Unlike :func:`prior_publication_signals`, one hit is enough and comment
+    language does not excuse it: a news story about a proposed rule is still
+    a news story. ``docket`` is the docket the attachment was filed to; a
+    memorandum that names only other dockets in its opening was written for
+    one of them.
+    """
+    opening = text[:_OPENING_CHARS]
+    signals = []
+    # A browser's print footer: 1/7, 2/7, 3/7 ... on their own lines, and links.
+    pages: dict[str, set[str]] = {}
+    for page, of in _PAGE_COUNTER_RE.findall(text):
+        if 1 <= int(page) <= int(of):
+            pages.setdefault(of, set()).add(page)
+    if max(map(len, pages.values()), default=0) >= 3 and len(_URL_RE.findall(text)) >= 3:
+        signals.append("printed_web_page")
+    if _PRESS_RELEASE_RE.search(opening[:1000]):
+        signals.append("press_release")
+    if _REVIEW_DATES_RE.search(opening):
+        signals.append("journal_review_dates")
+    if sum(bool(rx.search(opening)) for rx in _NEWSLETTER_SIGNALS) >= 2:
+        signals.append("newsletter")
+    if _FACT_SHEET_RE.search(opening[:1000]) and _OUTREACH_RE.search(text):
+        signals.append("fact_sheet")
+    if docket and _MEMORANDUM_RE.search(opening):
+        named = set(_DOCKET_ID_RE.findall(opening))
+        if named and not any(name.startswith(docket) for name in named):
+            signals.append("memo_to_another_docket")
+    if _SLIDE_HEADING_RE.search(text) and _prose_share(text) < _SLIDE_MAX_PROSE_SHARE:
+        signals.append("slide_deck")
+    return sorted(signals)
+
+
+def _docket_from_key(key: str) -> str | None:
+    """The docket folder in ``derived-data/<AGENCY>/<DOCKET>/...``."""
+    parts = key.split("/")
+    if len(parts) > 2 and _DOCKET_ID_RE.fullmatch(parts[2]):
+        return parts[2]
+    return None
+
+
 def prior_publication_signals(text: str) -> list[str]:
     """Publication signals when the text reads as an attached publication.
 
@@ -982,13 +1096,17 @@ def process_one_item(
         flags: list[tuple[str, str]] = []
         headers = email_wrapper_headers(body_text)
         cover = web_form_cover_fields(body_text)
+        fax = fax_cover_fields(body_text)
         if headers:
             flags.append(("email-wrapper", "headers=" + ",".join(headers)))
         elif cover:
             # A regulations.gov web-form cover sheet wraps the comment the
             # same way a forwarded email does, with the submitter's details.
             flags.append(("email-wrapper", "cover-sheet-fields=" + ",".join(cover)))
-        signals = prior_publication_signals(body_text)
+        elif fax:
+            flags.append(("email-wrapper", "fax-cover-fields=" + ",".join(fax)))
+        signals = (attached_document_signals(body_text, _docket_from_key(item.locator))
+                   or prior_publication_signals(body_text))
         if signals:
             flags.append(("likely-prior-publication", "signals=" + ",".join(signals)))
         if flags and options.flagged_content == "skip":
