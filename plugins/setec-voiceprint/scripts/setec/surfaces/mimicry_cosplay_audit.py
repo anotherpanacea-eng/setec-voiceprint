@@ -97,7 +97,7 @@ from claim_license import (  # type: ignore
     ClaimLicense,
     with_state_caveats,
 )
-from output_schema import build_output  # type: ignore
+from output_schema import build_output, unwrap_envelope  # type: ignore
 
 
 TASK_SURFACE = "voice_coherence"
@@ -749,9 +749,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        idiolect = _read_json_or_none(args.idiolect_json)
-        voice_distance = _read_json_or_none(args.voice_distance_json)
-        variance = _read_json_or_none(args.variance_json)
+        idiolect = unwrap_envelope(_read_json_or_none(args.idiolect_json))
+        voice_distance = unwrap_envelope(
+            _read_json_or_none(args.voice_distance_json)
+        )
+        variance = unwrap_envelope(_read_json_or_none(args.variance_json))
     except (FileNotFoundError, ValueError) as exc:
         sys.stderr.write(f"Input error: {exc}\n")
         return 2

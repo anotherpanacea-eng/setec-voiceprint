@@ -67,7 +67,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from output_schema import build_output  # type: ignore
+from output_schema import build_output, unwrap_envelope  # type: ignore
 from claim_license import (  # type: ignore
     ClaimLicense,
     with_state_caveats,
@@ -818,6 +818,8 @@ def main(argv: list[str] | None = None) -> int:
             "aic": _read_json_or_none(args.aic_json),
             "idiolect": _read_json_or_none(args.idiolect_json),
         }
+        # Audit --json output nests its report under "results".
+        inputs = {k: unwrap_envelope(v) for k, v in inputs.items()}
     except (FileNotFoundError, ValueError) as exc:
         sys.stderr.write(f"Input error: {exc}\n")
         return 2

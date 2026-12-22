@@ -77,6 +77,7 @@ from typing import Any, Iterable, Iterator, Optional
 
 
 from setec.core import acquisition_core as ac  # noqa: E402
+from setec.core import era_labels as el  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_courtlistener"
@@ -139,7 +140,7 @@ class ProcessOptions:
     register_match: str
     topic_match: str
     consent_status: str
-    era: str
+    era: str | None  # None => derive per item from its date
     since: _dt.date | None
     until: _dt.date | None
     query: str
@@ -435,7 +436,7 @@ def process_one_item(
         preprocessing_meta=prep_meta,
         acquired_via=options.acquired_via,
         consent_status=options.consent_status,
-        era=options.era,
+        era=el.resolve_era(date, options.era),
         register_match=options.register_match,
         topic_match=options.topic_match,
         impostor_for=list(options.impostor_for),
@@ -477,6 +478,7 @@ def emit_piece(
     entry = ac.compose_manifest_entry(
         piece, text_path=text_path,
         manifest_relative_to=options.manifest_path.parent,
+        ai_status=el.resolve_ai_status(piece.era),
     )
     ac.append_manifest_entry(options.manifest_path, entry)
     summary.acquired += 1
@@ -538,12 +540,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    ],
                    help="Consent / legal posture (public_record for court "
                         "filings).")
-    p.add_argument("--era",
-                   choices=[
-                       "pre_chatgpt", "pre_ai_widespread",
-                       "post_ai_widespread", "undated",
-                   ],
-                   default="pre_chatgpt")
+    p.add_argument("--era", choices=el.ERA_CHOICES, default=None,
+                   help=el.ERA_HELP)
 
     # Date window + caps.
     p.add_argument("--since", default=DEFAULT_SINCE,

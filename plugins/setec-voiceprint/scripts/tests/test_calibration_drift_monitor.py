@@ -1200,6 +1200,33 @@ class TestErroredBenchmarksUnmeasured:
         assert report["n_benchmarks_unmeasured"] == 1
 
 
+def test_tier2_value_drift_is_detected(tmp_path, monkeypatch):
+    """A spaCy change that moves only Tier 2 values must count as drift."""
+    bench = _write_benchmarks(tmp_path)
+
+    def measure(mdd_sd, counts):
+        monkeypatch.setattr(cdm, "audit_text", lambda text, **_kw: {
+            "summary": {"n_words": 500, "n_sentences": 30},
+            "tier1": {"mtld": 80.0},
+            "tier2": {
+                "available": True,
+                "mdd": {"sd": mdd_sd},
+                "pos_bigrams": {"entropy_bits": 5.0, "counts": counts},
+            },
+        })
+        monkeypatch.setattr(cdm, "classify_compression", lambda audit: {})
+        return cdm.take_snapshot(bench)
+
+    before = measure(3.0, {"DET-NOUN": 9})
+    assert not cdm.detect_drift(
+        snapshot=before, current=measure(3.0, {"DET-NOUN": 9, "X-X": 1}),
+    )["infrastructure_drift_detected"]
+    drifted = cdm.detect_drift(
+        snapshot=before, current=measure(9.0, {"DET-NOUN": 9}),
+    )
+    assert drifted["infrastructure_drift_detected"]
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")

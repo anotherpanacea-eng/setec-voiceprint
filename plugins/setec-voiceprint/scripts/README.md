@@ -1161,7 +1161,6 @@ python3 acquire_blog.py https://jehsmith.substack.com \
     --impostor-for blog \
     --register blog_essay \
     --consent-status fair_use_research \
-    --era pre_chatgpt \
     --since 2018-01-01 --until 2022-11-01 \
     --max-posts 25
 
@@ -1407,7 +1406,6 @@ python3 acquire_blogger_takeout.py /path/to/Takeout \
     --impostor-for your_persona_slug \
     --register blog_essay \
     --consent-status author_consent \
-    --era pre_chatgpt \
     --until 2022-11-01 \
     --min-words 250
 ```
@@ -1656,7 +1654,6 @@ python3 acquire_magazine.py \
     --persona-from-author \
     --register literary_horror \
     --consent-status fair_use_research \
-    --era pre_chatgpt \
     --filter-author "Brian Evenson" "Kelly Link" \
     --since 2014-01-01 --until 2022-11-01 \
     --impostor-for fiction

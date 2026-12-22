@@ -1206,6 +1206,20 @@ def test_argparse_accepts_impostor_for_when_provided():
     assert args.impostor_for == ["blog"]
 
 
+def test_sitemap_index_entries_ignore_the_date_window():
+    """An index entry's lastmod is when the daughter sitemap changed. A
+    window that ends earlier must not drop the daughter and its archive."""
+    text = (
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<sitemap><loc>https://x.substack.com/sitemap_posts.xml</loc>"
+        "<lastmod>2026-01-01</lastmod></sitemap></sitemapindex>"
+    )
+    pairs = ab.parse_sitemap_urls(
+        text, since=None, until=ac.parse_iso_date("2022-11-01"),
+    )
+    assert [u for u, _ in pairs] == ["https://x.substack.com/sitemap_posts.xml"]
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")

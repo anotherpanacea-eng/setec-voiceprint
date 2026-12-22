@@ -204,6 +204,10 @@ def _walk_signals(audit: dict[str, Any]) -> dict[str, float]:
     The keys mirror the ``signal_path`` registry in
     variance_audit (``tier1.sentence_length.burstiness_B`` etc.)
     so a snapshot reads the same paths a calibration step would.
+    Tier 1 keys keep their historical unprefixed form; Tier 2 and
+    Tier 3 keys carry their tier. Per-bigram POS counts are left out:
+    rare bigrams come and go with any retagging, and the entropy and
+    totals beside them already move when the tagging does.
     """
     out: dict[str, float] = {}
     tier1 = audit.get("tier1", {})
@@ -211,11 +215,15 @@ def _walk_signals(audit: dict[str, Any]) -> dict[str, float]:
     def _walk(prefix: str, node: Any) -> None:
         if isinstance(node, dict):
             for k, v in node.items():
+                if prefix == "tier2.pos_bigrams" and k in ("top_20", "counts"):
+                    continue
                 _walk(f"{prefix}.{k}" if prefix else k, v)
         elif isinstance(node, (int, float)) and not isinstance(node, bool):
             out[prefix] = float(node)
 
     _walk("", tier1)
+    for tier in ("tier2", "tier3"):
+        _walk(tier, audit.get(tier) or {})
     return out
 
 

@@ -116,10 +116,15 @@ def edit_distance_ratio(original: str, rewrite: str) -> float:
     0.0 == identical; 1.0 == maximally different. We use difflib's similarity
     ratio (stdlib, deterministic) and report 1 - ratio so that *higher means
     more changed*, matching the Raidar intuition (high distance ⇒ more
-    human-like)."""
+    human-like).
+
+    ``autojunk`` is off: difflib's default ignores common characters once the
+    text reaches 200 characters, which reports light edits as heavy ones."""
     if not original and not rewrite:
         return 0.0
-    sim = difflib.SequenceMatcher(None, original, rewrite).ratio()
+    sim = difflib.SequenceMatcher(
+        None, original, rewrite, autojunk=False,
+    ).ratio()
     return round(1.0 - sim, 6)
 
 
@@ -202,7 +207,7 @@ def audit_rewriting_invariance(
             "rewrite_prompt": prompt_template,
             "prompt_fingerprint_sha256": prompt_fingerprint(prompt_template),
             "distance_metrics": [
-                "edit_distance (1 - difflib char-ratio)",
+                "edit_distance (1 - difflib char-ratio, autojunk off)",
                 "token_overlap_distance (1 - Jaccard over token sets)",
             ],
             "computed_at": utc_now(),
@@ -258,6 +263,12 @@ def _api_rewrite_fn(model: str, *, prompt_template: str = REWRITE_PROMPT,
             raise RewriteError(
                 f"anthropic rewrite call failed (trial {trial}): {exc}"
             ) from exc
+        if getattr(msg, "stop_reason", None) == "max_tokens":
+            raise RewriteError(
+                f"rewrite stopped at the {max_tokens}-token output cap "
+                f"(trial {trial}), so its distance would measure the cut and "
+                "not the edit; audit a shorter passage."
+            )
         return "".join(
             block.text
             for block in msg.content
