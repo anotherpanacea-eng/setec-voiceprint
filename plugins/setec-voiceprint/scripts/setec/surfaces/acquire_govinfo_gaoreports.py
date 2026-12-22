@@ -118,7 +118,8 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_govinfo_gaoreports"
-SCRAPER_VERSION = "1.3"
+# 1.4: page-seam reflow, and page footers with OCR-spaced report numbers.
+SCRAPER_VERSION = "1.4"
 
 GOVINFO_API_BASE = "https://api.govinfo.gov"
 GOVINFO_API_HOST = "api.govinfo.gov"
@@ -617,8 +618,9 @@ def pdf_text(data: bytes) -> str:
 _PAGE_MARK = "\x00GAO-PAGE\x00"
 _FOLIO = r"(?:\d+|[ivxlcdm]+)"
 _PAGE_ONLY_RE = re.compile(r"(?i)^[\[(]?\s*page\s+" + _FOLIO + r"\s*[\])]?$")
-_PAGE_FOOTER_RE = re.compile(r"(?i)^page\s+" + _FOLIO + r"\s+GAO[-/]\S+.*$")
-_FOOTER_PAGE_LAST_RE = re.compile(r"(?i)^GAO[-/]\S+.*\bpage\s+" + _FOLIO + r"$")
+# OCR text can space the report number out ("GAO- 01- 18").
+_PAGE_FOOTER_RE = re.compile(r"(?i)^page\s+" + _FOLIO + r"\s+GAO[-/]\s?\S+.*$")
+_FOOTER_PAGE_LAST_RE = re.compile(r"(?i)^GAO[-/]\s?\S+.*\bpage\s+" + _FOLIO + r"$")
 _BARE_NUMBER_RE = re.compile(r"(?i)^GAO[-/][A-Z0-9][A-Z0-9/.\-]*$")
 _FILE_NUMBER_RE = re.compile(r"^B-\d{5,6}(?:\.\d+)?$")
 _GAO_NUMBER_PREFIX_RE = re.compile(r"(?i)^GAO[-/](?:\d|[A-Z]+-\d|T-)")

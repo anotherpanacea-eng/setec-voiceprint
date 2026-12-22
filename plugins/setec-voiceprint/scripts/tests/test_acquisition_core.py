@@ -485,6 +485,8 @@ def test_paragraph_qc_separates_headings_and_list_items():
         "paragraphs": 6,
         "headings": 2,
         "list_items": 1,
+        "non_prose": 0,
+        "body_paragraphs": 3,
         "without_terminal_punctuation": 1,
         "longest_paragraph_words": 5,
     }

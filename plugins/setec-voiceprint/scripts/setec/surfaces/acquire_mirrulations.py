@@ -120,7 +120,9 @@ TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_mirrulations"
 # 1.3: reflowed text (content hashes differ from 1.2 for the same object),
 # content filters, and standard-mode date_written.
-SCRAPER_VERSION = "1.3"
+# 1.4: page-seam reflow, control characters and unmapped glyphs stripped,
+# cover-sheet and email-client wrappers and more attached publications skipped.
+SCRAPER_VERSION = "1.4"
 
 METADATA_MAX_BYTES = 2 * 1024 * 1024
 _METADATA_REASONS = frozenset({
@@ -595,8 +597,11 @@ def date_written_from_metadata(
 # ---- Content filters ----------------------------------------------
 
 _EMAIL_ADDRESS_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-_EMAIL_HEADER_RE = re.compile(r"^\s*(From|Sent|To|Cc|Subject|Date)\s*:", re.IGNORECASE)
 _EMAIL_HEADER_WINDOW = 40  # non-blank lines inspected at the top
+_EMAIL_HEADER_RE = re.compile(
+    r"^\s*(From|Sent|To|Cc|Subject|Date|Attachments)\s*:", re.IGNORECASE,
+)
+_CLOCK_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp]\.?[Mm]\.?)?(?=\W|$)")
 _PUBLICATION_SIGNALS = {
     "copyright": re.compile(
         r"(?:©|\(c\)|\bcopyright\b)\s*(?:\d{4}|by\b)|\ball rights reserved\b",
@@ -615,6 +620,36 @@ _PAPER_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 _OPENING_CHARS = 3000
+# Signals read in the opening only: a report's or article's front matter.
+_OPENING_PUBLICATION_SIGNALS = {
+    "prepared_by": re.compile(r"(?im)^\s*Prepared (?:by|for)\b"),
+    "byline": re.compile(r"(?m)^\s*By:?\s+[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){1,3}\s*(?:,|$)"),
+    "article_type": re.compile(
+        r"(?im)^\s*(?:Original (?:Paper|Article)|Research (?:Article|Paper)|Review Article"
+        r"|Executive Summary|Table of Contents)\s*$"
+    ),
+    "statute": re.compile(r"(?m)^\s*(?:Public Law \d+|An Act$|\d+ STAT\. \d+)"),
+    "report_label": re.compile(
+        r"(?i)\b(?:final|technical|annual|research|staff|issue) report\b|\bfact sheet\b"
+        r"|\bpolicy brief\b|\bissue brief\b"
+    ),
+}
+# Signals counted over the whole text: the apparatus of a study.
+_COUNTED_PUBLICATION_SIGNALS = {
+    "et_al_citations": (re.compile(r"\bet al\.?"), 5),
+    "figure_table_captions": (re.compile(r"(?m)^\s*(?:Figure|Table|Exhibit|Chart)\s+\d+"), 3),
+}
+# A text needs this many words before the absence of comment language
+# means anything; a shorter one is left to the word floor.
+_NO_COMMENT_LANGUAGE_MIN_WORDS = 100
+# Language a comment uses somewhere: the rule, the proposal, the docket, the
+# agency's request, or a stance on them. Its absence from the whole text
+# marks an attachment that is not a comment.
+_COMMENT_LANGUAGE_RE = re.compile(
+    r"\bcomment|\bpropos(?:ed|al|als|e|es)\b|\brule(?:s|making)?\b|\bdocket\b|\bNPRM\b"
+    r"|\bregulat(?:ion|ions|ory|e|es|ed)\b|\b(?:urge|oppose|recommend)s?\b",
+    re.IGNORECASE,
+)
 _COMMENT_MARKER_RE = re.compile(
     r"\bdocket\b|\bproposed (?:rule|rulemaking)\b|\bnotice of proposed\b"
     r"|\bcomments? (?:on|regarding|in response)\b"
@@ -639,6 +674,7 @@ def email_wrapper_headers(text: str) -> list[str]:
     lines = [ln for ln in text.splitlines() if ln.strip()][:_EMAIL_HEADER_WINDOW]
     names: set[str] = set()
     addressed: set[str] = set()
+    dated_with_time = False
     for ln in lines:
         m = _EMAIL_HEADER_RE.match(ln)
         if m:
@@ -646,11 +682,44 @@ def email_wrapper_headers(text: str) -> list[str]:
             names.add(name)
             if _EMAIL_ADDRESS_RE.search(ln):
                 addressed.add(name)
+            if name in ("Date", "Sent") and _CLOCK_TIME_RE.search(ln):
+                dated_with_time = True
     if "From" not in names:
         return []
     if ("Sent" in names and len(names) >= 3) or {"From", "To"} <= addressed:
         return sorted(names)
+    # An email client's header block: a Date line stamped with a clock time
+    # beside To or Subject. A memo dates itself without a time, whatever
+    # address its From line carries. A printout that also lists Cc or
+    # Attachments is a client header outright.
+    if dated_with_time and names & {"To", "Subject"}:
+        return sorted(names)
+    if names & {"Cc", "Attachments"} and len(names) >= 4:
+        return sorted(names)
     return []
+
+
+# A regulations.gov web-form cover sheet: the submission's tracking fields
+# and the form's "Submitter Information" block. Field labels only; two of
+# them in the opening mark the cover sheet.
+_COVER_SHEET_FIELDS = {
+    "submitter_information": re.compile(r"(?im)^\s*Submitter Information\s*$"),
+    "tracking_number": re.compile(r"(?im)^\s*Tracking No\.?\s*:?\s*\S"),
+    "submission_type": re.compile(r"(?im)^\s*Submission Type\s*:"),
+    "comments_due": re.compile(r"(?im)^\s*Comments Due\s*:"),
+    "status_pending_post": re.compile(r"(?im)^\s*Status\s*:\s*Pending_Post\b"),
+    "comment_on": re.compile(r"(?im)^\s*Comment On\s*:"),
+    "received_date": re.compile(r"(?im)^\s*Received\s*:\s*\w+\s+\d{1,2},\s*\d{4}"),
+}
+_COVER_SHEET_MIN_FIELDS = 2
+
+
+def web_form_cover_fields(text: str) -> list[str]:
+    """Field names when the text opens as a regulations.gov web-form cover
+    sheet (the submission's tracking and submitter fields), else ``[]``."""
+    opening = text[:_OPENING_CHARS]
+    fields = sorted(name for name, rx in _COVER_SHEET_FIELDS.items() if rx.search(opening))
+    return fields if len(fields) >= _COVER_SHEET_MIN_FIELDS else []
 
 
 def prior_publication_signals(text: str) -> list[str]:
@@ -661,7 +730,16 @@ def prior_publication_signals(text: str) -> list[str]:
     opening = text[:_OPENING_CHARS]
     if _COMMENT_MARKER_RE.search(opening):
         return []
+    if (len(re.findall(r"[A-Za-z]{2,}", text)) >= _NO_COMMENT_LANGUAGE_MIN_WORDS
+            and not _COMMENT_LANGUAGE_RE.search(text)):
+        # Nothing anywhere speaks to a rule, a proposal or the agency's
+        # request: an attached study, dataset, roster or statute.
+        return ["no_comment_language"]
     signals = [name for name, rx in _PUBLICATION_SIGNALS.items() if rx.search(text)]
+    signals += [name for name, rx in _OPENING_PUBLICATION_SIGNALS.items() if rx.search(opening)]
+    for name, (rx, least) in _COUNTED_PUBLICATION_SIGNALS.items():
+        if len(rx.findall(text)) >= least:
+            signals.append(name)
     if _PAPER_LABEL_RE.search(opening[:2000]):
         signals.append("paper_label")
     return sorted(signals) if len(signals) >= 2 else []
@@ -690,6 +768,19 @@ def discover_items(
             yield ItemMeta(locator=key, title=_title_from_key(key))
 
 
+# Control characters pdfminer can leave in its text (NUL above all), kept
+# out of the written text: tab, newline, carriage return and form feed stay.
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
+# pdfminer's placeholder for a glyph with no Unicode mapping: "(cid:9)".
+_UNMAPPED_GLYPH_RE = re.compile(r"\(cid:\d+\)")
+
+
+def clean_extracted_text(text: str) -> str:
+    """The decoded object text without control characters (NUL bytes
+    break downstream readers) or pdfminer's unmapped-glyph placeholders."""
+    return _UNMAPPED_GLYPH_RE.sub("", _CONTROL_CHARS_RE.sub("", text))
+
+
 def extract_one(
     item: ItemMeta, options: ProcessOptions, store: ObjectStore,
 ) -> tuple[str, str, str, _dt.date | None]:
@@ -700,7 +791,7 @@ def extract_one(
     data = store.get_bytes(item.locator)
     if not data:
         return "", "", "", None
-    text = data.decode("utf-8", "replace")
+    text = clean_extracted_text(data.decode("utf-8", "replace"))
     if not text.strip():
         return "", "", "", None
     date = None
@@ -885,8 +976,13 @@ def process_one_item(
         # Content filters. Details name matched signals only, never text.
         flags: list[tuple[str, str]] = []
         headers = email_wrapper_headers(body_text)
+        cover = web_form_cover_fields(body_text)
         if headers:
             flags.append(("email-wrapper", "headers=" + ",".join(headers)))
+        elif cover:
+            # A regulations.gov web-form cover sheet wraps the comment the
+            # same way a forwarded email does, with the submitter's details.
+            flags.append(("email-wrapper", "cover-sheet-fields=" + ",".join(cover)))
         signals = prior_publication_signals(body_text)
         if signals:
             flags.append(("likely-prior-publication", "signals=" + ",".join(signals)))
