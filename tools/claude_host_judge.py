@@ -7,7 +7,8 @@ The `agent_host` judge backend writes a request to stdin and reads the judgment
 from stdout (specs/35-host-delegated-judge.md). This command passes the request to
 `claude -p` with the named model, no tools, no MCP servers and no customizations,
 and prints the reply only when it is one complete JSON object. Anything else exits
-non-zero with nothing on stdout, so a bad reply can never be stored as labels.
+non-zero with nothing on stdout, so a bad reply can never be stored as labels. One
+slip is repaired: a label word written without its quotes. The receipt counts these.
 
 A reply that hits the output limit needs care. Claude Code then asks the model to
 carry on, and its final `result` may hold only the last piece, with `is_error`
@@ -52,6 +53,9 @@ COMMAND_ENV = "SETEC_CLAUDE_COMMAND"
 # A full id names one model. An alias ("sonnet") moves when a new model ships.
 _FULL_MODEL_ID = re.compile(r"claude-[a-z0-9]+(?:-[a-z0-9]+)*-\d[a-z0-9-]*")
 _LIMIT_TEXT = re.compile(r"(?i)\bhit your\b[^\n]{0,40}\blimit\b|\busage limit\b|\busage credits\b")
+# A label from a closed list that the model wrote without quotes: `"role":support,`.
+_BARE_LABEL = re.compile(
+    r'("(?:role|mode|guard_strength|objection_strength)"\s*:\s*)(?!(?:null|true|false)\b)([a-z][a-z_-]*)(?=\s*[,}])')
 _DROP_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_")
 _DROP_NAMES = {"CLAUDECODE", "CLAUDE_EFFORT", "MAX_THINKING_TOKENS"}
 _KEEP_NAMES = {"CLAUDE_CODE_OAUTH_TOKEN"}  # a subscription sign-in for headless machines
@@ -212,21 +216,32 @@ def read_reply(stream: str, *, model: str, receipt: dict[str, Any]) -> dict[str,
         raise JudgeStop("wrong_model", f"asked for {model}, answered by {message['model']}")
     if result.get("stop_reason") != "end_turn":
         raise JudgeStop("unfinished", f"the model stopped with {result.get('stop_reason')!r}")
-    return parse_object(message["text"])
+    judgment, receipt["labels_quoted"] = parse_object(message["text"])
+    return judgment
 
 
-def parse_object(text: str) -> dict[str, Any]:
-    """``text`` as one JSON object, bare or in one code fence. No repair."""
+def parse_object(text: str) -> tuple[dict[str, Any], int]:
+    """``text`` as one JSON object, bare or in one code fence, and the labels repaired.
+
+    One repair, tried only when the text does not parse: put quotes around a bare label
+    word. The word itself is never changed. Anything else that is broken is refused.
+    """
     body = text.strip()
     fence = re.fullmatch(r"```(?:json)?\s*\n(.*)\n\s*```", body, re.DOTALL)
+    body = fence.group(1) if fence else body
+    quoted = 0
     try:
-        value = json.loads(fence.group(1) if fence else body)
+        try:
+            value = json.loads(body)
+        except ValueError:
+            repaired, quoted = _BARE_LABEL.subn(r'\1"\2"', body)
+            value = json.loads(repaired)
     except ValueError as exc:
         where = getattr(exc, "pos", "?")
         raise JudgeStop("malformed_json", f"the reply is not valid JSON (at character {where})") from None
     if not isinstance(value, dict):
         raise JudgeStop("malformed_json", "the reply is JSON but not an object")
-    return value
+    return value, quoted
 
 
 def main(argv: list[str] | None = None) -> int:

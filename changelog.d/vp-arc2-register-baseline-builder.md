@@ -7,7 +7,8 @@ skips finished documents when run again and stops cleanly at a usage limit.
 `tools/claude_host_judge.py` is a `SETEC_HOST_JUDGE_CMD` command for Claude Code:
 one call with a named model and no tools, a receipt with the model, date and
 settings, and a loud failure when a reply is cut off, continued, malformed or
-from another model. `tools/build_register_baseline.py` computes the mean, SD,
+from another model. It repairs one slip, a label word written without quotes, and
+counts the repairs in the receipt. `tools/build_register_baseline.py` computes the mean, SD,
 10th-90th percentile band and n from the build side only, runs seven fixed
 checks, and writes operator-local YAML with a one-page result. A genre that fails
 any check is written provisional, and the band stays uncalibrated.

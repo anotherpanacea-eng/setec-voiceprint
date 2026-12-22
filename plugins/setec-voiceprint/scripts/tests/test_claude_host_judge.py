@@ -159,6 +159,28 @@ def test_one_code_fence_is_accepted(ask):
     assert json.loads(done.stdout) == json.loads(REPLY)
 
 
+def test_a_label_without_quotes_is_quoted_and_counted(ask):
+    good = json.dumps({"paragraphs": [
+        {"index": 0, "role": "support", "mode": "argumentation", "guard_strength": "weak",
+         "claim_ref": "c1", "objection_strength": None}]})
+    slipped = good.replace('"weak"', "weak").replace('"support"', "support")
+    done, receipt, _ = ask([init(), message(slipped), result()])
+    assert json.loads(done.stdout) == json.loads(good)
+    assert (receipt["outcome"], receipt["labels_quoted"]) == ("judged", 2)
+    done, receipt, _ = ask([init(), message(good), result()])
+    assert (json.loads(done.stdout), receipt["labels_quoted"]) == (json.loads(good), 0)
+
+
+@pytest.mark.parametrize("broken", [
+    '{"paragraphs": [{"index": 0, "role": support, "claim_ref": c1}]}',
+    '{"paragraphs": [{"index": 0, "role": support',
+    '{"paragraphs": [{"index": 0, "role": support or proposal}]}',
+])
+def test_any_other_slip_is_still_refused(ask, broken):
+    done, receipt, _ = ask([init(), message(broken), result()])
+    assert (done.returncode, done.stdout, receipt["outcome"]) == (1, "", "malformed_json")
+
+
 def test_a_call_that_hangs_is_stopped(ask):
     done, receipt, _ = ask([init(), message(REPLY), result()], sleep=30, args=["--timeout", "3"])
     assert (done.returncode, done.stdout, receipt["outcome"]) == (1, "", "timeout")
