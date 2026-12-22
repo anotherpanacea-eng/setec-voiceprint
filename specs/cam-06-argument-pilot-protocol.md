@@ -10,15 +10,17 @@
 - **Fleet card:** CAM-06 (argumentative-corpus activation). The cohort's identities, the
   supply records and the owner's decision wording live in a private run plan and are not repeated
   here.
-- **Calibration authority:** [`specs/argscope-calibration.md`](argscope-calibration.md) (merged
-  in #905). CAM-06 is its rung **P**. That spec replaces "the run plan plus #438" as calibration
-  authority; this protocol applies its §3.2 label-QC report and §3.3 audit sample to the pilot.
+- **Calibration authority:** [`specs/argscope-calibration.md`](argscope-calibration.md), merged
+  as a draft in #905. CAM-06 is its rung **P**, and this protocol applies its §3.2 label-QC report
+  and §3.3 audit sample to the pilot. Adopting it as the replacement authority is its §8
+  decision 1, still open; until then the owner's 2026-12-15 stand-in (the private run plan plus
+  #438) holds for the pilot (§16).
 - **Record contract:** voiceprint issue #438 and the two landed Arc 2 modules,
   `setec.core.argument_annotation_contract` and `setec.core.argument_descriptive_report`. Where
   this text and those modules disagree, the modules win and this text is corrected.
 - **Producers:** the records are written by the CAM-06 producer functions, specified separately
-  (`cam-06-argument-pilot-producers`, drafted, not yet filed or built). Labeling cannot start
-  until they land (§14).
+  (`cam-06-argument-pilot-producers`, drafted, not yet filed or built). They are needed from the
+  instrument-fit trial onward, so nothing in §10 starts until they land (§14).
 - **Tier:** research protocol. **GPU:** no. **License decision:** N/A.
 - **Base commit:** `origin/main` at `18391c1c`.
 
@@ -64,7 +66,8 @@ annotation. §16 lists what each needs.
 | Operator | the agent seat that segments works, runs the labelers and assembles records | run log |
 
 No role changes after the protocol freeze: the protocol record binds the reviewer ids and every
-label run binds the protocol.
+label run binds the protocol. The builder does not check who signed a source review, so the
+sole-signer rule (§5) is procedural, kept by the operator and visible in the source reviews.
 
 ## §4 Works
 
@@ -75,9 +78,10 @@ label run binds the protocol.
 - **Groups.** Works that share a report family, hearing, agency or author are recorded as groups
   (`author`, `hearing`, `agency`). Group counts describe dependence; they never support an
   independence claim.
-- **Stop rule.** If fewer than six works in a population pass admission (§5), record the
-  shortfall and stop that population. No substitution: the cohort ruling covers these documents
-  as they stand, so a replacement needs a new ruling.
+- **Stop rule.** If fewer than six works in a population pass admission (§5) or the context-fit
+  pre-check (§8), record the shortfall and stop that population: it is frozen declared and empty,
+  like a no-go population (§9). No substitution: the cohort ruling covers these documents as they
+  stand, so a replacement needs a new ruling.
 
 ## §5 Admission (gate G1)
 
@@ -107,7 +111,8 @@ dispositions (`admitted_for_declared_pilot`, `reviewed_whole_work_map`).
   reads as a paragraph; otherwise the list is one node. The operator records which rule applied.
 - Footnotes and endnotes are `boundary` nodes. They are not labeled.
 - The owner reviews the block map as part of admission (§5); a map changed after admission needs
-  a new source review.
+  a new source review. A map corrected at admission may differ from the one the instrument-fit
+  trial used; the trial notes say so, and only the admitted map is labeled.
 
 ## §7 Rubric
 
@@ -157,14 +162,21 @@ abstain.
   `{"paragraphs": [{"index": i, "role": r, "mode": m}, ...]}` with role `"none"` for an
   abstention. The template's measures are not comparable with the public-debate paper anchors or
   with the default `argument_judge` prompt (calibration spec §4).
-- **Context fit.** Each labeler sees the whole work in one context. Before a run, the operator
-  checks that the rendered prompt fits the labeler's context limit and records the check in the
-  run's context evidence. A work that does not fit is not truncated: the population records the
-  shortfall (§4 stop rule).
+- **Context fit.** Each labeler sees the whole work in one context, never truncated. Before the
+  cohort freeze the operator pre-checks every work's rendered prompt against both labelers'
+  context limits; a work that does not fit is left out of the cohort and counts toward the §4 stop
+  rule. At run time the check is repeated and recorded in the run's context evidence (the builder
+  requires that check after both freezes). A frozen work cannot be dropped later, because the
+  cohort needs an adjudication for every work.
 - **One run per labeler per work**, started after both freezes (§10) and the annotation-start
-  ruling. A transport failure (timeout, HTTP error, empty response, refusal) is recorded with a
-  failure record and may be retried once; both attempts are kept. A parsed response with bad
-  fields is not re-run: the parser's failure states go forward to adjudication.
+  ruling. A transport failure (timeout, HTTP error, empty response, refusal) may be retried once.
+  Only the final attempt is bound as the label run; the builder takes exactly two runs per
+  adjudication and refuses unused artifacts, so a superseded attempt stays in private custody
+  outside the artifact map, noted in the run log. If the retry also fails, its failure record is
+  the run. A parsed response with bad fields is not re-run: the parser's failure states go forward
+  to adjudication.
+- An adjudication lists its two label runs in the order of the protocol's `labelers` entries,
+  because the builder pairs them by position.
 - Raw responses, rendered prompts and parse diagnostics are kept byte for byte in private
   custody.
 
@@ -172,8 +184,12 @@ abstain.
 
 - Before the cohort freeze, the operator runs the draft template with one of the two labelers on
   two works per population.
-- The owner reads the result and makes a go or no-go per population. The question is whether
-  labeling the population is worth the effort, not whether the labels are right.
+- The operator reads the unit-level output. The owner receives a summary per population with no
+  unit labels (parse success, share of units assigned, abstention share, context fit, failures,
+  and any rubric cases the operator found unclear) and makes a go or no-go. The question is whether
+  labeling the population is worth the effort, not whether the labels are right. Keeping unit
+  labels away from the owner keeps the owner eligible as the blind audit reader (§11); if the
+  audit reader does see trial output, the trial works are left out of that reader's audit draw.
 - The trial works stay in the cohort and the count. The protocol's `independence_note` and the
   write-up say the template was tried on them first.
 - If the trial changes the template or the rubric, decision 9 is re-approved for the changed
@@ -181,19 +197,28 @@ abstain.
 - A no-go population is frozen declared and empty: it appears in the cohort with no works, its
   applicability record lists no adjudications, and no labeling is spent on it.
 
-## §10 Freeze order
+## §10 Order of work
 
-1. Decision 9 approves the rubric, adjudication rule, applicability form and prompt template.
-2. Instrument-fit trial (§9); re-approval if anything changed.
-3. Admission (§5) for every work.
-4. **Cohort freeze:** the cohort record, `frozen_at` after every source review.
-5. **Protocol freeze:** the approved texts, both reviewer ids, two labeler entries (identity,
+1. **Producers merged** (§14).
+2. **Decision 9** approves the rubric, adjudication rule, applicability form and prompt template,
+   and answers the open items in §16.
+3. **Segmentation** of every work (§6) and the **context-fit pre-check** (§8).
+4. **Instrument-fit trial** (§9); re-approval under decision 9 if any text changed.
+5. **Admission** (§5) for every work.
+6. **Cohort freeze:** the cohort record, `frozen_at` after every source review. Stopped and no-go
+   populations are declared with no works.
+7. **Protocol freeze:** the approved texts, both reviewer ids, two labeler entries (identity,
    settings, template, parser identity), `independence_basis`, and an `independence_note` naming
-   the two families and routes. The audit-sample seed is written into the adjudication rule
-   document, which the protocol binds by hash.
-6. Decision 10: the annotation-start ruling.
-7. Audit-sample draw (§11), before any labels are read.
-8. Label runs, adjudication, applicability, reports.
+   the two families and routes. The audit-sample seed and size are written into the adjudication
+   rule document, which the protocol binds by hash.
+8. **Decision 10:** the annotation-start ruling.
+9. **Label runs:** two per work, one per labeler.
+10. **Audit draw** (§11): after the label runs and before any adjudication drafting, made
+    mechanically by the private glue so no person reads labels first.
+11. **Audit reading**, per population, finished before its adjudication material is shown to the
+    reader.
+12. **Adjudication** (§12), then **applicability** (§13), then the descriptive and label-QC reports
+    (§15).
 
 A change to any frozen text after labels exist voids the pilot's label-QC numbers; the pilot may
 still report descriptively, and says so.
@@ -204,9 +229,12 @@ Per calibration spec §3.3, applied to the pilot:
 
 - **Eligible units, per field:** units where both labelers assigned the same value. Abstained,
   pending or failed units are never eligible.
-- **Draw:** a seeded random draw of 30 units per population and field, or every eligible unit if
-  fewer, made after labeling and before the adjudication drafter or the owner sees any labels.
-  The seed is fixed in the adjudication rule before the protocol freeze.
+- **Draw:** a seeded random draw of 30 units per population and field (the size is calibration
+  spec §8 decision 3, still open), or every eligible unit if fewer. The glue makes it after the
+  label runs and before the adjudication drafter or the owner sees any labels. The seed and size
+  are fixed in the adjudication rule before the protocol freeze.
+- **Worksheet:** for each sampled unit, the unit's text with its neighboring units for context and
+  the field's definitions. No labeler answer, label count or agreement flag appears on it.
 - **Reader:** the human named at decision 9 labels the sampled field blind, and finishes a
   population's audit before seeing any of its adjudication material. A third model cannot be the
   reader.
@@ -221,19 +249,30 @@ Per owner ruling, 2026-12-15:
 - **Agreed units** (both labelers gave the same value for a field): the drafter writes the labelers'
   value and, as that field's justification, the fixed phrase
   `both labelers agree; adjudicator concurs`. The owner does not review agreed units. The audit
-  sample (§11) is the only check on them.
-- **Disagreements, abstention against a value, and parser failures:** the drafter lays out both
-  answers with a short reason for each, proposes a resolution, and the owner rules. The
-  justification records the ruling in one or two sentences, in the owner's words or the drafter's
-  summary of them.
+  sample (§11) is the only check on them. The ruling allows a fixed agree phrase; this wording is
+  the one the run plan proposed, and decision 9 approves it or replaces it (for example with
+  `both labelers agree; checked by audit sample`), since the owner does not actually concur unit
+  by unit.
+- **Both labelers abstained on the role** (`none` from both): treated as agreed. The drafter
+  records the abstention with the fixed phrase. Such units are not eligible for the audit sample,
+  and the label-QC report counts them separately. This is a protocol rule, approved at decision 9.
+- **Disagreements, including an abstention against a value:** the drafter lays out both answers
+  with a short reason for each, proposes a resolution, and the owner rules. The justification
+  records the ruling in one or two sentences, in the owner's words or the drafter's summary of
+  them.
+- **Parser or transport failures** (one or both labelers have no usable answer for a field): the
+  ruling names only labeler disagreements, so this protocol's own rule, approved at decision 9,
+  is that the drafter proposes a value or `adjudication_pending` with a reason, and the owner
+  rules as for a disagreement.
 - **Allowed final states:** an assigned value, a role abstention (`none`), or
   `adjudication_pending` with `insufficient_context` or `unresolved_interpretation`. A
   `missing_or_malformed` or `provider_failure` state never carries into the final annotation: the
   owner resolves it or leaves the field pending.
 - **Both justifications are non-empty for every unit.** Non-empty text does not show a good
   justification (#438); the label-QC report and the audit sample are the checks.
-- The adjudication rule document names the drafter, the fixed phrase and the audit seed. The final
-  annotation's `annotator_run_id` equals the adjudication id.
+- The adjudication rule document names the drafter, the fixed phrase and the audit seed and size.
+  The adjudication record's disposition is the fixed `completed_with_unresolved_preserved`, and
+  the final annotation's `annotator_run_id` equals the adjudication id.
 
 ## §13 Applicability form
 
@@ -248,16 +287,24 @@ drafter proposes a disposition with reasons; the owner signs.
 | `requires_separately_versioned_instrument` | the genre needs a different taxonomy or prompt, not an amended rubric |
 
 The reasons field is one string. It cites the label-QC report's coverage, abstention and
-disagreement figures for the population, and the G5 go or no-go reads the same report
-(calibration spec §7).
+disagreement figures for the population. That report also informs the post-labeling go or no-go
+on the instrument for each population. This is distinct from the G5 trial, which comes before
+labeling and has no label-QC report to read; calibration spec §7 says G5 reads it, which needs a
+correction there.
+
+A population frozen empty (stopped under §4 or a G5 no-go) still needs an applicability record:
+it takes `insufficiently_specified` with the reason "population stopped before labeling", naming
+the stop rule or the no-go. This is a protocol choice, approved at decision 9.
 
 ## §14 Prerequisites before labeling
 
-- The producer functions are merged, so every record is written by code the builder accepts.
-- The private glue (read files, render prompts, call or import labeler responses, print an
-  adjudication worksheet) exists in the operator's private workspace, outside every repository.
-- Decision 9, the instrument-fit trial, admission, both freezes and decision 10 are complete, in
-  §10's order.
+- The producer functions are merged before the instrument-fit trial (§10 step 1): the trial
+  renders prompts and parses responses with them, and admission and the cohort record are written
+  by them.
+- The private glue (read files, render prompts, call or import labeler responses, draw the audit
+  sample, print the audit and adjudication worksheets) exists in the operator's private workspace,
+  outside every repository.
+- Labeling starts only after §10 steps 1 to 8, in order.
 
 ## §15 Outputs and custody
 
@@ -284,10 +331,20 @@ disagreement figures for the population, and the G5 go or no-go reads the same r
 3. The applicability form (§13).
 4. The prompt template (§8), presented with a rendered example on a synthetic text.
 
-Decision 9 also needs these answers, which no ruling has settled yet:
+Decision 9 also approves these protocol choices, which go beyond the rulings: the segmentation
+conventions (§6: list items, footnotes, page breaks), how the audit draw is made and what the
+reader's worksheet shows (§11), the treatment of units where both labelers abstained, the routing
+of parser and transport failures to the owner (§12), and the applicability disposition for an
+empty population (§13).
+
+It also needs these answers, which no ruling has settled yet:
 
 - The two labelers: which models, from which families, by which routes.
 - The audit reader (§11; calibration spec §8 decision 2): the owner or a named human delegate.
+- The audit size (calibration spec §8 decision 3; recommended 30 units per field per population).
+- Whether `specs/argscope-calibration.md` is adopted as the calibration authority (its §8
+  decision 1), or the 2026-12-15 stand-in continues for the pilot.
+- The fixed agree phrase's exact wording (§12).
 - Confirmation that the owner is the applicability reviewer of record, signing agent drafts (§3).
 - Confirmation that §15's receipt rule (counts only) matches the 2026-12-15 explanation the
   owner approved.
