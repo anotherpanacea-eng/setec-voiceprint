@@ -281,8 +281,10 @@ def main() -> int:
              "from candidate scoring.",
     )
     parser.add_argument(
-        "--top-per-chapter", type=int, default=10,
-        help="Top distinctive words per chapter (default 10).",
+        "--top-per-chapter", type=int, default=None,
+        help="Top distinctive words to list per chapter. The Markdown "
+             "report lists 10 by default; --json lists every candidate "
+             "unless this is given.",
     )
     parser.add_argument(
         "--min-count", type=int, default=3,
@@ -359,13 +361,20 @@ def main() -> int:
     )
 
     if args.json:
+        if args.top_per_chapter is not None:
+            for ch in result["chapters"]:
+                ch["n_candidates"] = len(ch["candidates"])
+                ch["candidates"] = ch["candidates"][:args.top_per_chapter]
         payload = build_audit_payload(
             result,
             target_path=args.manuscript or args.chapter_dir,
         )
         output = json.dumps(payload, indent=2, default=str)
     else:
-        output = render_report(result, top_per_chapter=args.top_per_chapter)
+        output = render_report(
+            result,
+            top_per_chapter=10 if args.top_per_chapter is None else args.top_per_chapter,
+        )
 
     if args.out:
         Path(args.out).write_text(output, encoding="utf-8")

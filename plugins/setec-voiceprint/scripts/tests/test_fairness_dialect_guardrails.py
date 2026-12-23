@@ -292,6 +292,16 @@ class TestCautionReport:
         assert rec["posture_cap"] != "revision_only"
         assert rec["refuses_evaluative_use"] is False
 
+    @pytest.mark.parametrize("backgrounds", [{"learner": 3}, {"native": 3}])
+    def test_single_condition_cap_agrees_with_the_overall_cap(self, backgrounds):
+        report = fdg.build_caution_report(
+            target_text=None,
+            declared_conditions=["nonnative_english"],
+            baseline_backgrounds=backgrounds,
+        )
+        flag = report["condition_flags"]["nonnative_english"]
+        assert flag["posture_cap"] == report["recommendation"]["posture_cap"]
+
     def test_dialect_always_caps(self):
         # No manifest mapping for dialect → always uncovered.
         report = fdg.build_caution_report(

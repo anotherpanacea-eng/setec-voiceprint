@@ -411,7 +411,7 @@ class ConditionFlag:
     source: str  # "declared" / "detected" / "absent"
     baseline_covered: bool = False
     evidence: dict[str, Any] = field(default_factory=dict)
-    posture_cap: str = "revision_only"  # default for any active condition
+    posture_cap: str = "revision_only"  # exploratory_comparison when covered
 
 
 def _build_condition_flags(
@@ -437,14 +437,16 @@ def _build_condition_flags(
                 evidence = evid
         if source == "absent":
             continue
+        covered = baseline_covers_condition(key, baseline_backgrounds)
         flags[key] = ConditionFlag(
             name=key,
             description=description,
             source=source,
-            baseline_covered=baseline_covers_condition(
-                key, baseline_backgrounds,
-            ),
+            baseline_covered=covered,
             evidence=evidence,
+            posture_cap=(
+                "exploratory_comparison" if covered else "revision_only"
+            ),
         )
     return flags
 
@@ -847,8 +849,9 @@ def build_audit_payload(
         task_surface=TASK_SURFACE,
         licenses=(
             "Fairness and dialect-condition guardrails: flags "
-            "conditions (ESL / dialect / register / declared use "
-            "case) that affect how SETEC's stylometric outputs "
+            "conditions (such as nonnative English, dialect, "
+            "code-switching and speech-to-text) that affect how "
+            "SETEC's stylometric outputs "
             "should be interpreted, and the recommendations that "
             "follow from those conditions."
         ),
@@ -865,10 +868,11 @@ def build_audit_payload(
             "n_flags": len(report.get("condition_flags") or {}),
         },
         additional_caveats=[
-            "Condition flags are heuristic. The interaction matrix "
-            "between conditions (e.g., ESL × dialect × forensic-"
-            "adjacent use case) is conservative; treat the "
-            "overall recommendation as a discipline cue.",
+            "Condition flags are heuristic. The overall recommendation "
+            "depends only on whether every flagged condition has "
+            "matching baseline entries; conditions are not weighed "
+            "against each other, and the declared use case is recorded "
+            "without changing the result.",
         ],
     )
     metadata_keys = {"task_surface", "tool", "version"}
