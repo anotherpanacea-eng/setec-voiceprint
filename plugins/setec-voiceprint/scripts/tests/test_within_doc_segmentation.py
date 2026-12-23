@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -36,6 +37,8 @@ import pytest
 
 import within_doc_segmentation as w  # noqa: E402
 from variance_audit import _WORD_RE  # noqa: E402
+
+_SCRIPTS = Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------------------
 # Shared test infrastructure
@@ -1201,3 +1204,33 @@ class TestZeroMadUnscaledBandRegression:
                     f"Zero-MAD spike {spike} produced band {b['band']!r}; "
                     "must be 'unscaled' (collapsed-threshold marked_shift is unreachable)"
                 )
+
+
+@pytest.mark.parametrize("flag", ["--stride-sentences", "--window-sentences"])
+def test_zero_stride_or_window_is_refused(tmp_path, flag):
+    inp = tmp_path / "t.txt"
+    inp.write_text(_TWO_REGISTER_TEXT * 3, encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; import within_doc_segmentation as w; sys.exit(w.main(sys.argv[1:]))",
+         str(inp), flag, "0", "--json"],
+        cwd=_SCRIPTS, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        encoding="utf-8", timeout=60,
+    )
+    env = json.loads(proc.stdout)
+    assert env["available"] is False
+    assert env["reason_category"] == "bad_input"
+    assert "at least 1" in env["reason"]
+
+
+def test_boundary_on_a_short_final_window_carries_a_warning(tmp_path):
+    essay = _SCRIPTS / "test_data" / "federalist_oracle"
+    text = next(essay.rglob("*federalist_10*.txt")).read_text(encoding="utf-8")
+    env = w.compose_envelope(text, "essay.txt")
+    results = env["results"]
+    last = results["boundaries"][-1]
+    assert last["between_windows"][1] == results["n_windows"] - 1
+    assert any(str(last["char_offset"]) in warning for warning in env["warnings"])
+    # One-sentence windows are never short.
+    full = w.compose_envelope(text, "essay.txt", window_sentences=1, stride_sentences=1)
+    assert not full["warnings"]

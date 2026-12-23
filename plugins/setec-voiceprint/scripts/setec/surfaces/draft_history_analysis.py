@@ -40,7 +40,8 @@ Output (per-version per-signal trajectory):
     signal moved most sharply.
   - **Per-signal narrative**: a heuristic verdict per signal
     (``stable_throughout`` / ``gradual_drift`` / ``sudden_shift``
-    / ``restored_after_drift``), based on the trajectory shape.
+    / ``restored_after_drift`` / ``mixed_direction``), based on the
+    trajectory shape.
 
 Pairs naturally with `known_editor_profile` (which compares a
 single new pair against a learned editor profile). Draft-history
@@ -215,14 +216,16 @@ def _classify_trajectory_verdict(
 
     Verdicts:
       - ``stable_throughout`` — every delta within ±noise_floor.
-      - ``gradual_drift`` — deltas of consistent sign with
-        cumulative absolute movement above the floor, AND no
-        single delta dominating (>= 2× the average notable delta).
+      - ``gradual_drift`` — the deltas outside the floor share a
+        sign and no single delta dominates.
       - ``sudden_shift`` — one delta dominates (>= 2× the average
-        absolute delta), and that delta is outside the floor.
+        absolute delta; with only two deltas, >= 2× the other one),
+        and that delta is outside the floor.
       - ``restored_after_drift`` — net cumulative change within
         the floor BUT individual deltas exceed the floor with
         sign reversal (drift forward, restoration back).
+      - ``mixed_direction`` — deltas outside the floor point both
+        ways without cancelling out, and none dominates.
       - ``unknown`` — fewer than 2 deltas usable.
     """
     notable = [d for d in deltas if d is not None]
@@ -256,10 +259,15 @@ def _classify_trajectory_verdict(
     )
 
     # Identify dominant delta.
+    # With two deltas, a mean that includes the larger one can be half of it
+    # only when the other is exactly zero, so compare with the other one.
     max_abs = max(abs_deltas)
-    mean_abs = statistics.mean(abs_deltas)
+    if len(abs_deltas) == 2:
+        compared, compared_to = min(abs_deltas), "other |Δ|"
+    else:
+        compared, compared_to = statistics.mean(abs_deltas), "mean |Δ|"
     dominant = (
-        max_abs >= 2.0 * mean_abs
+        max_abs >= 2.0 * compared
         and max_abs > noise_floor
     )
 
@@ -277,10 +285,17 @@ def _classify_trajectory_verdict(
         return "restored_after_drift", notes
     if dominant:
         notes.append(
-            f"max |Δ|={max_abs:.4f} is {max_abs / mean_abs:.2f}× the "
-            f"mean |Δ|={mean_abs:.4f}; dominant pair shifts the trajectory."
+            f"max |Δ|={max_abs:.4f} against {compared_to}="
+            f"{compared:.4f}; dominant pair shifts the trajectory."
         )
         return "sudden_shift", notes
+    directions = {d > 0 for d in notable if abs(d) > noise_floor}
+    if len(directions) > 1:
+        notes.append(
+            f"deltas above floor {noise_floor:.4f} point both ways and "
+            f"leave a net change of {cumulative:.4f}."
+        )
+        return "mixed_direction", notes
     return "gradual_drift", []
 
 
@@ -403,6 +418,10 @@ def _summarize_trajectory(
         1 for t in trajectories.values()
         if t["verdict"] == "restored_after_drift"
     )
+    n_mixed = sum(
+        1 for t in trajectories.values()
+        if t["verdict"] == "mixed_direction"
+    )
     n_unknown = sum(
         1 for t in trajectories.values()
         if t["verdict"] == "unknown"
@@ -415,7 +434,10 @@ def _summarize_trajectory(
         label = t.get("inflection_pair_label")
         if label is None:
             continue
-        if t["verdict"] in {"sudden_shift", "gradual_drift", "restored_after_drift"}:
+        if t["verdict"] in {
+            "sudden_shift", "gradual_drift", "restored_after_drift",
+            "mixed_direction",
+        }:
             inflection_pair_counts[label] = (
                 inflection_pair_counts.get(label, 0) + 1
             )
@@ -433,6 +455,7 @@ def _summarize_trajectory(
         "n_gradual_drift": n_gradual,
         "n_sudden_shift": n_sudden,
         "n_restored_after_drift": n_restored,
+        "n_mixed_direction": n_mixed,
         "n_unknown": n_unknown,
         "dominant_inflection_pair": dominant_pair[0],
         "dominant_inflection_pair_signal_count": dominant_pair[1],
@@ -454,7 +477,8 @@ def _claim_license_dict(
             "version pair where the largest absolute delta "
             "occurred (the inflection point), and a per-signal "
             "verdict (stable_throughout / gradual_drift / "
-            "sudden_shift / restored_after_drift / unknown)."
+            "sudden_shift / restored_after_drift / "
+            "mixed_direction / unknown)."
         ),
         does_not_license=(
             "An authorship verdict at any version. The "
@@ -488,7 +512,8 @@ def _claim_license_dict(
             "noise band where signals overlap. Calibration-"
             "pending against labeled draft-history corpora.",
             "A `sudden_shift` verdict requires the dominant "
-            "delta to be ≥ 2× the mean absolute delta. With "
+            "delta to be ≥ 2× the mean absolute delta, or with "
+            "three versions ≥ 2× the other delta. With "
             "two versions (one pair), every notable change "
             "reads as `sudden_shift` by definition; the "
             "verdict's interpretive value scales with the "
@@ -511,6 +536,7 @@ _VERDICT_GLYPH = {
     "gradual_drift": "·",
     "sudden_shift": "✗",
     "restored_after_drift": "↺",
+    "mixed_direction": "↕",
     "unknown": "—",
 }
 
@@ -535,7 +561,8 @@ def render_report(report: dict[str, Any]) -> str:
         f"stable_throughout={summary.get('n_stable_throughout', 0)}, "
         f"gradual_drift={summary.get('n_gradual_drift', 0)}, "
         f"sudden_shift={summary.get('n_sudden_shift', 0)}, "
-        f"restored_after_drift={summary.get('n_restored_after_drift', 0)}",
+        f"restored_after_drift={summary.get('n_restored_after_drift', 0)}, "
+        f"mixed_direction={summary.get('n_mixed_direction', 0)}",
         "",
         "## Per-version word counts",
         "",
@@ -553,7 +580,8 @@ def render_report(report: dict[str, Any]) -> str:
     lines.append("")
     lines.append(
         "Glyph legend: ✓ stable_throughout, · gradual_drift, "
-        "✗ sudden_shift, ↺ restored_after_drift, — unknown."
+        "✗ sudden_shift, ↺ restored_after_drift, ↕ mixed_direction, "
+        "— unknown."
     )
     lines.append("")
     headers = ["signal"]
@@ -773,8 +801,9 @@ def build_audit_payload(
         licenses=(
             "Multi-version draft trajectory analysis: per-version "
             "stylometric signals plus across-version trajectory "
-            "summary (drift direction, monotonicity, signal "
-            "stability)."
+            "summary (how many signals are stable, drifting, "
+            "shifting or restored, and which version pair moved "
+            "most signals)."
         ),
         does_not_license=(
             "An authorship verdict on any version. Drift between "
@@ -794,9 +823,9 @@ def build_audit_payload(
             "produce noisier readings; the per-version block "
             "preserves the original word counts so consumers can "
             "filter.",
-            "Trajectory summary is conservative — it reports drift "
-            "direction and monotonicity, not magnitude calibrated "
-            "against a labeled corpus.",
+            "The trajectory summary counts shapes; it has no direction "
+            "field. Direction is the sign of each signal's deltas. No "
+            "magnitude is calibrated against a labeled corpus.",
         ],
     )
 

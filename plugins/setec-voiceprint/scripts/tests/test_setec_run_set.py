@@ -861,6 +861,30 @@ class TestResume:
         assert records["variance_audit"]["disposition"] == "skipped"
         assert records["variance_audit"]["available"] is True
 
+    def test_resume_with_another_target_is_refused(
+        self, monkeypatch, tmp_path, target,
+    ):
+        """Stored readings of one text must not be reported for another."""
+        scripts, manifest = self._setup(tmp_path)
+        run = ["--surfaces", "variance_audit", "--out-dir", str(tmp_path / "run")]
+        rc, _ = _run_main(monkeypatch, manifest, [*run, "--target", str(target)])
+        assert rc == 0
+        other = tmp_path / "other.md"
+        other.write_text("A different text altogether.", encoding="utf-8")
+        rc, env = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(other), "--resume"],
+        )
+        assert rc == 3
+        assert env["available"] is False
+        assert env["reason_category"] == "bad_input"
+        assert "different target" in env["reason"]
+        # The original target still resumes, from the stored result.
+        rc, env = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(target), "--resume"],
+        )
+        assert rc == 0
+        assert len(_calls(scripts, "variance_audit")) == 1
+
     def test_non_empty_out_dir_without_resume_refused(
         self, monkeypatch, tmp_path, target,
     ):

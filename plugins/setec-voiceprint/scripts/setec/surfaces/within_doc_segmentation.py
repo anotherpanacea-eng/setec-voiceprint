@@ -410,6 +410,12 @@ def analyze_document(
 
     Deterministic: no model, no randomness, stdlib only.
     """
+    if window_sentences < 1 or stride_sentences < 1:
+        raise ValueError(
+            f"window_sentences ({window_sentences}) and stride_sentences "
+            f"({stride_sentences}) must each be at least 1"
+        )
+
     # 1. Sentence splitting and offset reconstruction
     sentences = split_sentences(text)
     if not sentences:
@@ -566,6 +572,29 @@ def analyze_document(
     return results
 
 
+def _short_window_warnings(text: str, results: dict[str, Any]) -> list[str]:
+    """Name the boundaries that touch a window shorter than ``window_sentences``.
+
+    The last windows run past the end of the text, so they hold fewer sentences,
+    down to one. They are compared as if full, and their length alone can produce
+    a large distance.
+    """
+    n_sentences = len(split_sentences(text))
+    window, stride = results["window_sentences"], results["stride_sentences"]
+    offsets = [
+        b["char_offset"] for b in results["boundaries"]
+        if b["between_windows"][1] * stride + window > n_sentences
+    ]
+    if not offsets:
+        return []
+    return [
+        f"{len(offsets)} boundary(ies) at the end of the text (character offset "
+        f"{', '.join(str(o) for o in offsets)}) compare a window of fewer than "
+        f"{window} sentences. The distance there can come from the window's "
+        "length, not from a change of register."
+    ]
+
+
 # ---------- Envelope builder (the firewall call-site) ----------------------
 
 def compose_envelope(
@@ -616,6 +645,7 @@ def compose_envelope(
     assert_no_authorship(results)
 
     return build_output(
+        warnings=_short_window_warnings(text, results) or None,
         task_surface=TASK_SURFACE,
         tool=TOOL_NAME,
         version=SCRIPT_VERSION,

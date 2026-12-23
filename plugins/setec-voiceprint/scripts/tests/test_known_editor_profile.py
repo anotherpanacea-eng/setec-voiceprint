@@ -404,6 +404,20 @@ class TestCli:
         assert "verdict" in report["results"]
         assert "per_signal" in report["results"]
 
+    def test_license_states_the_threshold_that_was_used(self, tmp_path):
+        pairs_path, _ = _write_n_pairs(tmp_path, n=3)
+        profile_path, report_path = tmp_path / "profile.json", tmp_path / "match.json"
+        assert kep.main(["learn", "--pairs-json", str(pairs_path), "--out", str(profile_path)]) == 0
+        before, after = _write_pair(tmp_path, 4)
+        assert kep.main([
+            "match", "--before", str(before), "--after", str(after),
+            "--profile", str(profile_path), "--z-threshold", "3.5",
+            "--json", "--out", str(report_path),
+        ]) == 0
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        assert report["claim_license"]["comparison_set"]["z_threshold"] == 3.5
+        assert "3.5" in report["claim_license"]["licenses"]
+
     def test_cli_missing_pairs_json_returns_2(self, tmp_path):
         rc = kep.main([
             "learn",

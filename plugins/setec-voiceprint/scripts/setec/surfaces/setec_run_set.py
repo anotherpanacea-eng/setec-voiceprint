@@ -660,6 +660,33 @@ def _process_exec(
     _write_member_envelope(envelopes_dir, record, envelope)
 
 
+# Written before the first member runs, so an interrupted run has it too.
+TARGET_RECORD = "run_target.json"
+
+
+def _stored_for_another_target(
+    out_dir: Path, envelopes_dir: Path, target_path: Path,
+) -> str | None:
+    """Say which other target the stored results belong to, or None.
+
+    The run's own record decides, by content. A folder written before that
+    record existed is judged by the target paths its envelopes carry."""
+    try:
+        stored = json.loads((out_dir / TARGET_RECORD).read_text(encoding="utf-8"))
+        same = stored["sha256"] == _sha256_file(target_path)
+        return None if same else f"{stored.get('path')}, or an earlier version of it"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    for path in sorted(envelopes_dir.glob("*.json")):
+        try:
+            stored_path = json.loads(path.read_text(encoding="utf-8"))["target"]["path"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if stored_path and Path(stored_path).name != target_path.name:
+            return str(stored_path)
+    return None
+
+
 def _try_resume(
     record: _MemberRecord,
     envelopes_dir: Path,
@@ -1031,7 +1058,22 @@ def run_set(
             "bad_input", EXIT_CONTRACT,
         )
     envelopes_dir = out_dir / "envelopes"
+    if resume:
+        other = _stored_for_another_target(out_dir, envelopes_dir, target_path)
+        if other:
+            return _error(
+                f"--out-dir {out_dir} holds results for a different target "
+                f"({other}); --resume would report them as readings of "
+                f"{target}. Point --out-dir at a fresh directory.",
+                "bad_input", EXIT_CONTRACT,
+            )
     envelopes_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / TARGET_RECORD).write_text(
+        json.dumps(
+            {"path": str(target_path), "sha256": _sha256_file(target_path)}, indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
 
     # ---- member loop (increment 1) ----
     records: list[_MemberRecord] = []
