@@ -733,6 +733,30 @@ class TestRealTaggerContract:
         assert env["results"]["biber_panel"]["n_features"] == 96
 
 
+class _FakeTokenizer:
+    """One token per hyphen-separated part of a word."""
+
+    def __call__(self, chunks, **kw):
+        ids = [c.replace("-", " ").split() for c in chunks]
+        if "padding" not in kw:
+            return {"input_ids": ids}
+        return type("Batch", (dict,), {"to": lambda self, _: self})(n=len(chunks))
+
+
+@pytest.mark.parametrize("word, cut", [("well-made", 2), ("made", 0)])
+def test_chunks_longer_than_the_model_reads_are_reported(word, cut):
+    torch = pytest.importorskip("torch")
+    tagger = object.__new__(bf._NeurobiberTagger)
+    tagger._torch, tagger._tok, tagger._device = torch, _FakeTokenizer(), "cpu"
+    tagger._ids = [fid for fid, _ in bf.BIBER_FEATURE_SCHEMA]
+    tagger._chunk_words, tagger._batch_size = 512, 8
+    tagger._model = lambda n: type("Out", (), {"logits": torch.zeros(n, len(tagger._ids))})
+    _, warnings = bf.run_biber_panel(f"{word} " * 1024, biber_tagger=tagger)
+    cuts = [w for w in warnings or [] if "not tagged" in w]
+    assert len(cuts) == bool(cut)
+    assert not cut or cuts[0].startswith("2 of 2 chunk(s)")
+
+
 _has_torch_stack = False
 try:
     import torch  # type: ignore  # noqa: F401

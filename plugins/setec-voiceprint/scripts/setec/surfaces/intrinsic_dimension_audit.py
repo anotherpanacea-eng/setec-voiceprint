@@ -321,6 +321,7 @@ def estimate_phd_short(
         points, alpha=alpha, sample_fractions=sample_fractions,
         n_seeds=n_seeds, seed=seed,
     )
+    base_fit_phd = base_fit["phd"]
     base_fit["phd"] = median_phd
     base_fit["phd_stability"] = {
         "method": "short_phd_bootstrap_aggregation",
@@ -332,6 +333,9 @@ def estimate_phd_short(
         "q1": q1,
         "q3": q3,
         "per_fit_phd": [f["phd"] for f in per_fit],
+        # The slope, intercept and r_squared beside this block describe the
+        # first fit alone; this is the dimension they give.
+        "first_fit_phd": base_fit_phd,
     }
     return base_fit
 
@@ -383,6 +387,9 @@ def audit(
     caveats: list[str] = []
 
     units = split_units(target_text)
+    if units and units == target_text.split():
+        # Fewer than _MIN_POINTS_PER_SAMPLE sentences: split_units used words.
+        caveats.append("word_units_not_sentences_phd_not_comparable")
     raw = embed(units)
     points = np.asarray(raw, dtype="float64")
     if points.ndim == 1:
@@ -442,7 +449,12 @@ def audit(
             "estimator": "persistent_homology_dimension_clean_room",
             "h0_persistence": "scipy_minimum_spanning_tree",
             "alpha": alpha,
-            "fit": "log_E0_vs_log_n_least_squares; phd = 1/(1-slope)",
+            "fit": (
+                "log_E0_vs_log_n_least_squares; phd = median of the fits' "
+                "1/(1-slope); slope, intercept and r_squared are the first fit's"
+                if use_short_phd
+                else "log_E0_vs_log_n_least_squares; phd = 1/(1-slope)"
+            ),
         },
         "fit": {
             "slope": estimate["slope"],

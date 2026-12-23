@@ -192,7 +192,10 @@ def conformal_p(calibration: list[float], score: float, *,
     n = len(calibration)
     if n == 0:
         return 1.0
-    median = statistics.median(calibration)
+    # The center must treat every score alike. A median of the calibration
+    # scores only sits closer to them than to the target, and the two-sided p
+    # then falls below alpha more often than alpha.
+    median = statistics.median([*calibration, score])
     cal_nc = _nonconformity(calibration, direction, median)
     score_nc = _nonconformity([score], direction, median)[0]
     ge = sum(1 for c in cal_nc if c >= score_nc)
