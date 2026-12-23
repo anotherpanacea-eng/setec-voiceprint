@@ -622,5 +622,6 @@ def test_unknown_register_match_stops_below_research_grade(strength):
     unknown = ecg.evaluate_evidentiary_posture(register_match_strength=strength, **kwargs)
     assert unknown["posture"] == "internal_triage"
     assert any(f["indicator"] == "register_match" for f in unknown["findings"])
-    strong = ecg.evaluate_evidentiary_posture(register_match_strength="strong", **kwargs)
-    assert strong["posture"] == "forensic_adjacent_nondispositive"
+    for known in ("strong", "moderate"):
+        report = ecg.evaluate_evidentiary_posture(register_match_strength=known, **kwargs)
+        assert report["posture"] == "forensic_adjacent_nondispositive"

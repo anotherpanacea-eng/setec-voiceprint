@@ -539,7 +539,7 @@ def evaluate_evidentiary_posture(
                 "underspecified for any claim beyond exploratory."
             ),
         })
-    elif register_match_strength != "strong" and baseline_size > 0:
+    elif register_match_strength not in ("strong", "moderate") and baseline_size > 0:
         # No match was supplied, or the producer could not compute one. The
         # posture ladder makes a register match a condition of research grade,
         # so an unknown match stops below it.
