@@ -15,7 +15,7 @@
   §S5; substring index reused from `originality_audit`). M2's true QUD extraction is an LLM lazy-import
   behind a skipif gate — never on the M1 path.
 - **Upstream / prior art:**
-  - **QUDsim** — *Quantifying Discourse Template Reuse in LLM-generated text*, question-under-discussion
+  - **QUDsim** — *Quantifying Discourse Similarities in LLM-Generated Text*, question-under-discussion
     (QUD) discourse-skeleton similarity across documents ([arXiv:2504.09373](https://arxiv.org/abs/2504.09373)).
   - **Creativity Index / DJ Search** — *AI as Humanity's Salieri: Quantifying Linguistic Creativity*
     ([arXiv:2410.04265](https://arxiv.org/abs/2410.04265)); the verbatim-span reconstructibility metric
