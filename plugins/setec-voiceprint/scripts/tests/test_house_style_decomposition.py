@@ -975,3 +975,66 @@ def test_cli_full_run_with_identity_succeeds(tmp_path):
     assert rc == 0, out.getvalue()
     env = json.loads(out.getvalue())
     assert env["available"] is True
+
+
+def _write_baseline_set(root: Path, entries, *, org_files: bool = True) -> Path:
+    """Lay entries out as the documented --baseline-set directory tree.
+
+    One organization per level, so only levels that share one are written."""
+    for e in entries:
+        folder = root / e.level / e.author_id.replace(":", "_")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{e.id}.txt").write_text(e.text, encoding="utf-8")
+        if org_files:
+            (root / e.level / "_org.txt").write_text(e.org_id, encoding="utf-8")
+    return root
+
+
+def _run_on_baseline_set(tmp_path: Path, target: Path, baseline_set: Path) -> dict:
+    out = tmp_path / "out.json"
+    hsd.main([
+        "--target", str(target), "--target-author", "writer_j", "--target-org", "house:a",
+        "--baseline-set", str(baseline_set), "--out", str(out),
+    ])
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def _isolating_entries(fix: dict) -> list:
+    return [e for e in fix["entries"]
+            if e.level in {"different_context", "different_authors_same_org"}]
+
+
+def test_single_different_context_document_is_refused(tmp_path):
+    """One document has no spread; its 0.0 distances must not read as a perfect match."""
+    fix = _make_full_fixture(tmp_path)
+    entries = _isolating_entries(fix)
+    full = _run_on_baseline_set(tmp_path, fix["target_path"], _write_baseline_set(tmp_path / "full", entries))
+    assert full["available"] is True
+
+    # The same words in one document, so only the document count changes.
+    blog = [e for e in entries if e.level == "different_context"]
+    merged = hsd.BaselineEntry("all", " ".join(e.text for e in blog), blog[0].level, blog[0].author_id,
+                               blog[0].org_id, blog[0].resolved_path)
+    only = [merged] + [e for e in entries if e.level != "different_context"]
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], _write_baseline_set(tmp_path / "one", only))
+    assert env["available"] is False
+    assert env["reason_category"] == "bad_input"
+    assert "'different_context' has 1 doc" in env["reason"]
+
+
+def test_copy_of_target_under_another_name_is_refused(tmp_path):
+    fix = _make_full_fixture(tmp_path)
+    root = _write_baseline_set(tmp_path / "set", _isolating_entries(fix))
+    copy = root / "different_context" / "writer_j" / "renamed.txt"
+    copy.write_text(fix["target_path"].read_text(encoding="utf-8"), encoding="utf-8")
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], root)
+    assert env["available"] is False
+    assert "renamed.txt" in env["reason"]
+
+
+def test_missing_organization_refusal_names_the_file_to_add(tmp_path):
+    fix = _make_full_fixture(tmp_path)
+    root = _write_baseline_set(tmp_path / "set", _isolating_entries(fix), org_files=False)
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], root)
+    assert env["available"] is False
+    assert "_org.txt" in env["reason"]

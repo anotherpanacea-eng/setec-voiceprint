@@ -28,9 +28,11 @@ the EXISTING cosine. Concretely:
   * The **residual is a coverage quantity, not authenticity**. ``residual_*``
     names the part of the cosine the named features don't model; it is NEVER an
     "AI residual" or a suspicion score, and it is never compared to a threshold.
-  * Signed ``contribution`` is an explanation weight, not authorship pressure; a
-    negative contribution means the named feature reads as *divergent* for this
-    pair, not "less likely same author".
+  * Signed ``contribution`` is an explanation weight, not authorship pressure. It
+    is the fitted weight times a similarity in [0, 1], so its SIGN comes from the
+    fit, not from this pair: a negative contribution means the fit weights that
+    feature negatively, not "less likely same author". Whether the pair reads as
+    shared or divergent on a feature is ``direction``.
   * ``coverage_band`` names the MEASURED property — how much of the cosine the
     named features account for — never the inference target.
 
@@ -133,8 +135,11 @@ DEFAULT_DOES_NOT_LICENSE = (
     "measure authenticity or AI-ness and is not a suspicion score: the residual "
     "and the `largely-unnamed` band are an inspection pointer (the neural signal "
     "does work the named lens does not capture, inspect it on its own terms), "
-    "never a verdict. A negative signed contribution means the named feature "
-    "reads as divergent for this pair, NOT 'less likely same author'. The named "
+    "never a verdict. A signed contribution is the fitted weight times a "
+    "similarity between 0 and 1, so a negative one means the fit weights that "
+    "feature negatively, NOT 'less likely same author' and NOT that the pair "
+    "differs on it; `direction` says whether the pair reads as shared or "
+    "divergent. The named "
     "feature set is a chosen lens, not ground truth. There is no threshold; the "
     "operator reads the decomposition. The numeric explained/residual fraction is "
     "honest about its fit provenance but is NOT a shipped per-pair operating "
@@ -310,8 +315,10 @@ def decompose(
     ``intercept`` for an injected_model). Dropping it would make the reported R²
     describe a different fit than ``explained`` — the P2 faithfulness defect.
 
-    Fractions are ``explained / cosine`` (the SIGNED cosine, so a negative cosine
-    the model reproduces is correctly 100% explained, not 0%) clamped to [0, 1].
+    ``residual_fraction`` is ``|residual / cosine|`` capped at 1, and
+    ``explained_fraction`` is the rest. A miss counts the same on either side: a
+    fit that overshoots the cosine is as wrong as one that falls short by the same
+    amount. A negative cosine the model reproduces is 100% explained, not 0%.
     TWO abstentions (never a fabricated split):
       * ``unfit`` (no usable model) → ``coverage_band: indeterminate``, no
         fraction.
@@ -360,16 +367,14 @@ def decompose(
         deco["residual_fraction"] = None
         deco["fraction_abstained"] = "near-zero |cosine| — explained/|cosine| is unstable"
     else:
-        # SIGNED denominator: cosine = explained + residual, so the explained share is
-        # explained / cosine (not explained / |cosine|). With the magnitude denominator a
-        # NEGATIVE cosine the model reproduces exactly (explained == cosine < 0) gave
-        # explained/|cosine| == -1 → clamped to 0, falsely reporting 0% explained / 100%
-        # residual on a pair it explains perfectly. Dividing by the signed cosine yields 1.0
-        # there; an explained part pointing the WRONG way is still < 0 → clamped to 0 (0%
-        # explained), and over-explaining clamps to 1.0 — the [0,1] presentation is kept.
-        exp_frac = min(1.0, max(0.0, explained / cosine))
-        deco["explained_fraction"] = round(exp_frac, 6)
-        deco["residual_fraction"] = round(1.0 - exp_frac, 6)
+        # Measure the miss by size, relative to the cosine. When explained / cosine is
+        # in [0, 1] this is 1 - explained / cosine. A NEGATIVE cosine the model reproduces
+        # exactly has no residual, so it is fully explained. An explained part pointing the
+        # WRONG way is 0% explained. An OVERSHOOT loses coverage as it moves away from the
+        # cosine, rather than clamping to a perfect fit.
+        res_frac = min(1.0, abs(residual / cosine))
+        deco["explained_fraction"] = round(1.0 - res_frac, 6)
+        deco["residual_fraction"] = round(res_frac, 6)
     return deco
 
 

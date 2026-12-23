@@ -129,3 +129,29 @@ def test_deterministic():
     a = cvd.compute_distance(B_TEXT, [A_TEXT, B_TEXT], n=3, top_k=150)
     b = cvd.compute_distance(B_TEXT, [A_TEXT, B_TEXT], n=3, top_k=150)
     assert a == b
+
+
+def test_baseline_without_spread_labels_and_warns_about_the_cosine_fallback(tmp_path):
+    """One baseline file gives no z-scores, so delta is a cosine distance and says so."""
+    target = tmp_path / "t.txt"
+    target.write_text(A_TEXT, encoding="utf-8")
+    out = tmp_path / "o"
+
+    def run(baseline, *extra):
+        assert cvd.main([str(target), "--baseline-dir", str(baseline), "--lang", "en",
+                         "--out", str(out), *extra]) == 0
+        return out.read_text(encoding="utf-8")
+
+    one = _baseline(tmp_path, "one", B_TEXT, copies=1)
+    payload = json.loads(run(one, "--json"))
+    assert payload["results"]["delta"] == payload["results"]["cosine_distance"]
+    assert payload["results"]["delta_method"] == "cosine_distance_fallback"
+    assert any("cosine" in w for w in payload["warnings"])
+    assert "mean |z|" not in run(one)
+
+    varied = _baseline(tmp_path, "varied", B_TEXT, copies=1)
+    (varied / "other.txt").write_text(A_TEXT + B_TEXT, encoding="utf-8")
+    payload = json.loads(run(varied, "--json"))
+    assert payload["results"]["delta_method"] == "mean_abs_z"
+    assert not payload["warnings"]
+    assert "mean |z|" in run(varied)

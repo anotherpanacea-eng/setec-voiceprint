@@ -52,6 +52,11 @@ _PUNCT_SET = ".,;:!?—–-…\"'()[]«»¡¿。、！？"
 from setec.core.textprims import count_words_unicode_hyphen as count_words
 
 
+# What ``delta`` holds. The two are on different scales and must not be compared.
+DELTA_METHOD_Z = "mean_abs_z"
+DELTA_METHOD_COSINE = "cosine_distance_fallback"
+
+
 def _normalize(text: str) -> str:
     return _WS_RE.sub(" ", unicodedata.normalize("NFC", text)).strip()
 
@@ -155,11 +160,13 @@ def compute_distance(target_text: str, baseline_texts: list[str], *,
         for k in varying:
             z_by_key[k] = (target_rf[k] - means[k]) / sds[k]
         delta = round(statistics.fmean(abs(z) for z in z_by_key.values()), 4)
+        delta_method = DELTA_METHOD_Z
         contrib = sorted(
             ((k, round(abs(z), 4)) for k, z in z_by_key.items()),
             key=lambda kv: (-kv[1], kv[0]))[:10]
     else:
         delta = _cosine_distance(target_rf, centroid, keys)
+        delta_method = DELTA_METHOD_COSINE
         contrib = sorted(
             ((k, round(abs(target_rf[k] - centroid[k]), 6)) for k in keys),
             key=lambda kv: (-kv[1], kv[0]))[:10]
@@ -178,6 +185,7 @@ def compute_distance(target_text: str, baseline_texts: list[str], *,
         "char_ngram_n": n,
         "top_k": len(keys),
         "delta": delta,
+        "delta_method": delta_method,
         "cosine_distance": cosine,
         "per_baseline_file": per_file_summary,
         "top_contributing_ngrams": [[k, v] for k, v in contrib],
@@ -227,10 +235,11 @@ def _claim_license(lang: str) -> ClaimLicense:
     return ClaimLicense(
         task_surface=TASK_SURFACE,
         licenses=(
-            "a language-agnostic, parser-free stylometric distance (character "
-            "n-grams, punctuation profile, token-/sentence-length distributions, "
-            f"and script statistics) between a target and a baseline corpus in the "
-            f"declared language ({lang!r})."
+            "a language-agnostic, parser-free stylometric distance over character "
+            "n-grams between a target and a baseline corpus in the declared "
+            f"language ({lang!r}), with punctuation, token-/sentence-length and "
+            "script profiles of each side reported beside it. The profiles do not "
+            "enter the distance."
         ),
         does_not_license=(
             "any AI-provenance or identity verdict; any morphology- or "
@@ -287,13 +296,17 @@ def render_report(payload: dict[str, Any]) -> str:
         return "\n".join(lines) + "\n"
 
     r = payload["results"]
+    delta_label = (
+        "Delta (cosine distance; no baseline spread to compute |z|)"
+        if r.get("delta_method") == DELTA_METHOD_COSINE else "Delta (mean |z|)"
+    )
     lines += [
         f"**Language:** `{r['lang']}`  |  **char {r['char_ngram_n']}-grams "
         f"(top {r['top_k']})**",
         "",
         "## Distance",
         "",
-        f"- **Delta (mean |z|):** {r['delta']}",
+        f"- **{delta_label}:** {r['delta']}",
         f"- **Cosine distance:** {r['cosine_distance']}",
         f"- **Baseline cohesion (per-file cosine):** {r['per_baseline_file']}",
         f"- **Top contributing n-grams:** {r['top_contributing_ngrams']}",
@@ -481,6 +494,13 @@ def main(argv: list[str] | None = None) -> int:
     else:
         results = compute_distance(
             target_text, baseline_texts, n=args.char_ngram, top_k=args.top_k)
+        if results["delta_method"] == DELTA_METHOD_COSINE:
+            warnings.append(
+                f"No n-gram varies across the {len(loaded)} baseline file(s), so "
+                "delta could not be computed as a mean |z|. It holds the cosine "
+                "distance instead, which is on a different scale. Use at least two "
+                "baseline files that differ."
+            )
         results["lang"] = args.lang
         results["target_profile"] = aux_profile(target_text)
         results["baseline_profile"] = aux_profile("\n".join(baseline_texts))

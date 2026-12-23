@@ -827,6 +827,16 @@ class TestDensityKeyPresenceRequired:
         assert "discourse_marker_density" not in obs
 
 
+def test_reads_the_pos_bigram_divergence_variance_audit_writes():
+    from variance_audit import pos_bigram_distance  # type: ignore
+
+    divergence = pos_bigram_distance({"DET NOUN": 90, "ADJ NOUN": 10}, {"DET NOUN": 5, "NOUN VERB": 95})
+    observations = ca.extract_observations(variance={
+        "available": True, "compression": {}, "baseline_divergences": {"pos_bigrams": divergence},
+    })
+    assert observations["pos_bigram_kl"] == "high"
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")

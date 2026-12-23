@@ -525,3 +525,20 @@ def test_fraction_is_calibration_gated_and_side_by_side_is_default(tmp_path):
     assert "divergent_features" in r
     # the explained_fraction is present but gated
     assert r["decomposition"]["explained_fraction"] is not None
+
+
+def test_overshooting_fit_is_not_reported_as_full_coverage():
+    # A fit that lands far above the cosine misses it, so it must not read as a
+    # perfect, well-named explanation.
+    far = ea.decompose(
+        0.3, [{"feature": "f", "contribution": 0.9}], "injected_model", {"intercept": 0.0})
+    assert far["residual_similarity"] == pytest.approx(-0.6)
+    assert far["explained_fraction"] == pytest.approx(0.0)
+    assert ea.coverage_band(far) == "largely-unnamed"
+    # Equal misses on either side get equal coverage.
+    over, under = (
+        ea.decompose(0.8, [{"feature": "f", "contribution": c}], "injected_model", {"intercept": 0.0})
+        for c in (0.88, 0.72)
+    )
+    assert over["residual_fraction"] == pytest.approx(under["residual_fraction"], abs=1e-6)
+    assert ea.coverage_band(over) == "well-named"

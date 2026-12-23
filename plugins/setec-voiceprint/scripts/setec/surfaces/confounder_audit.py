@@ -383,7 +383,10 @@ def extract_observations(
         # available, we count POS-bigram KL as "high".
         baseline_div = variance.get("baseline_divergences") or {}
         if baseline_div.get("pos_bigrams"):
-            kl = baseline_div["pos_bigrams"].get("kl_divergence")
+            # variance_audit writes `kl_to_baseline`; `kl_divergence` is the
+            # name older hand-built inputs used.
+            pos_div = baseline_div["pos_bigrams"]
+            kl = pos_div.get("kl_to_baseline", pos_div.get("kl_divergence"))
             if isinstance(kl, (int, float)) and kl > 0.15:
                 obs["pos_bigram_kl"] = "high"
 

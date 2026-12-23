@@ -539,6 +539,21 @@ def evaluate_evidentiary_posture(
                 "underspecified for any claim beyond exploratory."
             ),
         })
+    elif register_match_strength != "strong" and baseline_size > 0:
+        # No match was supplied, or the producer could not compute one. The
+        # posture ladder makes a register match a condition of research grade,
+        # so an unknown match stops below it.
+        posture = _cap_posture(posture, "internal_triage")
+        findings.append({
+            "indicator": "register_match",
+            "value": register_match_strength,
+            "effect": "caps at internal_triage",
+            "reason": (
+                "No usable register-match reading. Research-grade posture "
+                "requires a confirmed register match between target and "
+                "baseline; supply a voice-distance report that carries one."
+            ),
+        })
 
     if strip_ratio is not None and strip_ratio > 0.30:
         posture = _cap_posture(posture, "exploratory_comparison")
