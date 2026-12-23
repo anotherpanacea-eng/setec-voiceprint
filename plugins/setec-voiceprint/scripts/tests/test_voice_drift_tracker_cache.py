@@ -335,7 +335,8 @@ def test_cache_from_another_parser_state_is_re_extracted(
 ):
     """Features cached without spaCy lack two families; mixing them with
     documents that have those families moves the period distances."""
-    import stylometry_core
+    # The tool's own copy: another test may have re-imported the module.
+    stylometry_core = vdt.stylometry_core
 
     calls = {"n": 0}
 
