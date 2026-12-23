@@ -115,3 +115,16 @@ def test_cli_emits_envelope(tmp_path, capsys):
 
 def test_deterministic():
     assert sta.audit_sound_texture(_BODY) == sta.audit_sound_texture(_BODY)
+
+
+def test_one_file_baseline_has_no_z(tmp_path, capsys):
+    bdir = tmp_path / "baseline"
+    bdir.mkdir()
+    (bdir / "a.txt").write_text("river silver shimmer " * 130, encoding="utf-8")
+    target = tmp_path / "t.md"
+    target.write_text(_BODY, encoding="utf-8")
+    assert sta.main([str(target), "--baseline-dir", str(bdir), "--json"]) == 0
+    dev = json.loads(capsys.readouterr().out)["results"]["baseline_deviation"]
+    assert {d["z"] for d in dev.values()} == {None}
+    assert sta.main([str(target), "--baseline-dir", str(bdir)]) == 0
+    assert "z=n/a" in capsys.readouterr().out

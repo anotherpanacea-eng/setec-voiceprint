@@ -442,6 +442,16 @@ class TestCli:
         assert payload["tool"] == "paragraph_audit"
         assert "compression" in payload["results"]
 
+    def test_cli_json_carries_what_the_markdown_shows(self, tmp_path, capsys):
+        target = tmp_path / "draft.txt"
+        target.write_text(_VARIED_PROSE, encoding="utf-8")
+        assert pa.main([str(target), "--json"]) == 0
+        results = json.loads(capsys.readouterr().out)["results"]
+        n = results["n_paragraphs"]
+        assert sum(results["opening_typology"].values()) == n
+        assert sum(results["closing_typology"].values()) == n
+        assert [p["n_words"] for p in results["per_paragraph"]] == results["paragraph_word_counts"]
+
     def test_cli_handles_missing_input(self, tmp_path):
         rc = pa.main([str(tmp_path / "missing.txt")])
         assert rc == 2

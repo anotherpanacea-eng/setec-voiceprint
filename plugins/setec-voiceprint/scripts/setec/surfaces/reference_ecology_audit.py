@@ -67,7 +67,7 @@ _ATTR_B_RE = re.compile(
 )
 _BLOCKQUOTE_RE = re.compile(r"^\s*>", re.MULTILINE)
 _MD_LINK_RE = re.compile(r"\[[^\]]+\]\([^)]+\)")
-_BARE_URL_RE = re.compile(r"(?<!\()\bhttps?://[^\s)]+")
+_BARE_URL_RE = re.compile(r"(?<!\]\()\bhttps?://[^\s)]+")
 _NETLOC_RE = re.compile(r"https?://([^/\s)]+)", re.IGNORECASE)
 
 
