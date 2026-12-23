@@ -15,8 +15,8 @@ entries:
     the license is carried in the output. Channel sbert is the cosine of sentence-transformers
     embeddings through the shared SETEC embedding backend (default mxbai). Reports per-pair values
     and per-channel mean, median, minimum and quartiles; a channel whose model cannot load is
-    dropped with a warning and the run abstains only when none loads. Both models truncate at
-    512 tokens, so long pairs are warned about. No cut-off is calibrated.
+    dropped with a warning and the run abstains only when none loads. Both models truncate long
+    texts (512 tokens, less for some encoders), so long pairs are warned about. No cut-off is calibrated.
 
     '
   use_when:

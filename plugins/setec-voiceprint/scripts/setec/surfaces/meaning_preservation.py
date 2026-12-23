@@ -13,7 +13,7 @@ rewrite kept, the pair that style-transfer work reports beside every style score
   the shared SETEC embedding backend (default ``mxbai``; any alias or HF id).
 
 The set is summarised per channel by mean, median, minimum and quartiles. Both
-models truncate at 512 tokens, so pairs much longer than a paragraph are warned
+models truncate long texts (512 tokens, less for some encoders), so pairs much longer than a paragraph are warned
 about: chunk them to paragraphs first. No cut-off is calibrated, and neither read
 says whether a rewrite is good; low preservation can be the point of a rewrite.
 
@@ -41,6 +41,8 @@ CHANNELS = ("mis", "sbert")
 MIS_MODEL_ID = "s-nlp/Mutual_Implication_Score"
 MIS_LICENSE = "CC BY-NC-SA 4.0 (weights loaded at run time, not redistributed)"
 DEFAULT_SBERT_MODEL = "mxbai"
+MODEL_TOKEN_LIMIT = 512
+# The warning point for a 512-token model; scaled down for an encoder that reads less.
 TRUNCATION_WARN_WORDS = 350
 
 MisScorer = Callable[[Sequence[str], Sequence[str]], Sequence[float]]
@@ -79,6 +81,8 @@ def run_meaning_preservation(
     if not pairs:
         raise MeaningPreservationError("no pairs to score")
     warnings: list[str] = []
+    limits = {"mis": MODEL_TOKEN_LIMIT,
+              "sbert": getattr(sbert_encoder, "max_tokens", None) or MODEL_TOKEN_LIMIT}
     active = []
     for ch in channels:
         if (ch == "mis" and mis_scorer is None) or (ch == "sbert" and sbert_encoder is None):
@@ -103,9 +107,13 @@ def run_meaning_preservation(
 
     per_pair = []
     long_ids = []
+    token_limit = min(limits[ch] for ch in active)
+    warn_words = min(TRUNCATION_WARN_WORDS,
+                     TRUNCATION_WARN_WORDS * token_limit // MODEL_TOKEN_LIMIT)
+    limits_text = ", ".join(f"{ch} reads at most {limits[ch]} tokens" for ch in active)
     for p, m, c in zip(pairs, mis_vals, cos_vals):
         sw, rw = len(p["source"].split()), len(p["rewrite"].split())
-        if max(sw, rw) > TRUNCATION_WARN_WORDS:
+        if max(sw, rw) > warn_words:
             long_ids.append(p["id"])
         row = {"id": p["id"], "source_words": sw, "rewrite_words": rw,
                "length_ratio": (rw / sw) if sw else None}
@@ -115,8 +123,8 @@ def run_meaning_preservation(
             row["sbert_cosine"] = c
         per_pair.append(row)
     if long_ids:
-        warnings.append(f"{len(long_ids)} pair(s) exceed {TRUNCATION_WARN_WORDS} words and are "
-                        f"truncated at 512 tokens by both models (e.g. {long_ids[0]}); "
+        warnings.append(f"{len(long_ids)} pair(s) exceed {warn_words} words and are "
+                        f"likely truncated: {limits_text} (e.g. {long_ids[0]}); "
                         "chunk to paragraphs for a full read")
 
     channels_out: dict[str, Any] = {}
@@ -134,7 +142,7 @@ def run_meaning_preservation(
             "assumptions": {
                 "mis": "Mutual Implication Score, symmetric 0-1, higher means more mutual implication",
                 "sbert_cosine": "cosine of sentence-transformers embeddings of the whole source and rewrite",
-                "truncation": "both models read at most 512 tokens per text",
+                "truncation": f"per text, {limits_text}",
             },
         }
     }, warnings
@@ -171,9 +179,10 @@ def _load_sbert(model: str, device: str | None) -> Encoder | None:
         return [list(map(float, v)) for v in backend.encode(list(texts), normalize=True)]
 
     try:
-        backend._load()
+        loaded = backend._load()
     except EmbeddingBackendError:
         return None
+    encode.max_tokens = getattr(loaded, "max_seq_length", None)
     return encode
 
 
@@ -185,6 +194,8 @@ def _read_pairs(args: argparse.Namespace) -> list[dict[str, Any]]:
                 if not line.strip():
                     continue
                 row = json.loads(line)
+                if not isinstance(row, dict):
+                    raise MeaningPreservationError(f"line {lineno}: need a JSON object")
                 src, rew = row.get("source"), row.get("rewrite")
                 if not isinstance(src, str) or not isinstance(rew, str):
                     raise MeaningPreservationError(f"line {lineno}: need string 'source' and 'rewrite'")
@@ -206,7 +217,7 @@ def _claim_license() -> dict[str, str]:
         "does_not_license": (
             "This does NOT say a rewrite is good or bad, faithful in every detail, or fit to "
             "publish: both models miss small factual changes, negation and named-entity swaps "
-            "(use semantic_preservation_check for those), and both truncate at 512 tokens. "
+            "(use semantic_preservation_check for those), and both truncate long texts. "
             "No cut-off is calibrated; calibration is PROVISIONAL."
         ),
     }

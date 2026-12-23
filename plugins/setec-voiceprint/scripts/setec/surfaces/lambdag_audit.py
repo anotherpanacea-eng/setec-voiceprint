@@ -437,6 +437,24 @@ def assert_disjoint(reference: list[dict[str, Any]], background: list[dict[str, 
         )
 
 
+def assert_query_held_out(query: str, query_text: str, *, reference: list[dict[str, Any]],
+                          background: list[dict[str, Any]]) -> None:
+    """Refuse a query that is also a document of either corpus, under any name:
+    that model would be scoring text it was built from, which moves λ_G toward
+    its corpus."""
+    query_path = Path(query).resolve()
+    query_words = query_text.split()
+    for label, entries in (("reference", reference), ("background", background)):
+        if any(
+            Path(e["path"]).resolve() == query_path or e["text"].split() == query_words
+            for e in entries
+        ):
+            raise CorpusError(
+                f"the query is also a document in the {label} corpus. Take it out of "
+                f"the corpus: a model built from the query scores it too favourably."
+            )
+
+
 def _entries_to_sentences(entries: list[dict[str, Any]]) -> list[list[str]]:
     """Concatenate the per-sentence POS streams across a corpus's documents.
     Assumes the parser is available (the caller guards HAS_SPACY)."""
@@ -515,6 +533,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         )
         # 7: held-out disjoint (and self-scoring refusal).
         assert_disjoint(reference, background)
+        assert_query_held_out(target, query_text, reference=reference, background=background)
     except CorpusError as e:
         return _err(target, str(e), "bad_input")
 
