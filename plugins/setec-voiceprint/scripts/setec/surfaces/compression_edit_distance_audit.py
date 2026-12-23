@@ -5,7 +5,7 @@
 A **fully mechanical, deterministic, paired-input** edit-magnitude metric. Given
 BOTH a pre-edit draft (``--reference``) and the post-edit version (``TARGET``), it
 measures the **informational edit-distance** between them via LZ-family (LZMA2)
-compression: how many additional compressed bits it costs to encode the edited
+compression: how many additional compressed bytes it costs to encode the edited
 text GIVEN the original. It answers *"how much editing separates these two texts?"*
 — NOT "is this text AI-edited?" (that is the single-input, model-based
 ``edit_magnitude`` surface, spec 13) and NOT "who edited it?" (attribution —
@@ -295,11 +295,13 @@ DEFAULT_LICENSES = (
     "directional LZ-compression edit-distance (arXiv:2412.17321, stdlib raw "
     "LZMA2, 64 MiB dictionary). It "
     "reports distance_raw = max(0, C(reference + target) - C(reference)) (the incremental "
-    "compressed bits to encode the edited target GIVEN the original) and "
+    "compressed bytes to encode the edited target GIVEN the original) and "
     "distance_normalized = distance_raw / C(target), plus the two input byte "
     "lengths and the compressed sizes they derive from. A small distance means the "
-    "target is largely a near-copy of the reference (little editing separates "
-    "them); a large distance means they share little (heavy editing / unrelated "
+    "target contains little that is not already in the reference. It counts what "
+    "was ADDED or rewritten and barely registers DELETIONS: a target cut to half "
+    "of the reference scores as low as an unchanged copy, so compare the two byte "
+    "lengths. A large distance means they share little (heavy editing / unrelated "
     "content). It is a mechanical, deterministic MEASUREMENT of how much editing "
     "separates two SPECIFIC texts the operator supplied — not a verdict."
 )

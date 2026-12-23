@@ -92,6 +92,17 @@ def test_collapsed_pool_cos_near_one_modes_near_one():
     assert r["effective_modes"] == pytest.approx(1.0, abs=1e-6)
 
 
+def test_near_copies_do_not_read_as_one_mode():
+    """The output says so, because the number alone suggests a spread pool."""
+    words = _COLLAPSED_TEXT.split()
+    pool = [(str(i), " ".join(words[:i] + [f"changed{chr(97 + i)}"] + words[i + 1:]))
+            for i in range(12)]
+    results = ha.audit_pool(pool)
+    assert results["mean_pairwise_cosine"] > 0.9
+    assert results["effective_modes"] > 5
+    assert "near-copies" in results["assumptions"]["effective_modes"]
+
+
 def test_diverse_pool_lower_cos_more_modes():
     coll = ha.audit_pool([(f"c{i}", t) for i, t in enumerate(_COLLAPSED)])
     div = ha.audit_pool([(f"d{i}", t) for i, t in enumerate(_DIVERSE)])

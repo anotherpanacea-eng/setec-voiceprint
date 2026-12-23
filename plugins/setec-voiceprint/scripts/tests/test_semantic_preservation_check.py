@@ -592,6 +592,15 @@ class TestCli:
         assert list(payload["results"]["categories"].keys()) == ["modal_verbs"]
 
 
+def test_regex_fallback_says_which_names_it_misses(monkeypatch):
+    monkeypatch.setattr(sp, "HAS_SPACY", False)
+    entities = sp.check_preservation(
+        before_text="Hamilton wrote it.", after_text="Madison wrote it.",
+    )["categories"]["named_entities"]
+    assert entities["items_added"] == entities["items_dropped"] == []
+    assert any("only there is missed" in n for n in entities["notes"])
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")
