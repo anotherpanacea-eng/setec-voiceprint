@@ -35,7 +35,7 @@
   ],
   "claim_license": {
     "task_surface": "intrinsic_dimension",
-    "licenses": "the intrinsic (PHD) dimension of the text's embedding cloud under model M — a single scalar describing the persistent-homology fractal dimension of the per-unit contextual-embedding point cloud. It is a geometric measurement on one named embedding model; in the literature human prose tends to a higher intrinsic dimension than AI prose, so the scalar is discrimination *evidence* on an axis orthogonal to perplexity and lexical signals. It is a measurement, not a verdict.",
+    "licenses": "the intrinsic (PHD) dimension of the text's embedding cloud under model M — a single scalar describing the persistent-homology fractal dimension of the per-unit contextual-embedding point cloud. It is a geometric measurement on one named embedding model; in the literature human prose tends to a higher intrinsic dimension than AI prose, so the scalar is discrimination *evidence* that does not read perplexity or lexical signals. It is a measurement, not a verdict.",
     "does_not_license": "any AI/human authorship verdict. The audit ships uncalibrated: it emits no band and no threshold, because there is no framework-calibrated operating point separating AI from human prose for this scalar. An operator who wants a verdict must supply their own thresholds calibrated on their model + corpus + register and take responsibility for them. The estimate is unstable on short text (too few embedding units to fit the scaling law — see the short-text caveat) and is dependent on the chosen embedding model: PHD values are not comparable across different embedders, so a result only licenses comparison within one fixed model. It does not substitute for stylometric, perplexity-ratio, or other framework audits — it complements them on a distinct topological axis.",
     "comparison_set": {
       "mode": "single_document_uncalibrated",
@@ -53,11 +53,11 @@
       "Uncalibrated — no band, no verdict, no shipped threshold.",
       "PHD is embedding-model dependent: values are comparable only within one fixed model, not across embedders.",
       "Short text destabilizes the estimate (too few embedding units for a reliable log-log scaling fit).",
-      "On short text the PHD is reported as a bootstrap-aggregated estimate with an explicit stability spread (Short-PHD, arXiv:2504.02873; see fit.phd_stability); a wide spread means the scalar is not reliably estimable at this length. No new license is granted — the surface stays uncalibrated."
+      "On short text the PHD is reported as a bootstrap-aggregated estimate with an explicit stability spread (our own aggregation, not the method of Short-PHD, arXiv:2504.02873; see fit.phd_stability); a wide spread means the scalar is not reliably estimable at this length. No new license is granted — the surface stays uncalibrated."
     ],
     "references": [
       "Tulchinskii et al. 2023, 'Intrinsic Dimension Estimation for Robust Detection of AI-Generated Texts' (arXiv:2306.04723)",
-      "Tulchinskii et al. 2025, Short-PHD: PHD stabilization on short texts (arXiv:2504.02873)",
+      "Wei et al. 2025, 'Short-PHD: Detecting Short LLM-generated Text with Topological Data Analysis After Off-topic Content Insertion' (arXiv:2504.02873) — same short-text problem, different method",
       "specs/14-intrinsic-dimension-phd.md",
       "specs/28-eval-discipline-bundle.md"
     ]

@@ -31,7 +31,7 @@
       "The attribution labels are descriptive layer indicators, NOT ground truth about the writer or publisher; they are only valid relative to this specific curated ladder."
     ],
     "references": [
-      "Burrows (2002) 'Delta': a Measure of Stylistic Difference and a Guide to Likely Authorship, Computers and the Humanities 37(3)",
+      "Burrows (2002) 'Delta': a Measure of Stylistic Difference and a Guide to Likely Authorship, Literary and Linguistic Computing 17(3):267-287",
       "setec-scratch/spec-wave-4/tier4a-house-style-decomposition.md"
     ]
   }
