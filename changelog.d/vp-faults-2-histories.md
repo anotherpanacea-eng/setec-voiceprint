@@ -2,8 +2,8 @@
 
 - `draft_history_analysis` could not report `sudden_shift` for three versions
   unless one step was exactly zero, because it compared the largest change with
-  an average that included it. With three versions it now compares the two
-  changes with each other. Changes that point both ways are reported as a new shape,
+  an average that included it. When two changes can be measured it now
+  compares them with each other. Changes that point both ways are reported as a new shape,
   `mixed_direction`; they used to be called `gradual_drift`. **Some signals get
   a different shape label than before; the deltas are unchanged.**
 - `dialogue_voice_audit` no longer treats "She", "He" or "Then" as part of a
@@ -15,6 +15,7 @@
   whether spaCy is available, and reports granularity as `explicit` when periods
   come from `--periods-json`.
 - `setec_run_set --resume` refuses a folder whose stored results are for another
-  target. It used to report them as readings of the new one.
+  target, or for the same file before it was edited. It used to report them as
+  readings of the new text.
 - `known_editor_profile` states the `--z-threshold` that was used in its license,
   which always said 2.0, and describes when it reports `matches_profile`.

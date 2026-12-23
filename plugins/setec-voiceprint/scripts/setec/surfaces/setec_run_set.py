@@ -670,14 +670,17 @@ def _stored_for_another_target(
     """Say which other target the stored results belong to, or None.
 
     The run's own record decides, by content. A folder written before that
-    record existed is judged by the target paths its envelopes carry."""
+    record existed is judged by the target paths in the envelopes the runner
+    made; attached ones may name a manifest or a bare text id instead."""
     try:
         stored = json.loads((out_dir / TARGET_RECORD).read_text(encoding="utf-8"))
         same = stored["sha256"] == _sha256_file(target_path)
-        return None if same else f"{stored.get('path')}, or an earlier version of it"
+        return None if same else f"{stored.get('path')} as it was then"
     except (OSError, ValueError, KeyError, TypeError):
         pass
     for path in sorted(envelopes_dir.glob("*.json")):
+        if path.stem in ATTACH_ONLY:
+            continue
         try:
             stored_path = json.loads(path.read_text(encoding="utf-8"))["target"]["path"]
         except (OSError, ValueError, KeyError, TypeError):
@@ -1062,9 +1065,10 @@ def run_set(
         other = _stored_for_another_target(out_dir, envelopes_dir, target_path)
         if other:
             return _error(
-                f"--out-dir {out_dir} holds results for a different target "
-                f"({other}); --resume would report them as readings of "
-                f"{target}. Point --out-dir at a fresh directory.",
+                f"--out-dir {out_dir} holds results for a different target, "
+                f"or for this one before it was edited ({other}); --resume "
+                f"would report them as readings of {target}. Point --out-dir at "
+                f"a fresh directory.",
                 "bad_input", EXIT_CONTRACT,
             )
     envelopes_dir.mkdir(parents=True, exist_ok=True)

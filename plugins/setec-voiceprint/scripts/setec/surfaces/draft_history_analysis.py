@@ -513,7 +513,7 @@ def _claim_license_dict(
             "pending against labeled draft-history corpora.",
             "A `sudden_shift` verdict requires the dominant "
             "delta to be ≥ 2× the mean absolute delta, or with "
-            "three versions ≥ 2× the other delta. With "
+            "two measured deltas ≥ 2× the other delta. With "
             "two versions (one pair), every notable change "
             "reads as `sudden_shift` by definition; the "
             "verdict's interpretive value scales with the "
