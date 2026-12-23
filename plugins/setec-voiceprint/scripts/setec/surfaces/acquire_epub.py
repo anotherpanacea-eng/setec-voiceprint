@@ -47,6 +47,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
+from urllib.parse import unquote
 
 from setec.paths import scripts_dir
 
@@ -365,17 +366,20 @@ def extract_one(
 
 def _read_member(zf: zipfile.ZipFile, href: str) -> str | None:
     """Read a zip member as UTF-8 text, tolerating path-normalization
-    differences. Returns None if absent."""
-    try:
-        return zf.read(href).decode("utf-8", "replace")
-    except KeyError:
-        # Some EPUBs store members with a leading path component the OPF
-        # dir join didn't capture; try a basename match as a fallback.
-        base = posixpath.basename(href)
-        for name in zf.namelist():
-            if posixpath.basename(name) == base:
-                return zf.read(name).decode("utf-8", "replace")
-        return None
+    differences. An OPF href is a URL, so ``ch%201.xhtml`` names the member
+    ``ch 1.xhtml``. Returns None if absent."""
+    hrefs = (href, unquote(href))
+    names = zf.namelist()
+    for name in hrefs:
+        if name in names:
+            return zf.read(name).decode("utf-8", "replace")
+    # Some EPUBs store members with a leading path component the OPF
+    # dir join didn't capture; try a basename match as a fallback.
+    bases = {posixpath.basename(h) for h in hrefs}
+    for name in names:
+        if posixpath.basename(name) in bases:
+            return zf.read(name).decode("utf-8", "replace")
+    return None
 
 
 def build_acquired_via_tag() -> str:
