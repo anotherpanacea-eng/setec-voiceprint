@@ -56,7 +56,7 @@
     }
   ],
   "references": [
-    "Large Scale Evaluation of Mutual Implication Score (Babakov et al. 2022, ACL Findings): https://aclanthology.org/2022.findings-acl.153/",
+    "A large-scale computational study of content preservation measures for text style transfer and paraphrase generation (Babakov et al. 2022, ACL SRW): https://aclanthology.org/2022.acl-srw.23/",
     "Mutual_Implication_Score weights (CC BY-NC-SA 4.0): https://huggingface.co/s-nlp/Mutual_Implication_Score"
   ]
 }

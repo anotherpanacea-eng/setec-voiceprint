@@ -10,9 +10,11 @@ entries:
     La Cava & Tagarelli, arXiv:2604.25860 2026, confirmed). Scores a target and two shuffled
     variants (sentence-permuted, word-permuted) under a single causal LM and reports
     5 features describing the perplexity jump (ppl_sum, ppl_diff, ppl_ratio,
-    ppl_log_ratio, ppl_pct_change). A larger jump means the text''s predictability
-    depends MORE on the ordering of its parts — a candidate heuristic signal for
-    human authorship. A structural, order-dependence axis orthogonal in mechanism to
+    ppl_log_ratio, ppl_pct_change). A larger relative jump (ppl_ratio,
+    ppl_log_ratio, ppl_pct_change) is a candidate heuristic signal for machine-generated
+    text: the paper reports a larger jump for machine text than for human text in most
+    of its eight domains. ppl_diff reverses in some domains and ppl_sum has no consistent
+    direction. A structural, order-dependence axis orthogonal in mechanism to
     Binoculars'' cross-perplexity ratio, Fast-DetectGPT''s curvature, and DivEye''s
     surprisal moments (those score the natural ordering; this scores permuted
     variants). Heuristic: lit-fiction calibration is
@@ -28,9 +30,9 @@ entries:
   - Target is English prose ≥ 50 words
   do_not_use_when:
   - You need a binary AI/human verdict — ships uncalibrated, heuristic, no threshold
-  - The author is ESL / non-native English — non-idiomatic, less order-dependent
-    prose can show a small perplexity delta and FALSELY resemble the AI profile
-    (the GECScore failure mode)
+  - The author is ESL / non-native English — the relative features divide by
+    the original perplexity, so plain, predictable prose can show a large relative
+    jump and FALSELY resemble the AI profile (untested here and in the paper)
   - The register is literary fiction and you expect the paper's reported FPR —
     the paper claims up to 17x lower FPR than prior methods on its own benchmark
     (8 domains / 11 attacks / 18 languages); lit-fiction (high human burstiness,

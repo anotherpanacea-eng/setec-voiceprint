@@ -17,8 +17,10 @@ entries:
     GRAPH READ. To avoid two sources of truth, FWAN builds its adjacency from the identical
     content-word-delimited runs the grammar audit segments and ties total_transitions to
     the run-segmentation bigram total (NOT the truncated function_bigrams public field).
-    Clean-room of the FEATURE CONSTRUCTION from arXiv:1406.4469 (function-word adjacency
-    networks for authorship attribution); the paper''s attribution CLASSIFIER is NOT
+    The FEATURE CONSTRUCTION is adapted from arXiv:1406.4469 (function-word adjacency
+    networks for authorship attribution): it uses adjacent transitions, where the paper
+    links function words within a window, discounted by distance. The paper''s
+    attribution CLASSIFIER is NOT
     reproduced (that would be a verdict). M1 = stdlib + numpy (NO networkx, NO model, NO GPU;
     every descriptor computed on a numpy adjacency matrix). NOT a verdict: not authorship/AI,
     not a quality/readability score, and NOT length-controlled (density / centrality
@@ -62,4 +64,4 @@ entries:
       --top-k 25 --pagerank-damping 0.9
   references:
   - specs/32-function-word-adjacency.md
-  - 'Authorship Attribution Using Word Network Features (Segarra, Eisen, Ribeiro; arXiv:1406.4469): https://arxiv.org/abs/1406.4469'
+  - 'Authorship Attribution through Function Word Adjacency Networks (Segarra, Eisen, Ribeiro; arXiv:1406.4469): https://arxiv.org/abs/1406.4469'

@@ -84,7 +84,7 @@ entries:
       --out rows.json
   references:
   - specs/32-gec-linguistic-error-axis.md
-  - 'GECScore — Detecting Machine-Generated Texts by Multi-Population Aware Optimization
-    for Grammatical Error Correction, arXiv:2405.04286 (2024 preprint; the 98.62% avg
+  - 'Who Wrote This? The Key to Zero-Shot LLM-Generated Text Detection Is GECScore (Wu
+    et al., COLING 2025), arXiv:2405.04286 (the 98.62% avg
     AUROC claim is confirmed from the primary source but [UNVERIFIED on SETEC''s corpus]):
     https://arxiv.org/abs/2405.04286'

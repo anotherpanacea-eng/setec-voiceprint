@@ -12,7 +12,7 @@
   "family": "binoculars",
   "purpose": "Two-model perplexity comparison (Hans et al. 2024). Scores a target against a scorer LLM + observer LLM pair; lower ratios indicate the target is more predictable under the scorer than the observer \u2014 a known signal for AI-generated text. v1 uses perplexity-ratio; v2 uses true cross-perplexity when tokenizers align.\n",
   "use_when": [
-    "You want a discrimination-evidence signal that's close to the published 95% AUC condition",
+    "You want a discrimination-evidence signal built on a published method (the paper reports over 90% detection at a 0.01% false positive rate, with a different model pair from the default here)",
     "You have access to a scorer + observer pair (default tinyllama + gpt2)",
     "Target \u2265 50 tokens"
   ],

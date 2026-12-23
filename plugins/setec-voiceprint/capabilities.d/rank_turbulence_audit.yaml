@@ -53,5 +53,5 @@ entries:
       --manifest corpus_manifest.jsonl --all-words --alpha 0.2
   references:
   - specs/23-rank-turbulence-delta.md
-  - 'Rank-Turbulence Delta — Interpretable Stylometric Delta (arXiv:2604.19499): https://arxiv.org/abs/2604.19499'
+  - 'Rank-Turbulence Delta and Interpretable Approaches to Stylometric Delta Metrics (arXiv:2604.19499): https://arxiv.org/abs/2604.19499'
   - 'Allotaxonometry and rank-turbulence divergence — Dodds et al. 2020 (arXiv:2002.09770): https://arxiv.org/abs/2002.09770'
