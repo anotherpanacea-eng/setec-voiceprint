@@ -81,8 +81,9 @@ def run_record(key, path):
         invalid(result_field)
     if not full and not nonempty(data.get("arguments")):
         invalid("arguments")
-    if "demonstration" in data and not isinstance(data["demonstration"], str):
-        invalid("demonstration")
+    for field in ("demonstration", "inputs", "reading", "voiceprint_version"):
+        if field in data and not nonempty(data[field]):
+            invalid(field)
     warnings = data.get("warnings", [])
     if not isinstance(warnings, list) or not all(isinstance(w, str) for w in warnings):
         invalid("warnings")
@@ -268,7 +269,8 @@ def inputs(card):
     return body + (describe(remaining) if remaining else "")
 
 
-def evidence(key, run):
+def evidence(key, run, script=""):
+    script = script.partition("/scripts/")[2] or f"{key}.py"
     if not run:
         return '<p class="notice">No verified worked run yet. The reading notes describe the method only.</p>'
     if key == "cosine_explanation":
@@ -281,12 +283,16 @@ def evidence(key, run):
         intro = "Synthetic paired labels"
     elif key == "conformal_gate":
         intro = "Synthetic calibration scores"
+    # Records made after 1.133.0 name their own release, inputs and a one-line reading.
+    intro = escape(run.get("inputs", intro))
+    release = escape(run.get("voiceprint_version", "1.133.0"))
     label = escape(run.get("demonstration", ""))
     warning = f'<p class="notice">{label}</p>' if label else ''
-    return (warning + f'<p>{intro}. Voiceprint 1.133.0, script {escape(run["version"])}. '
+    reading = f'<p>Reading · {escape(run["reading"])}</p>' if run.get("reading") else ''
+    return (warning + f'<p>{intro}. Voiceprint {release}, script {escape(run["version"])}. '
             + link('examples', 'Prepare the inputs') + '.</p>'
-            + f'<pre>python3 "$scripts/{key}.py" {escape(args)}</pre>'
-            + '<p>Selected results</p>' + block(run["results_excerpt"])
+            + f'<pre>python3 "$scripts/{escape(script)}" {escape(args)}</pre>'
+            + '<p>Selected results</p>' + block(run["results_excerpt"]) + reading
             + (details("Warnings from this run", describe(run["warnings"])) if run.get("warnings") else ''))
 
 
@@ -344,7 +350,7 @@ def paper(key, card, path, run, cards, sigs, signals, md, catalog):
         return question, (start + add(2, "Inputs", inputs(card)) + add(3, "Setup", md(parts[5]) + current)
                           + add(4, "Limits", limits) + f'<p>Card status · {escape(card["status"])}</p>')
     licenses = []
-    example = md(parts[4]) if parts[4] else evidence(key, run)
+    example = md(parts[4]) if parts[4] else evidence(key, run, card["script_path"])
     if path.parent == PILOT / "entries":
         for file in pilot_examples(key):
             record = run_record(key, file)

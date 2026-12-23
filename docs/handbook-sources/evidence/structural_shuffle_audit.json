@@ -1,0 +1,53 @@
+{
+  "arguments": "passage.txt --scorer tinyllama --seed 0 --surprisal-dtype fp32 --json",
+  "tool": "structural_shuffle_audit",
+  "version": "0.1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, cached revision 59f6f375b26b, which the tool does not record), fp32 on a GPU",
+  "reading": "Shuffling the 21 sentences raised perplexity from 8.8 to 11.7. Shuffling the words raised it to 256. The summary ratio of 15.3 averages the two, so it is almost entirely the word shuffle. One seed was run.",
+  "task_surface": "discrimination_structural_shuffle",
+  "available": true,
+  "results_excerpt": {
+    "score_version": "structural_shuffle_v1",
+    "model_id": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+    "seed": 0,
+    "n_words": 669,
+    "n_sentences": 21,
+    "ppl_orig": 8.757790503820356,
+    "ppl_sent": 11.721669438588405,
+    "ppl_word": 256.02301014114306,
+    "features": {
+      "ppl_sum": 267.74467957973144,
+      "ppl_diff": 125.11454928604536,
+      "ppl_ratio": 15.286086111727316,
+      "ppl_log_ratio": 2.7269430101770165,
+      "ppl_pct_change": 1428.6086111727316
+    }
+  },
+  "warnings": [
+    "no_calibrated_thresholds_supplied"
+  ],
+  "claim_license": {
+    "task_surface": "discrimination_structural_shuffle",
+    "licenses": "Reports the perplexity shift of the target text under sentence-level and word-level shuffling, scored by a single causal LM (scorer model M): the original perplexity (ppl_orig), the sentence-shuffled and word-shuffled perplexities (ppl_sent, ppl_word), and 5 derived features describing the jump (ppl_sum, ppl_diff, ppl_ratio, ppl_log_ratio, ppl_pct_change). A higher jump means the text's predictability depends MORE on the ordering of its parts — a candidate (heuristic) signal for human authorship, since human prose draws meaning from syntactic and narrative flow. This is a structural, order-dependence measurement under model M; it is a value, NOT a verdict. The probe is mechanically orthogonal to Binoculars' cross-perplexity ratio, Fast-DetectGPT's curvature, and DivEye surprisal moments (those score the natural ordering; this scores permuted variants).",
+    "does_not_license": "Does not license a binary AI/human authorship verdict. The shuffle delta is one heuristic measurement under one model; operator judgment remains the load-bearing decision step. Ships WITHOUT a framework-calibrated threshold by default: there is no shipped operating point, so the audit reports the features only and emits no verdict band. Any AI-likely / human-likely label requires operator-supplied thresholds calibrated for this model, corpus, and register, applied downstream. Register caveat: the paper reports up to 17x lower FPR than prior methods on its own benchmark (8 domains / 11 adversarial attacks / 18 languages) — a relative claim on its data, not a SETEC result; literary-fiction (high human burstiness, long deliberate sentences) calibration is an EMPIRICAL question, not assumed — no paper FPR figure is carried as fact. ESL / non-native-English failure mode: text written by non-native English speakers with non-idiomatic, less order-dependent sentence structure may show a small perplexity delta and FALSELY resemble the AI profile (the same Achilles heel as GECScore) — do not apply this signal to ESL / non-native authorship judgements. Does not control for memorization (text in the model's training set biases the perplexities). Does not substitute for Binoculars, Fast-DetectGPT, DivEye, stylometric, or embedding audits — it complements them as an additional orthogonal axis.",
+    "comparison_set": {
+      "scoring_model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "score_version": "structural_shuffle_v1",
+      "seed": 0,
+      "threshold": null
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "no_calibrated_thresholds_supplied"
+    ],
+    "references": [
+      "Luminol-AIDetect (La Cava & Tagarelli), arXiv:2604.25860 (2026) [paper confirmed 2026-06-21; lit-fiction calibration is the M2 empirical question]",
+      "Mitchell et al. 2023, 'DetectGPT: Zero-Shot Machine-Generated Text Detection using Probability Curvature' (arXiv:2301.11305) — the perturbation-based detection paradigm this order-shuffle probe extends (prior-art fallback if 2604.25860 is unconfirmed)."
+    ]
+  }
+}

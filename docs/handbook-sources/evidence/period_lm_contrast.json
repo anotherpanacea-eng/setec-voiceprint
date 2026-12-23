@@ -1,0 +1,36 @@
+{
+  "arguments": "--passages period_passages.jsonl --reference period_reference.jsonl --json",
+  "tool": "period_lm_contrast",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Six synthetic modern sentences as candidates and six paragraph windows of public-domain Federalist No. 70 as the period reference, each row carrying invented period_bpb and modern_bpb values",
+  "demonstration": "The bits-per-byte values were invented for this example and no model scored any passage. The model names in the output are the defaults the row values stand in for.",
+  "reading": "With these invented scores the modern sentences sit 0.28 bits per byte above the reference contrast, so the mechanics work; real use needs both columns scored by the named twins, and even then a likelihood gap rewards topic and vocabulary, not era alone.",
+  "task_surface": "period_register",
+  "available": true,
+  "results_excerpt": {
+    "period_lm_contrast.candidates.mean_contrast_bpb": 0.18999999999999995,
+    "period_lm_contrast.candidates.share_period_easier": 0.0,
+    "period_lm_contrast.reference.mean_contrast_bpb": -0.09166666666666656,
+    "period_lm_contrast.candidate_minus_reference_mean_bpb": 0.2816666666666665,
+    "period_lm_contrast.candidate_minus_reference_interval_95": [
+      0.23999999999999982,
+      0.3199999999999999
+    ],
+    "period_lm_contrast.period_model": "talkie-lm/talkie-1930-13b-base"
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "This does NOT date a passage or certify a register: both LMs reward topic, names and vocabulary as well as syntax, and the contrast reflects their training corpora. Not a training reward. No cut-off is calibrated; calibration is PROVISIONAL.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Per-passage bits per byte under a period-trained LM and its modern-trained twin, their contrast, and set-level means with bootstrap intervals, as one read of how much more period-like than modern a set of passages is to these two models.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "period_register"
+  }
+}
