@@ -5,8 +5,8 @@
 ## What this surface measures
 
 The 30 *core narrative-decision features* from Russell et al. 2026,
-*StoryScope: Narrative-Level Detection of AI-Generated Fiction*
-(arXiv:2604.03136v4, COLM 2026 submission), applied to a single
+*StoryScope: Investigating idiosyncrasies in AI fiction*
+(arXiv:2604.03136v4; published at COLM 2026), applied to a single
 target prose document.
 
 These are **not** stylistic features. The paper's whole point is
@@ -15,11 +15,13 @@ surprisal-style tells, and similar texture-level signals. The 30
 features describe narrative *decisions* — how a story articulates
 its themes, who drives the resolution, where subplots sit, whether
 the narrator addresses the reader, whether time is linear, what
-register of sensory rendering is used. The paper reports that
-detection accuracy drops only 1.6 macro-F1 points after LAMP-style
-span-level rewriting that scrubs surface artifacts (95.5 → 93.9),
-because the features survive the kind of edits that defeat AIC-
-and surprisal-style detectors.
+register of sensory rendering is used. The paper tested one kind of
+rewriting: on 278 Gemini-generated stories, rewritten by Gemini with
+the LAMP span-level framework, detection fell 1.6 macro-F1 points
+(95.5 → 93.9). It concludes that narrative features are "largely
+orthogonal to the surface prose artifacts that LAMP targets". It did
+not run this test on the other models' stories or with other
+rewriters.
 
 For SETEC purposes that means this surface is **complementary** to
 the existing surfaces, not a replacement. Run it *alongside* a
@@ -32,7 +34,7 @@ mixed evidence is the kind a glass-box framework should produce.
 The surface ships three scripts:
 
   - ``narrative_feature_schema.py`` — the 30 core features as data.
-    Encoded verbatim from the paper's Table 12. Carries paper-reported
+    Encoded verbatim from the paper's Table 15 (v4). Carries paper-reported
     human and AI group means, response-option vocabularies, and
     bundle assignments (the 7 interpretive themes). An import-time
     self-check guards transcription errors.
@@ -58,7 +60,7 @@ The surface ships three scripts:
 The 30 features produce 33 signals because 3 categorical features
 ("Subplot Integration", "Reference Explicitness", "Dominant
 Emotional Expression") carry two signals each: one AI-leaning
-option and one human-leaning option (see Table 12 of the paper).
+option and one human-leaning option (see Table 15 of the paper, v4).
 Each signal is scored independently.
 
 Per-signal target value:
@@ -151,10 +153,10 @@ The recommended target corpora for the v0.1 polarity run are:
 
 ## Provenance
 
-  - Russell et al. 2026, *StoryScope: Narrative-Level Detection
-    of AI-Generated Fiction* (arXiv:2604.03136v4). Tables 10, 11,
-    12 in the appendix carry the 30 core features and their
-    human/AI group means.
+  - Russell et al. 2026, *StoryScope: Investigating
+    idiosyncrasies in AI fiction* (arXiv:2604.03136v4). In the
+    appendix, Tables 13 and 14 list the 30 core features and
+    Table 15 gives their human/AI group means.
   - Hamilton et al. 2025, *NarraBench*. Cited by the paper as the
     feature-taxonomy source; the 10 NarraBench dimensions (Agent,
     Social Network, Event, Plot, Structure, Setting, Time,
