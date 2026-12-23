@@ -139,10 +139,10 @@ CATEGORIES = tuple(_PATTERNS.keys())
 # from a static connective lexicon, and the document's explicit
 # discourse-relation *mix* is emitted as descriptive stylometric
 # shape (counts / per-1k densities / fractions / entropy). This is
-# the EXPLICIT-CONNECTIVE PROXY of arXiv:2307.03378 ("Side-by-side
-# Transformers for Implicit Discourse Relation Classification,
-# PDTB-3", arXiv:2307.03378): the paper's actual contribution — a
-# trained classifier for IMPLICIT (unsignalled) relations — is the
+# an EXPLICIT-CONNECTIVE PROXY of our own. A trained classifier for
+# IMPLICIT (unsignalled) relations, the subject of "A Side-by-side
+# Comparison of Transformers for English Implicit Discourse Relation
+# Classification" (arXiv:2307.03378), is the
 # gated model-CPU M2 seam (see the M2 note below `audit_explicit
 # _relations`), NOT this stdlib M1 layer.
 #

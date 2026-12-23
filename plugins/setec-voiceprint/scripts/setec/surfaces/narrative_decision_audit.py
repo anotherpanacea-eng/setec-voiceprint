@@ -18,7 +18,7 @@ What this audit reports
     `contribution` (signed, in human-z-units relative to the paper
     means), and `direction` (human-leaning / AI-leaning / neutral).
   * Per-bundle aggregates over the 7 interpretive themes from the
-    paper's Table 12.
+    paper's Table 15 (arXiv v4).
   * An aggregate signed score: mean per-signal contribution. Positive
     = more human-like than the paper's mean-of-means; negative =
     more AI-like.
@@ -458,7 +458,7 @@ def compose_envelope(
         comparison_set={
             "literature_anchor": (
                 "Russell et al. 2026 (StoryScope, arXiv:2604.03136v4) "
-                "Table 12 group means, n=61,608 stories, mean 4,753 "
+                "Table 15 group means, n=61,608 stories, mean 4,753 "
                 "words, 6 sources"
             ),
             "judge_kind": results["judge"]["judge_identity"].get("kind"),
@@ -477,8 +477,8 @@ def compose_envelope(
         register_match=["long_form_fiction"],
         additional_caveats=caveats,
         references=[
-            "Russell et al. 2026, 'StoryScope: Narrative-Level "
-            "Detection of AI-Generated Fiction' (arXiv:2604.03136v4)",
+            "Russell et al. 2026, 'StoryScope: Investigating "
+            "idiosyncrasies in AI fiction' (arXiv:2604.03136v4)",
             "Hamilton et al. 2025, NarraBench (cited as feature "
             "taxonomy source)",
         ],

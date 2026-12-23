@@ -11,12 +11,12 @@
   },
   "warnings": [
     "no_calibrated_model_supplied: emitting the magnitude score PATH only, with NO band. A calibrated regressor (operator fine-tune on a non-NC paired corpus) is required to produce an interpretable, same-corpus band.",
-    "ood_collapse: degree estimation works in-distribution and collapses toward a binary edited/not-edited signal out-of-distribution (APT-Eval / Guo et al.). Read the band only within the corpus the model was calibrated on."
+    "ood_collapse: degree estimates are not established outside the calibration corpus; existing detectors struggle to tell degrees of AI involvement apart (APT-Eval, Saha & Feizi 2025, arXiv:2502.15666). Read the band only within the corpus the model was calibrated on."
   ],
   "claim_license": {
     "task_surface": "edit_magnitude",
     "licenses": "an edit-magnitude estimate relative to the specific corpus the model was calibrated on. With a calibrated model: a same-corpus magnitude band (low / moderate / high edit magnitude) plus the corpus provenance. Without one: the raw magnitude score path only, with no band.",
-    "does_not_license": "an absolute \"% AI\" / AI-dosage claim — the score is NOT a fraction of the text that is AI-authored. Does not license cross-corpus generalization (a band calibrated on one corpus does not transfer). Does not license any per-sentence or per-span localization of edits (this is a document-level magnitude regressor, not a span detector). OOD-collapse caveat: degree estimation works in-distribution and collapses toward a binary edited/not-edited signal out-of-distribution (APT-Eval / Guo et al.), so the band is only interpretable within the calibration corpus.",
+    "does_not_license": "an absolute \"% AI\" / AI-dosage claim — the score is NOT a fraction of the text that is AI-authored. Does not license cross-corpus generalization (a band calibrated on one corpus does not transfer). Does not license any per-sentence or per-span localization of edits (this is a document-level magnitude regressor, not a span detector). Out-of-distribution caveat: degree estimates are not established outside the calibration corpus, and existing detectors struggle to tell degrees of AI involvement apart (APT-Eval, Saha & Feizi 2025, arXiv:2502.15666), so the band is only interpretable within the calibration corpus.",
     "comparison_set": {
       "mode": "uncalibrated_score_only",
       "score_version": "editlens_clean_room_v1"
@@ -28,7 +28,7 @@
     "confidence_interval_95": null,
     "additional_caveats": [
       "no_calibrated_model_supplied: emitting the magnitude score PATH only, with NO band. A calibrated regressor (operator fine-tune on a non-NC paired corpus) is required to produce an interpretable, same-corpus band.",
-      "ood_collapse: degree estimation works in-distribution and collapses toward a binary edited/not-edited signal out-of-distribution (APT-Eval / Guo et al.). Read the band only within the corpus the model was calibrated on."
+      "ood_collapse: degree estimates are not established outside the calibration corpus; existing detectors struggle to tell degrees of AI involvement apart (APT-Eval, Saha & Feizi 2025, arXiv:2502.15666). Read the band only within the corpus the model was calibrated on."
     ],
     "references": [
       "EditLens (Thai et al., ICLR 2026, arXiv:2510.03154) — METHOD ONLY; clean-room reimplementation. EditLens weights + dataset are CC BY-NC-SA (non-commercial), so neither is vendored, imported, or downloaded here.",

@@ -26,10 +26,10 @@
   ],
   "claim_license": {
     "task_surface": "argument_pattern_scan",
-    "licenses": "Reports Toulmin critical-question COVERAGE for an argument-shaped nonfiction passage: for each major claim a pluggable LLM judge identifies, whether the warrant (inferential link), the backing for that warrant, and a rebuttal (counterargument / exception) are present, partial, or absent (Favero et al. 2024). Descriptive coverage for a human reviewer — what questions the text answers vs leaves open. Labels come from a pluggable LLM judge; read judge.judge_identity for provenance.",
+    "licenses": "Reports Toulmin critical-question COVERAGE for an argument-shaped nonfiction passage: for each major claim a pluggable LLM judge identifies, whether the warrant (inferential link), the backing for that warrant, and a rebuttal (counterargument / exception) are present, partial, or absent (Castagna, Sassoon & Parsons 2024). Descriptive coverage for a human reviewer — what questions the text answers vs leaves open. Labels come from a pluggable LLM judge; read judge.judge_identity for provenance.",
     "does_not_license": "Does NOT license any 'the argument is unsound / weak / bad / fallacious' determination, nor a soundness / quality label, score, or aggregate — and emits none. An `absent` warrant, backing, or rebuttal is a COVERAGE GAP to examine, NOT a flaw verdict: many strong arguments leave a warrant implicit because it is shared with the reader, and not every claim needs an explicit rebuttal. The coverage_summary is a descriptive rollup of the per-claim coverage, never a score. Ships `uncalibrated`: no shipped threshold or operating point — the LLM judge is a prior for human review, never a standalone soundness detector (read judge.judge_identity; a `mock` judge is a test stub). Does not substitute for a human reading the argument in context.",
     "comparison_set": {
-      "critical_question_bank": "Toulmin warrant/backing/rebuttal (Favero et al. 2024, 'Critical Questions of Thought', arXiv:2412.15177)",
+      "critical_question_bank": "Toulmin warrant/backing/rebuttal (Castagna, Sassoon & Parsons 2024, 'Critical-Questions-of-Thought', arXiv:2412.15177)",
       "judge_kind": "manifest",
       "judge_model": "(unspecified)",
       "judge_host": null,
@@ -52,7 +52,7 @@
       "Reports critical-question COVERAGE for human review, not a verdict. Ships `uncalibrated`: no soundness / quality / 'unsound' label, score, or aggregate is emitted. An absent warrant/backing/rebuttal is a gap to examine, not a flaw."
     ],
     "references": [
-      "Favero, Castagna, et al. 2024, 'Critical Questions of Thought' (arXiv:2412.15177)"
+      "Castagna, Sassoon & Parsons 2024, 'Critical-Questions-of-Thought: Steering LLM reasoning with Argumentative Querying' (arXiv:2412.15177)"
     ]
   }
 }

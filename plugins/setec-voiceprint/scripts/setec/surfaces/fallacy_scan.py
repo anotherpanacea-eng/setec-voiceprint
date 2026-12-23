@@ -210,7 +210,7 @@ def compose_envelope(
         references=[
             "Jin, Lalwani, Vaidhya, Shen, Ding, Lyu, Sachan, Mihalcea & Schölkopf "
             "2022, 'Logical Fallacy Detection' (arXiv:2202.13758)",
-            "Hong, Sung, et al. 2024, 'Flee the Flaw' (arXiv:2406.12402)",
+            "Robbani, Reisert, et al. 2024, 'Flee the Flaw' (arXiv:2406.12402)",
         ],
     )
 

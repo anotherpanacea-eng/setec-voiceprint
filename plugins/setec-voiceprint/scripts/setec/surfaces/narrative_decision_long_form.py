@@ -1264,8 +1264,8 @@ def _run(
         register_match=["long_form_fiction"],
         additional_caveats=list(warnings),
         references=[
-            "Russell et al. 2026, 'StoryScope: Narrative-Level "
-            "Detection of AI-Generated Fiction' (arXiv:2604.03136v4)",
+            "Russell et al. 2026, 'StoryScope: Investigating "
+            "idiosyncrasies in AI fiction' (arXiv:2604.03136v4)",
             "specs/79-storyscope-long-form-extension.md (M1)",
         ],
     )

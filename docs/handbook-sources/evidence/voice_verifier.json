@@ -25,8 +25,8 @@
     ],
     "references": [
       "Huang et al. 2024, Can LLMs Identify Authorship? (arXiv:2403.08213)",
-      "Hung et al. 2024, InstructAV (arXiv:2407.12882)",
-      "Hao et al. 2024, CAVE (arXiv:2406.16672)"
+      "Hu et al. 2024, InstructAV (arXiv:2407.12882)",
+      "Ramnath et al. 2024, CAVE (arXiv:2406.16672)"
     ]
   }
 }

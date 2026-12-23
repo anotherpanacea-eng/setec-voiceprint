@@ -5,9 +5,9 @@ ArgScope M2 (spec ``specs/26-fallacy-warrant-scan.md``). A sibling of
 ``fallacy_judge`` — same provider-agnostic plumbing (manifest / mock / anthropic
 / openai / gemini via ``judge_backends``; ``JudgeError``; provenance + OWN prompt
 fingerprint) — but a different task and result schema: for each major claim it
-identifies, it answers the Critical-Questions-of-Thought bank (Favero et al.
-2024, arXiv:2412.15177) for the claim's WARRANT, BACKING, and REBUTTAL, reporting
-per-question COVERAGE (``present`` / ``partial`` / ``absent``).
+identifies, it answers the Critical-Questions-of-Thought bank (Castagna,
+Sassoon & Parsons 2024, arXiv:2412.15177) for the claim's WARRANT, BACKING, and
+REBUTTAL, reporting per-question COVERAGE (``present`` / ``partial`` / ``absent``).
 
 POSTURE — load-bearing
 ----------------------

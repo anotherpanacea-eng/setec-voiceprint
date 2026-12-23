@@ -4,7 +4,7 @@
 Cathedral upgrade #4 finisher. The impostor corpus shipped across
 1.14.3 → 1.19.0 is the prerequisite this script consumes: given a
 target text and a candidate writer's identity-baseline corpus, the
-General Imposters method (Koppel et al. 2014, Kestemont et al. 2016
+General Imposters method (Koppel & Winter 2014, Kestemont et al. 2016
 as implemented in R `stylo::imposters()`) turns SETEC's distance
 machinery into a calibrated attribution claim by asking, under
 bootstrap resampling: how often does the target fall closer to
@@ -60,7 +60,7 @@ bootstrap CI on that proportion, the impostor count and identities
 block per the framework's surface conventions.
 
 References:
-  - Koppel et al. 2014, "Determining if two documents are written
+  - Koppel & Winter 2014, "Determining if two documents are written
     by the same author"
   - Kestemont et al. 2016, "Authenticating the Writings of Julius
     Caesar"
@@ -110,7 +110,7 @@ SCRIPT_VERSION = "1.0"
 DEFAULT_ITERATIONS = 100
 
 # Per-iteration random fraction of the feature vocabulary. Koppel
-# et al. 2014 use 0.5; literature range is 0.4-0.6. Lower fractions
+# & Winter 2014 use 0.5; literature range is 0.4-0.6. Lower fractions
 # make iterations more independent (better proportions); higher
 # fractions are more numerically stable per iteration.
 DEFAULT_FEATURE_FRACTION = 0.5
@@ -299,7 +299,7 @@ def _feature_vocab(
     entries: Sequence[CorpusEntry], top_n: int,
 ) -> list[str]:
     """Build the most-frequent-tokens vocabulary across all
-    entries. The GI method per Koppel et al. uses a single vocab
+    entries. The GI method per Koppel & Winter uses a single vocab
     across target + candidate + impostors; the bootstrap step
     randomly subsamples it per iteration."""
     from collections import Counter
@@ -760,7 +760,7 @@ def _structured_claim_license(result: GIResult) -> ClaimLicense:
             float(result.proportion_ci_95[1]),
         )
     lic.references = [
-        "Koppel et al. 2014 — Determining if two documents are written by the same author",
+        "Koppel & Winter 2014 — Determining if two documents are written by the same author",
         "Kestemont et al. 2016 — Authenticating the Writings of Julius Caesar",
         "R `stylo::imposters()` — canonical reference implementation",
     ]
@@ -857,7 +857,7 @@ def render_markdown(result: GIResult) -> str:
         f"{result.iterations} iterations is the GI score, with Wilson "
         "score 95% CI as the uncertainty band.",
         "",
-        "References: Koppel et al. 2014, Kestemont et al. 2016, "
+        "References: Koppel & Winter 2014, Kestemont et al. 2016, "
         "R `stylo::imposters()` as the canonical reference implementation.",
         "",
     ])
