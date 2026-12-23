@@ -25,13 +25,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import re
 import statistics
 import sys
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -44,21 +42,20 @@ TOOL_NAME = "crosslingual_voice_distance"
 SCRIPT_VERSION = "1.0"
 LENGTH_FLOOR_WORDS = 500
 
-_WS_RE = re.compile(r"\s+")
 _SENT_SPLIT_RE = re.compile(r"[.!?。！？…।]+")
 _PUNCT_SET = ".,;:!?—–-…\"'()[]«»¡¿。、！？"
 
 
-from setec.core.textprims import count_words_unicode_hyphen as count_words
+from setec.core.textprims import (
+    count_words_unicode_hyphen as count_words,
+    fingerprint_nfc_whitespace as _content_fingerprint,
+    normalize_nfc_whitespace as _normalize,
+)
 
 
 # What ``delta`` holds. The two are on different scales and must not be compared.
 DELTA_METHOD_Z = "mean_abs_z"
 DELTA_METHOD_COSINE = "cosine_distance_fallback"
-
-
-def _normalize(text: str) -> str:
-    return _WS_RE.sub(" ", unicodedata.normalize("NFC", text)).strip()
 
 
 def char_ngram_counts(text: str, n: int) -> Counter:
@@ -68,20 +65,13 @@ def char_ngram_counts(text: str, n: int) -> Counter:
 
 # ---- content fingerprint (self-exclusion for a copy of the target in the baseline) ----------
 
-def _content_fingerprint(text: str) -> str:
-    """sha256 of the text under the SAME normalization the char-n-gram matcher applies
-    (``_normalize``: NFC + whitespace-collapse + strip; punctuation and case PRESERVED). Two texts
-    equal under ``_normalize`` produce identical char n-grams — they are indistinguishable to this
-    surface's distance — so a baseline file carrying a copy of the target is self-excluded alongside
-    the path guard (a target dropped into ``--baseline-dir`` at a different name would otherwise pool
-    its own char-n-gram profile into its own baseline centroid, collapsing `delta`/cosine toward 0).
-
-    Matcher-aligned by design (sibling of the Codex self-exclusion sweep: cross_doc_novelty_profile
-    #274 / originality_audit #278 / rank_turbulence_audit #280): the fingerprint's equivalence class
-    is EXACTLY the char-n-gram matcher's (``_normalize``), so a punctuation- or case-variant of the
-    target — which this punctuation-/case-SENSITIVE surface scores as a genuinely different profile —
-    is correctly KEPT, while a byte- or whitespace-identical copy is dropped (fail-closed)."""
-    return hashlib.sha256(_normalize(text).encode("utf-8")).hexdigest()
+# ``_content_fingerprint`` hashes the text under the same normalization the char-n-gram matcher
+# applies (``_normalize``: NFC + whitespace-collapse + strip; punctuation and case PRESERVED). Two
+# texts equal under ``_normalize`` are indistinguishable to this surface's distance, so a baseline
+# file carrying a copy of the target is self-excluded alongside the path guard. Otherwise a target
+# dropped into ``--baseline-dir`` at a different name would pool its own profile into its own
+# baseline centroid, collapsing `delta`/cosine toward 0. A punctuation- or case-variant, which this
+# surface scores as a different profile, is correctly KEPT.
 
 
 def _rel_freq(counts: Counter, keys: list[str]) -> dict[str, float]:

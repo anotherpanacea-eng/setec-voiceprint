@@ -38,8 +38,8 @@ from typing import Any
 
 from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import ClaimLicense  # noqa: E402
-from crosslingual_voice_distance import _content_fingerprint  # noqa: E402
 from stylometry_core import compare_to_baseline, word_tokens  # noqa: E402
+from setec.core.textprims import fingerprint_nfc_whitespace  # noqa: E402
 
 TASK_SURFACE = "house_style_decomposition"
 TOOL_NAME = "house_style_decomposition"
@@ -372,13 +372,13 @@ def _validate_baseline_set(
                 f"have at least one entry (the idiolect-vs-house contrast is undefined without them)"
             )
 
-    target_fingerprint = _content_fingerprint(target_text) if target_text else None
+    target_fingerprint = fingerprint_nfc_whitespace(target_text) if target_text else None
 
     for level, level_entries in by_level.items():
         # Gate 0a — leakage: a copy of the target under another name (ALL levels).
         if target_fingerprint is not None:
             for e in level_entries:
-                if _content_fingerprint(e.text) == target_fingerprint:
+                if fingerprint_nfc_whitespace(e.text) == target_fingerprint:
                     raise HouseStyleError(
                         f"leakage: baseline entry '{e.id}' at level '{level}' has the "
                         f"same text as the target; the decomposition cannot compare a "
