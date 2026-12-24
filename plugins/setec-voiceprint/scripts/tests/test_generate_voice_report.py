@@ -454,8 +454,16 @@ def test_report_licenses_only_the_supplied_inputs():
         comparison_drift=json.loads(CONTROL_DRIFT.read_text(encoding="utf-8"))))
     empty_rankings = gvr.render_report(load_inputs(
         idiolect_n1={"rankings": {"1": {"idiolectic": []}}}))
+    single_words = gvr.render_report(load_inputs(
+        idiolect_n1=json.loads(IDIOLECT_N1.read_text(encoding="utf-8"))))
+    no_distances = json.loads(CONTROL_DRIFT.read_text(encoding="utf-8"))
+    for row in no_distances["cross_period_distances_weighted"]:
+        row["burrows_delta"] = None
+    unmeasured_control = gvr.render_report(load_inputs(
+        voice_drift=json.loads(DRIFT.read_text(encoding="utf-8")), comparison_drift=no_distances))
     full = gvr.render_report(load_inputs(
         idiolect_n1=json.loads(IDIOLECT_N1.read_text(encoding="utf-8")),
+        idiolect_n2=json.loads(IDIOLECT_N2.read_text(encoding="utf-8")),
         voice_drift=json.loads(DRIFT.read_text(encoding="utf-8")),
         comparison_drift=json.loads(CONTROL_DRIFT.read_text(encoding="utf-8"))))
     for report in (profile_only, with_drift, lone_control, empty_rankings, full):
@@ -466,12 +474,15 @@ def test_report_licenses_only_the_supplied_inputs():
     assert "- **inputs:** voice_profile" in lone_control.splitlines()
     assert "- **inputs:** voice_profile, voice_drift" in with_drift.splitlines()
     assert "- **inputs:** voice_profile" in empty_rankings.splitlines()
-    assert ("- **inputs:** voice_profile, idiolect_n1, voice_drift, comparison_drift"
+    assert ("- **inputs:** voice_profile, idiolect_n1, idiolect_n2, voice_drift, comparison_drift"
             in full.splitlines())
     # A selection is disclosed only where the report made it.
-    for report in (profile_only, with_drift, lone_control, empty_rankings):
+    for report in (profile_only, with_drift, lone_control, empty_rankings, single_words):
         assert "stopword rule" not in report and "headline drift" not in report
-    assert "stopword rule" in full and "headline drift" in full
+    assert "stopword rule" in full and "each writer's headline drift" in full
+    assert "Burrows-Delta n/a" in unmeasured_control
+    assert "each writer's headline drift" not in unmeasured_control
+    assert "the headline drift" in unmeasured_control
 
 
 # ------------------- run() end-to-end ----------------------------

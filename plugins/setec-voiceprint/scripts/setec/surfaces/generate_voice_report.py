@@ -698,6 +698,17 @@ def render_drift(inputs: ReportInputs) -> list[str]:
 # --------------- Comparison to control --------------------------
 
 
+def _max_bd(d: dict[str, Any]) -> float | None:
+    """The largest period-pair Burrows-Delta, or None when no pair has one."""
+    rows = d.get("cross_period_distances_weighted") or []
+    bds = [
+        float(r.get("burrows_delta") or 0)
+        for r in rows
+        if r.get("burrows_delta") is not None
+    ]
+    return max(bds) if bds else None
+
+
 def render_comparison(inputs: ReportInputs) -> list[str]:
     """The "Comparison to {control writer}" section.
 
@@ -711,15 +722,6 @@ def render_comparison(inputs: ReportInputs) -> list[str]:
     control = inputs.comparison_drift
     if not drift or not control:
         return []
-
-    def _max_bd(d: dict[str, Any]) -> float | None:
-        rows = d.get("cross_period_distances_weighted") or []
-        bds = [
-            float(r.get("burrows_delta") or 0)
-            for r in rows
-            if r.get("burrows_delta") is not None
-        ]
-        return max(bds) if bds else None
 
     subj_bd = _max_bd(drift)
     ctrl_bd = _max_bd(control)
@@ -872,14 +874,19 @@ def render_claim_license(inputs: ReportInputs) -> list[str]:
         if _collect_idiolect_rows(getattr(inputs, name))
     ]
     choices = ["the variation cutoff for durable features"]
-    if len(used) > 1:
+    # Single words go to the topic table without the rule.
+    if any(row["n"] > 1 for row in _collect_idiolect_rows(
+            inputs.idiolect_n1, inputs.idiolect_n2, inputs.idiolect_n3)):
         choices.append("a stopword rule that sorts phrases into topic and rhetorical")
     if inputs.voice_drift:
         used.append("voice_drift")
         # The comparison section needs both drift reports, so a lone control feeds nothing.
         if inputs.comparison_drift:
             used.append("comparison_drift")
-            choices.append("the largest period pair as each writer's headline drift")
+            found = [_max_bd(d) is not None for d in (inputs.voice_drift, inputs.comparison_drift)]
+            if any(found):
+                choices.append("the largest period pair as "
+                               + ("each writer's headline drift" if all(found) else "the headline drift"))
     caveats = ["This script chose what to show: " + "; ".join(choices) + "."]
     if len(used) > 1:
         caveats.append(
