@@ -1,0 +1,55 @@
+{
+  "arguments": "passage.txt --model tinyllama --surprisal-dtype fp32 --json",
+  "tool": "specdetect_audit",
+  "version": "0.1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, cached revision 59f6f375b26b, which the tool does not record) in place of the default GPT-2, fp32 on a GPU",
+  "reading": "Surprise is spread almost evenly across frequencies (flatness 0.86), so the tallest peak, at a period of about 2.3 tokens, stands for very little (normalized magnitude 0.012). The flat-spectrum band is provisional and describes the spectrum, not the writer.",
+  "task_surface": "discrimination_spectral",
+  "available": true,
+  "results_excerpt": {
+    "score_version": "specdetect_dft_descriptors_v1",
+    "n_tokens": 964,
+    "spectral_descriptors.spectral_centroid": 0.26863753363488685,
+    "spectral_descriptors.low_freq_energy_frac": 0.1515306832115898,
+    "spectral_descriptors.spectral_flatness": 0.8601677673015476,
+    "spectral_descriptors.peak_magnitude_norm": 0.012209879161387136,
+    "spectral_descriptors.dominant_period_tokens": 2.262910798122066,
+    "band.band": "flat-spectrum",
+    "band.flags": [
+      "low_freq_energy_low",
+      "spectral_flatness_high"
+    ],
+    "band.provisional": true,
+    "band.calibration_anchor": "user-baseline-required",
+    "model_id": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T"
+  },
+  "warnings": [
+    "no_calibrated_thresholds_supplied",
+    "lastde_block_gated_to_m2_orthogonality_check"
+  ],
+  "claim_license": {
+    "task_surface": "discrimination_spectral",
+    "licenses": "Reports spectral (DFT) descriptors of the per-token log-probability sequence of the target under a single scoring causal LM (SpecDetect, Yang et al., arXiv:2508.11343): the spectral centroid, low-frequency energy fraction, spectral flatness, peak frequency bin (+ its normalized magnitude), and the dominant period in tokens. These are a measurement of the sequential/spectral structure of the predictability signal — the shape over time of how surprise rises and falls. The descriptors are a numeric measurement against the chosen model M; they are not a verdict. The read is orthogonal to Binoculars' cross-perplexity ratio, Fast-DetectGPT curvature, and the DivEye surprisal moments (mean/SD/autocorrelation): a single lag-k autocorrelation is one projection of the second-order structure, whereas the magnitude spectrum is that structure whole (Wiener–Khinchin). Lastde / Lastde++ time-series diversity-entropy (Xu et al., arXiv:2410.06072) is computed as a library function but is NOT emitted by this surface at M1 — it ships only if the in-tree orthogonality gate against the DivEye moments passes (M2).",
+    "does_not_license": "Does not license a binary AI/human authorship verdict. Ships WITHOUT a framework-calibrated threshold; the bands are PROVISIONAL and illustrative-only (calibration_anchor: user-baseline-required), and the band values name a spectrum property (flat-spectrum / concentrated-spectrum / indeterminate), never a machine/AI/human class. Formulaic human prose (legal boilerplate, liturgy, technical specs), translated text, and ESL prose all produce regular predictability signals — a concentrated spectrum is not an AI finding, and a flat one is not a human finding (absence is not evidence; this surface emits no 'human' label any more than an 'AI' one). The spectrum is tokenizer- and model-bound: it is computed over one model's log-probs under one tokenizer, and a comparison across runs requires the same model + revision (fp16/fp32 and checkpoint changes move absolute surprisals and therefore move these reads). One orthogonal axis among several; operator judgment is the load-bearing decision step, applied downstream via the existing calibration pipeline. Does not substitute for Binoculars, Fast-DetectGPT, DivEye, stylometric, or embedding audits — it complements them.",
+    "comparison_set": {
+      "scoring_model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "score_version": "specdetect_dft_descriptors_v1",
+      "low_freq_cutoff": 0.1,
+      "threshold": null
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "no_calibrated_thresholds_supplied",
+      "lastde_block_gated_to_m2_orthogonality_check"
+    ],
+    "references": [
+      "Yang et al. 2025, 'SpecDetect: Spectral Analysis for Robust and Efficient Zero-Shot Detection of LLM-Generated Text' (arXiv:2508.11343)",
+      "Xu et al. 2024, 'Training-free LLM-generated Text Detection by Mining Token Probability Sequences (Lastde / Lastde++)' (arXiv:2410.06072)"
+    ]
+  }
+}

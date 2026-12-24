@@ -1,0 +1,172 @@
+{
+  "arguments": "score runs/fed70",
+  "tool": "external_mirror_workflow",
+  "demonstration": "This shows how the workflow runs, from prompts to scores. With four windows, unchecked training cutoffs and no second human writer, its distances are not evidence about any text.",
+  "version": "0.1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Four 500-word windows of the public-domain Federalist No. 70 (Hamilton, 1788), each continued once by Llama 3.2 3B Instruct (Llama 3.2 Community License, revision 0cb88a4f764b) and by Qwen2.5-0.5B-Instruct (Apache-2.0, revision 7ae557604adf) on a local GPU, then scored on the CPU with mxbai-embed-large-v1 (Apache-2.0, cached revision b33106f585b9). The score step writes this result through compose_evidence_pack, which is the tool name in the original file",
+  "reading": "On the embedding measure Llama's continuations sat 0.31 from Hamilton's own on average and Qwen's 0.33, and the two models' order changed from window to window. No second human writer was included, so the run cannot say what distance a person's continuation would show. Both models may have seen this essay in training.",
+  "task_surface": "external_mirror_discrimination",
+  "available": true,
+  "results_excerpt": {
+    "positioning": "equal_skipping_opening",
+    "windows_count": 4,
+    "families": [
+      "llama_3_2_3b",
+      "qwen_2_5_0_5b"
+    ],
+    "mirror_panel": [
+      {
+        "family": "llama_3_2_3b",
+        "training_cutoff_date": null,
+        "interface": "other",
+        "orchestration_layer_blinding": "partial",
+        "nominal_family": null,
+        "reasoning_mode": false,
+        "web_search_enabled": false
+      },
+      {
+        "family": "qwen_2_5_0_5b",
+        "training_cutoff_date": null,
+        "interface": "other",
+        "orchestration_layer_blinding": "partial",
+        "nominal_family": null,
+        "reasoning_mode": false,
+        "web_search_enabled": false
+      }
+    ],
+    "have_target_continuation": true,
+    "embedding_block.id": "mixedbread-ai/mxbai-embed-large-v1",
+    "metrics_available": [
+      "sbert",
+      "tfidf",
+      "pos_bigram_cosine",
+      "pos_bigram_jaccard",
+      "word_jaccard"
+    ],
+    "summary_by_metric": {
+      "sbert": {
+        "llama_3_2_3b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.31121919269648235,
+          "median_vs_target": 0.3002222830878568,
+          "min_vs_target": 0.2567555934999537,
+          "max_vs_target": 0.3876766111102622
+        },
+        "qwen_2_5_0_5b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.3289783103959817,
+          "median_vs_target": 0.34123059581315934,
+          "min_vs_target": 0.24143843268781906,
+          "max_vs_target": 0.3920136172697889
+        }
+      },
+      "tfidf": {
+        "llama_3_2_3b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.42380291270415427,
+          "median_vs_target": 0.43216939059868187,
+          "min_vs_target": 0.3449479295921102,
+          "max_vs_target": 0.48592494002714326
+        },
+        "qwen_2_5_0_5b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.5087417004532466,
+          "median_vs_target": 0.5191666883342876,
+          "min_vs_target": 0.42256155310051635,
+          "max_vs_target": 0.5740718720438946
+        }
+      },
+      "pos_bigram_cosine": {
+        "llama_3_2_3b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.1310692492303647,
+          "median_vs_target": 0.1269067942990058,
+          "min_vs_target": 0.10168419731598699,
+          "max_vs_target": 0.16877921100746018
+        },
+        "qwen_2_5_0_5b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.2228801394095363,
+          "median_vs_target": 0.21979281153838842,
+          "min_vs_target": 0.0926672671108778,
+          "max_vs_target": 0.35926766745049055
+        }
+      },
+      "pos_bigram_jaccard": {
+        "llama_3_2_3b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.4900686400686401,
+          "median_vs_target": 0.4864864864864865,
+          "min_vs_target": 0.4444444444444444,
+          "max_vs_target": 0.5428571428571429
+        },
+        "qwen_2_5_0_5b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.5996450367418109,
+          "median_vs_target": 0.6108108108108108,
+          "min_vs_target": 0.5483870967741935,
+          "max_vs_target": 0.6285714285714286
+        }
+      },
+      "word_jaccard": {
+        "llama_3_2_3b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.8630322123224845,
+          "median_vs_target": 0.876241610738255,
+          "min_vs_target": 0.8113207547169812,
+          "max_vs_target": 0.8883248730964467
+        },
+        "qwen_2_5_0_5b": {
+          "n_windows_compared": 4,
+          "mean_vs_target": 0.9149888563691106,
+          "median_vs_target": 0.9169799498746867,
+          "min_vs_target": 0.8993288590604027,
+          "max_vs_target": 0.9266666666666666
+        }
+      }
+    },
+    "caveats": [
+      "llama_3_2_3b:family_json_missing_required_field:mirror_panel.training_cutoff_date",
+      "qwen_2_5_0_5b:family_json_missing_required_field:mirror_panel.training_cutoff_date",
+      "orchestration_layer_not_fully_blinded"
+    ]
+  },
+  "warnings": [
+    "llama_3_2_3b:family_json_missing_required_field:mirror_panel.training_cutoff_date",
+    "qwen_2_5_0_5b:family_json_missing_required_field:mirror_panel.training_cutoff_date",
+    "orchestration_layer_not_fully_blinded"
+  ],
+  "claim_license": {
+    "task_surface": "external_mirror_discrimination",
+    "licenses": "Reports the cosine distance between each LLM family's continuation of K context windows from the target text and the target's actual continuation, plus pairwise distances between families. The distance matrix is a measurement of continuation-space convergence in a single embedding model's representation of register.",
+    "does_not_license": "Does not license a binary AI/human authorship verdict. The distance matrix is one measurement in one embedding model; operator judgment remains the load-bearing decision step. Does not generalize beyond the genre descriptor used in Phase A's prompts. Does not control for memorization: per SPEC v0.2, the mirror model's published training cutoff MUST precede both the target's and the human-control's publication dates, or the discrimination signal is contaminated (target side: measures recall not inference; control side: gap compresses, signal is conservative). High-visibility recent documents may fail this even when nominally post-cutoff. Does not substitute for stylometric, surprisal, or other framework audits — it complements them. Operators using agent orchestration must additionally guarantee orchestration-layer blinding: subagent context isolation is necessary but not sufficient.",
+    "comparison_set": {
+      "families": [
+        "llama_3_2_3b",
+        "qwen_2_5_0_5b"
+      ],
+      "windows_count": 4,
+      "have_target_continuation": true,
+      "embedding_alias": "mxbai",
+      "metrics_available": [
+        "sbert",
+        "tfidf",
+        "pos_bigram_cosine",
+        "pos_bigram_jaccard",
+        "word_jaccard"
+      ]
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "llama_3_2_3b:family_json_missing_required_field:mirror_panel.training_cutoff_date",
+      "qwen_2_5_0_5b:family_json_missing_required_field:mirror_panel.training_cutoff_date",
+      "orchestration_layer_not_fully_blinded"
+    ],
+    "references": []
+  }
+}

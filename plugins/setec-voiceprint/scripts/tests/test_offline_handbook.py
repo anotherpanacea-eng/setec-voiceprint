@@ -1,5 +1,5 @@
 """The offline guide must track public dispositions and work through file URLs."""
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 import json
 import os
@@ -173,6 +173,30 @@ def bundle(tmp_path_factory):
     command = [sys.executable, str(ROOT / "tools/build_handbook.py"), "--output", str(folder)]
     subprocess.run(command, check=True)
     return folder, command
+
+
+def test_rendered_commands_name_a_script_that_exists(bundle):
+    folder, _ = bundle
+    commands = {p.stem: set(re.findall(r'"\$scripts/([^"\s]+\.py)"', unescape(book.read(p))))
+                for p in folder.glob("*.html")}
+    # These two live in a subfolder or under another name, so the page needs the card's path.
+    for key in ("lapd_audit", "external_mirror_workflow"):
+        assert commands[key], key
+    for name, scripts in commands.items():
+        for script in scripts:
+            assert (book.PLUGIN / "scripts" / script).is_file(), (name, script)
+
+
+def test_a_blocked_tool_keeps_its_reason_and_its_reading_notes(bundle, cards):
+    folder, _ = bundle
+    blocked = [key for key, card in cards.items() if card["status"] == "todo"]
+    assert blocked
+    for key in blocked:
+        html = book.read(folder / f"{key}.html")
+        assert "Blocked" in html and escape(cards[key]["todo_reason"]) in html, key
+        note = book.read(book.SOURCE / "entries" / f"{key}.md").strip().split("\n\n")[1]
+        assert unescape(html).find(note.split(".")[0].replace("`", "")) > 0, key
+        assert "examples.html" in Page(html).links, key
 
 
 def test_local_links_and_claims(bundle):

@@ -1,6 +1,6 @@
 # How to reproduce the examples
 
-Most measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. Seven later runs name their own release; see "Runs recorded on Voiceprint 2.1.0" below. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
+Most measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. Later runs name their own release and are described from "Runs recorded on Voiceprint 2.1.0" onward. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
 
 ## Prepare a scratch directory
 
@@ -74,7 +74,7 @@ For the editor example make copies of the first three baseline files in filename
 
 ## Runs recorded on Voiceprint 2.1.0
 
-Seven later examples name their own release in the record: book-scale coherence, house-style decomposition, S5 distance, embedding attribution, period LM contrast, period ruler and zero-shot provenance read. They ran on Voiceprint 2.1.0, source revision `18391c1c`, on Windows 11 x86-64 with Python 3.12.10, spaCy 3.8.14 and en_core_web_sm 3.8.0. torch, transformers and sentence-transformers were made unimportable for these runs, so no model loaded. Start from the scratch directory prepared above, then add the inputs below.
+Seven of the later examples load no model: book-scale coherence, house-style decomposition, S5 distance, embedding attribution, period LM contrast, period ruler and zero-shot provenance read. They ran on Voiceprint 2.1.0, source revision `18391c1c`, on Windows 11 x86-64 with Python 3.12.10, spaCy 3.8.14 and en_core_web_sm 3.8.0. torch, transformers and sentence-transformers were made unimportable for these runs, so no model loaded. Start from the scratch directory prepared above, then add the inputs below.
 
 The S5 request is the test suite's synthetic fixture: copy `tests/fixtures/s5_distance_request.json` from the scripts directory to `s5_request.json`.
 
@@ -120,6 +120,194 @@ The period LM contrast uses `period_passages.jsonl` and `period_reference.jsonl`
 For the period ruler, write each of the 16 baseline and background papers to `ruler_reference.jsonl` as a reference row `{id, text, year, group, author}`, with the file stem as `id` and `group`, the author from the file name, and the publication year (1787 for Nos. 6 to 16, 1788 for Nos. 37 to 43). Write `essay.txt` (id `federalist_70_hamilton`, target year 1788) and `other.txt` (id `federalist_10_madison`, target year 1787) as candidate rows `{id, text, target_year}` in `ruler_candidates.jsonl`. Only the architecture channel ran. It parses with spaCy and needs no date or authenticity scores.
 
 For the zero-shot read, run `python3 "$scripts/zero_shot_provenance_read.py" essay.txt --emit-prompt` and keep its `rendered_sha256`. The saved answer in `zs_response.txt` was written by the Claude model that recorded the examples, answering that prompt. It recognized the paper, so the read is not blind.
+
+## Runs with local models
+
+Eleven more examples ran on Voiceprint 2.1.0, source revision `18391c1c`, on the same Windows machine. General Imposters loads no model. The others used torch 2.9.1 (a ROCm build), transformers 5.5.4 and sentence-transformers 5.5.1, with weights already in the local cache and `HF_HUB_OFFLINE=1`. Each record names its models, their revisions and licenses. Where it says “cached revision”, the command did not pin one, and the revision was read from the local cache. All ran on an AMD GPU except intrinsic dimension, which ran on the CPU in 197 seconds. The language-model examples took 15 to 26 seconds each, including loading.
+
+The Binoculars, Fast-DetectGPT, LAPD, rank-space, spectral and shuffle examples read `passage.txt`, the first eight paragraphs of Hamilton No. 70 after the salutation. The snippet below also writes the manifest for General Imposters.
+
+```python
+import json
+from pathlib import Path
+paras = Path("essay.txt").read_text(encoding="utf-8").split("\n\n")
+Path("passage.txt").write_text("\n\n".join(paras[1:9]) + "\n", encoding="utf-8")
+with open("imposters.jsonl", "w", encoding="utf-8") as out:
+    for f in sorted(Path("imposters").glob("*.txt")):
+        who = f.stem.split("_")[0]
+        if who == "disputed":
+            continue
+        row = {"id": f.stem, "path": f"imposters/{f.name}", "author": who, "persona": who,
+               "register": "policy_advocacy", "ai_status": "pre_ai_human",
+               "corpus_role": "identity_baseline" if who == "madison" else "impostor"}
+        if who != "madison":
+            row["impostor_for"] = ["madison"]
+        out.write(json.dumps(row) + "\n")
+```
+
+### Binoculars calibration
+
+The machine-written half is `calibration_generated.jsonl` in the samples. Qwen2.5-0.5B-Instruct wrote two paragraphs on each of 16 topics, from the prompts "Write one plain paragraph of about 150 words in favor of caution about {topic}. Do not use headings or lists." and the same with "that explains {topic}". Settings were seed 1787, temperature 0.8, top-p 0.95 and at most 260 new tokens, and each answer was cut at its last full sentence. The human half takes two passages of at least 120 words from each of the 16 baseline and background papers:
+
+```python
+import json, re
+from pathlib import Path
+Path("calib").mkdir(exist_ok=True)
+rows = []
+def add(name, text, status):
+    Path("calib", name + ".txt").write_text(text + "\n", encoding="utf-8")
+    rows.append({"id": name, "path": f"calib/{name}.txt", "ai_status": status,
+                 "register": "policy_advocacy"})
+for folder in ("baseline", "background"):
+    for f in sorted(Path(folder).glob("*.txt")):
+        paras = [" ".join(p.split()) for p in f.read_text(encoding="utf-8").split("\n\n")][1:]
+        for part, start in (("a", 0), ("b", len(paras) // 2)):
+            text = ""
+            for sentence in re.split(r"(?<=[.?!]) ", " ".join(paras[start:])):
+                text = (text + " " + sentence).strip()
+                if len(text.split()) >= 120:
+                    break
+            add(f"{f.stem}_{part}", text, "pre_ai_human")
+for line in Path("calibration_generated.jsonl").read_text(encoding="utf-8").splitlines():
+    row = json.loads(line)
+    add(row["id"], row["text"], "ai_generated")
+Path("calib_manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+```
+
+This set shows how the tool works and nothing more. Its human half is eighteenth-century and its machine half is modern, so the cutoffs would not carry over to any real use. The Hamilton passage in the [Binoculars entry](binoculars_audit.html) shows the danger. Its ratio of 0.61 is below the low cutoff of 0.67, on the side the tool treats as machine-written, although it is a human text from 1788.
+
+### General Imposters
+
+The texts in `imposters/` come from Project Gutenberg eBooks 18 (*The Federalist*), 3742 (Paine, *Rights of Man*, part 2), 47111 (Dickinson, *Letters from a Farmer*), 44416 (Webster, *A Collection of Essays*) and 15679 (Burke, *Reflections*). Each is a cut of whole paragraphs, about 2,000 words or the full piece if it is shorter, without headings, footnotes or indented quotations.
+
+Hamilton is the other writer claimed for No. 51, and he is among the comparison writers. The same texts were also run with other targets, using 1,000 rounds each. Nos. 12, 41 and 43 are the files in `baseline/` and `background/`, and No. 70 is `essay.txt`. For the Hamilton rows, change every `madison` in the manifest snippet to `hamilton`, so that Madison's papers join the comparison writers.
+
+| Target | Candidate | Rounds won | Tool’s label |
+|---|---|---|---|
+| No. 51, disputed | Madison | 921 | consistent |
+| No. 51, disputed | Hamilton | 49 | inconsistent |
+| No. 41, Madison | Madison | 838 | consistent |
+| No. 43, Madison | Madison | 839 | consistent |
+| No. 12, Hamilton | Madison | 4 | inconsistent |
+| No. 70, Hamilton | Madison | 120 | inconsistent |
+| No. 70, Hamilton | Hamilton | 365 | gray zone, no call |
+
+The last row matters most. Hamilton wrote No. 70, yet with three of his papers as the sample the method could not say so. A win rate describes this pool of writers and these cuts. It does not prove who wrote a paper.
+
+### Meaning and shape
+
+`meaning_pairs.jsonl` holds two short passages from No. 70 and five rewrites written for the example: a faithful paraphrase, a reversed meaning, a changed number, a dropped clause and an unrelated text. On this ROCm build, sentence-transformers failed while choosing a device for itself. Passing `--device cuda` fixed that for the two embedding tools that accept it. Intrinsic dimension has no such option, so the GPU was hidden from it by setting `HIP_VISIBLE_DEVICES=-1`.
+
+## Local continuations and rewrites
+
+These two examples also ran on Voiceprint 2.1.0 on the same Windows machine, at source revision `a734cac5`. The text came from two models in the local cache, run in half precision on the GPU with `HF_HUB_OFFLINE=1`: Llama 3.2 3B Instruct (revision `0cb88a4f764b`, Llama 3.2 Community License) and Qwen2.5-0.5B-Instruct (revision `7ae557604adf`, Apache-2.0). Sampling can differ on another machine, so the samples include what the models wrote. Save this helper as `local_chat.py`.
+
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+class LocalChat:
+    def __init__(self, model_id, revision):
+        self.tok = AutoTokenizer.from_pretrained(model_id, revision=revision)
+        self.model = AutoModelForCausalLM.from_pretrained(
+            model_id, revision=revision, dtype=torch.float16).to("cuda").eval()
+
+    def __call__(self, prompt, seed, max_new_tokens):
+        inputs = self.tok.apply_chat_template(
+            [{"role": "user", "content": prompt}], add_generation_prompt=True,
+            return_dict=True, return_tensors="pt").to("cuda")
+        torch.manual_seed(seed)
+        with torch.no_grad():
+            out = self.model.generate(**inputs, do_sample=True, temperature=0.7, top_p=0.95,
+                                      max_new_tokens=max_new_tokens)
+        return self.tok.decode(out[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+```
+
+### External mirror
+
+Lay out the run, then add the saved continuations.
+
+```bash
+python3 "$scripts/external_mirror/workflow.py" prepare essay.txt --run-id fed70 --families llama_3_2_3b,qwen_2_5_0_5b --genre-descriptor "eighteenth-century political essay"
+cp -R mirror/* runs/fed70/outputs/
+```
+
+Each saved file is one model’s answer to `runs/fed70/prompts/fed70/window_N.md`, from `LocalChat` with seed 1787 + N and at most 300 new tokens. Nothing was trimmed. One Llama answer stops in mid-sentence at the token limit, and one Qwen answer ends with a remark about its own response. Each `family.json` leaves out the training cutoff, because it was not checked, and marks the blinding as partial. Both choices appear as warnings.
+
+The next snippet saves what Hamilton wrote in each window, using the positions in the run’s manifest.
+
+```python
+import json
+from pathlib import Path
+from setec.external_mirror.build_prompts import normalize_text, slice_words, tokenize
+run = Path("runs/fed70")
+manifest = json.loads((run / "prompts/fed70/MANIFEST.json").read_text(encoding="utf-8"))
+text = normalize_text((run / "target.txt").read_text(encoding="utf-8"))
+tokens = tokenize(text)
+actual = [{"window": w["window_index"], "continuation": slice_words(
+    text, tokens, w["continuation_start_word"], w["continuation_end_word"])} for w in manifest["windows"]]
+(run / "target_continuation.json").write_text(json.dumps(actual), encoding="utf-8")
+```
+
+Scoring used the default embedding model, mxbai-embed-large-v1 (cached revision `b33106f585b9`, Apache-2.0), on the CPU with the GPU hidden by `HIP_VISIBLE_DEVICES=-1`. The run has no passage by a second human writer, so it cannot say how far a human continuation would fall.
+
+### Rewriting invariance
+
+The command’s `--judge` option calls a paid API. The script’s `main` also takes a rewriting function, which is how this run used a local model. The samples hold the three rewrites, exactly as the model wrote them, in `rewrites.json`. This version replays them.
+
+```python
+import json
+from pathlib import Path
+import rewriting_invariance_audit as audit
+rewrites = json.loads(Path("rewrites.json").read_text(encoding="utf-8"))
+def rewrite(text, *, trial):
+    # The recorded run called LocalChat here:
+    # chat(audit.render_prompt(text), seed=1787 + trial, max_new_tokens=1400)
+    return rewrites[trial]
+audit.main(["passage.txt", "--judge", "meta-llama/Llama-3.2-3B-Instruct", "--json",
+            "--out", "rewriting.json"], rewrite_fn=rewrite)
+```
+
+## Tools the registry marks as blocked
+
+Five tools are marked blocked, and their pages show the registry’s reason instead of a run. All five were run on Voiceprint 2.1.0, source revision `a734cac5`, with no language model. The results are here because the handbook does not accept a run record for a blocked tool.
+
+The reason shown for the first four says that they cannot read current reports, which keep their values under `results`. The code has since changed to unwrap those reports, and the runs below confirm that it does. The registry entries have not been updated.
+
+This snippet makes the altered copy. It ends a sentence at each semicolon or colon that is followed by a word, 25 places in all, and capitalizes that word.
+
+```python
+import re
+from pathlib import Path
+essay = Path("essay.txt").read_text(encoding="utf-8")
+split = re.sub(r"[;:](\s+)(\w)", lambda m: "." + m[1] + m[2].upper(), essay)
+Path("split.txt").write_text(split, encoding="utf-8")
+```
+
+```bash
+for name in essay revised split; do
+  python3 "$scripts/variance_audit.py" $name.txt --no-tier3 --baseline-dir baseline --json > variance_$name.json
+done
+python3 "$scripts/paragraph_audit.py" essay.txt --baseline-dir baseline --json > paragraph.json
+python3 "$scripts/agency_abstraction_audit.py" essay.txt --baseline-dir baseline --json > agency.json
+python3 "$scripts/discourse_move_signature.py" essay.txt --json > discourse.json
+python3 "$scripts/voice_distance.py" essay.txt --baseline-dir baseline --json > voice.json
+python3 "$scripts/adversarial_robustness_card.py" --base variance_essay.json --fixture periods:variance_revised.json --fixture split_sentences:variance_split.json --ai-status pre_ai_human --json > robustness.json
+python3 "$scripts/before_after_restoration.py" --before-variance-json variance_essay.json --after-variance-json variance_split.json --original-text essay.txt --revised-text split.txt --diff-only --out restoration.md --json-out restoration.json
+python3 "$scripts/confounder_audit.py" --variance-json variance_essay.json --voice-distance-json voice.json --paragraph-json paragraph.json --discourse-json discourse.json --agency-json agency.json --target-text essay.txt --ai-status pre_ai_human --json > confounder.json
+python3 "$scripts/evidentiary_conditions_gate.py" --variance-json variance_essay.json --voice-distance-json voice.json --paragraph-json paragraph.json --discourse-json discourse.json --agency-json agency.json --confounder-json confounder.json --target-text essay.txt --json > gate.json
+cp "$scripts/test_data/federalist_voice_validation_manifest.jsonl" .
+cp -R "$scripts/test_data/federalist_oracle" .
+python3 "$scripts/voice_validation_harness.py" --manifest federalist_voice_validation_manifest.jsonl --use voice_validation --bootstrap-seed 0 --json pairs_report.json --md pairs_report.md
+```
+
+- **[Robustness card](adversarial_robustness_card.html).** It read nine signals. Changing semicolons to periods without new capitals moved none of them, because the sentence splitter saw the same sentences. Splitting the sentences lowered `sentence_length_sd` by 21% and `fkgl_sd` by 20%, which the card labels `moderate`. Six signals were `stable` under both changes. `compression_fraction` was zero throughout, so its overall label is `unknown`.
+- **[Before and after](before_after_restoration.html).** For the split copy, `sentence_length_sd` fell from 19.25 to 15.20, `fkgl_sd` from 7.89 to 6.32 and `mdd_sd` from 1.10 to 0.98, each past the tool’s noise threshold. With no packet there are no verdicts.
+- **[Confounder audit](confounder_audit.html).** It took five observations from the reports and ranked nine explanations. `ai_smoothing` came first with 0.8 (four matches, one contradiction), ahead of `legal_or_policy_memo_style` and `house_style_enforcement` at 0.75. Hamilton wrote the essay in 1788, so the top explanation is false. The missing-evidence list also said that no voice-distance or discourse report was provided. Both were. The tool uses the same note for a signal it read but did not count as high or low.
+- **[Evidentiary conditions](evidentiary_conditions_gate.html).** It counted five audit reports, a confounder report and eight baseline files, and returned `research_grade_validation`. It did so with the register match `unavailable`, since a plain folder of baseline files carries no register labels. The label takes no account of the false explanation at the top of the confounder report.
+- **[Voice validation](voice_validation_harness.html).** The registry’s reason still holds for a large manifest. This one took about 50 seconds. It has six papers and makes 15 pairs, six by the same author. Cosine distance on function words separated the pairs best, with an AUC of 0.81 and an interval from 0.50 to 1.00. The weighted total had an AUC of 0.63 and an interval from 0 to 1, which rules out nothing. The tool’s own note calls a set this small a sanity check, not a calibration study. Without `--bootstrap-seed` the intervals change from run to run.
+
+Each report carries a claim license. The robustness card covers only these two alterations and does not say whether a signal is robust in general. The before-and-after report does not license a claim that a revision is better. The confounder audit does not license a verdict on which explanation is correct. The evidentiary label is not a confidence score, and even its highest level refuses a final claim about authorship. The validation report does not certify authorship for any document or generalize beyond its manifest.
 
 ## Measured model and application costs
 

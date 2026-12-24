@@ -1,0 +1,48 @@
+{
+  "arguments": "passage.txt --model tinyllama --surprisal-dtype fp32 --json",
+  "tool": "fast_detect_curvature",
+  "version": "0.1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, cached revision 59f6f375b26b, which the tool does not record), fp32 on a GPU",
+  "reading": "The passage's own tokens are somewhat likelier under this model than tokens drawn at random from its predictions (a standardized gap of 1.66 over 964 tokens). This is a well-known human text from 1788, and a famous text may be in the model's training data, so a positive score is not evidence of machine writing.",
+  "task_surface": "discrimination_curvature",
+  "available": true,
+  "results_excerpt": {
+    "score_version": "fast_detectgpt_sampling_curvature_v1",
+    "curvature_score": 1.6615071053773873,
+    "n_tokens": 964,
+    "n_samples": 10000,
+    "seed": 0,
+    "actual_log_prob_sum_nats": -2091.825676231254,
+    "reference_mean_sum_nats": -2194.20241731818,
+    "reference_variance_sum_nats2": 3796.629306202119,
+    "model_id": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+    "identifier_block.dtype_loaded": "fp32"
+  },
+  "warnings": [
+    "no_calibrated_thresholds_supplied"
+  ],
+  "claim_license": {
+    "task_surface": "discrimination_curvature",
+    "licenses": "Reports the Fast-DetectGPT conditional-probability curvature of the target text under a single scoring causal LM (Bao et al. 2024): the standardized gap (a z-score) between the text's conditional log-probability and the distribution of conditional log-probabilities for alternative tokens sampled from the model's own per-position conditional distributions. Higher curvature means the text sits nearer a local maximum of the model's probability surface. The score is a numeric measurement against the chosen model M; it is not a verdict. The statistic is computed independently of Binoculars' cross-perplexity ratio and of DivEye-style surprisal moments — it is an orthogonal zero-shot discrimination-evidence signal.",
+    "does_not_license": "Does not license a binary AI/human authorship verdict. The curvature is one measurement under one model; operator judgment remains the load-bearing decision step. Ships WITHOUT a framework-calibrated threshold by default: there is no shipped operating point, so the audit reports the raw z-score only and emits no verdict band. Any AI-likely / human-likely label requires operator-supplied thresholds calibrated for this model, corpus, and register, applied downstream (the existing calibration pipeline, exactly like binoculars_audit). In-distribution caveat: Fast-DetectGPT's published discrimination is strongest when the text is in-distribution for the scoring model; out-of-distribution prose (different domain, language, or register than the model's training data) degrades the signal. Paraphrase sensitivity: the curvature signal is sensitive to paraphrasing and other surface rewrites, which can move the score substantially without changing authorship. Does not control for memorization (text in the model's training set biases the conditional log-probs). Does not substitute for Binoculars, DivEye, stylometric, or embedding audits — it complements them as an additional orthogonal axis.",
+    "comparison_set": {
+      "scoring_model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "score_version": "fast_detectgpt_sampling_curvature_v1",
+      "n_samples": 10000,
+      "seed": 0,
+      "threshold": null
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "no_calibrated_thresholds_supplied"
+    ],
+    "references": [
+      "Bao et al. 2024, 'Fast-DetectGPT: Efficient Zero-Shot Detection of Machine-Generated Text via Conditional Probability Curvature', ICLR 2024 (arXiv:2310.05130)"
+    ]
+  }
+}

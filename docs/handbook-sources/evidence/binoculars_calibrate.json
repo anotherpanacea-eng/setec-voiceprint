@@ -1,0 +1,63 @@
+{
+  "arguments": "calib_manifest.jsonl --scorer-revision 59f6f375b26bde864a6ca194a9a3044570490064 --observer-revision 607a30d783dfa663caf39e06633721c8d4cfcd7e --surprisal-dtype fp32 --fpr-target 0.05 --out calib.json --out-md calib.md",
+  "tool": "binoculars_calibrate",
+  "version": "0.1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "64 short passages: 32 public-domain cuts from 16 Federalist papers labeled human, and 32 paragraphs written for this example by Qwen2.5-0.5B-Instruct (Apache-2.0, revision 7ae557604adf) labeled machine-generated; scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, revision 59f6f375b26b) and GPT-2 small (MIT, revision 607a30d783df), fp32 on a GPU",
+  "reading": "The cutoff set for a 5% false-positive rate caught none of the 32 machine-written paragraphs, although all four built-in checks passed and the AUC was 0.70. The upper cutoff (0.7164) sits just above the median of the machine-written scores (0.7154), so about half of those paragraphs would land above it with 81% of the human cuts. The two groups differ in century and subject as well as in who wrote them, and every rate is measured on the same passages that set the cutoffs.",
+  "task_surface": "calibration",
+  "available": true,
+  "results_excerpt": {
+    "score_version": "perplexity_ratio_v1",
+    "n_positives": 32,
+    "n_negatives": 32,
+    "auc": 0.697265625,
+    "derived_thresholds": {
+      "low": 0.6670154971000323,
+      "high": 0.7163960627866413,
+      "fpr_target": 0.05,
+      "target_tpr": 0.5,
+      "tpr_at_low": 0.0,
+      "fpr_at_high": 0.8125,
+      "indeterminate_rate": 0.34375
+    },
+    "gates": {
+      "polarity_correct": true,
+      "sufficient_positives": true,
+      "sufficient_negatives": true,
+      "auc_sufficient": true
+    },
+    "distributions.positive.median": 0.7154160593504623,
+    "distributions.positive.min": 0.6727084030352517,
+    "distributions.positive.max": 0.8398568924888027,
+    "distributions.negative.median": 0.7620489242163486,
+    "distributions.negative.min": 0.6607233524748682,
+    "distributions.negative.max": 0.8381118277926057,
+    "scorer.model_id": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+    "observer.model_id": "openai-community/gpt2"
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "calibration",
+    "licenses": "Reports empirical threshold-low / threshold-high values derived by running Binoculars against the operator's labelled manifest. Threshold-low is set to achieve the operator's chosen FPR target on the negative class; threshold-high is set to achieve the operator's chosen TPR target on the positive class. The output is operator-side calibration data — the framework's Binoculars defaults remain None and the operator commits these thresholds to their own subsequent ``binoculars_audit.py`` invocations.",
+    "does_not_license": "Does not license framework-default thresholds for any operator's use case beyond the calibration corpus. The derived thresholds are operator-side and corpus-specific; transferring them to a different model pair, corpus, or register requires re-calibration. Does not license a binary AI/human verdict — even with calibrated thresholds, the verdict band is one signal in one model pair's perplexity ratio (v1) or cross-perplexity (v2). Does not control for memorization (if calibration corpus entries are in either model's training set, the score distributions will be biased). Single-corpus calibration does not validate transferability; cross-corpus validation is operator-side discipline. Bootstrap confidence intervals on AUC / thresholds are deferred; v1 ships point estimates only.",
+    "comparison_set": {
+      "scorer_model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "observer_model": "openai-community/gpt2",
+      "score_version": "perplexity_ratio_v1",
+      "n_positives": 32,
+      "n_negatives": 32,
+      "fpr_target": 0.05,
+      "target_tpr": 0.5
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [],
+    "references": [
+      "Hans et al. 2024, 'Spotting LLMs With Binoculars: Zero-Shot Detection of Machine-Generated Text'"
+    ]
+  }
+}
