@@ -270,11 +270,7 @@ def test_target_with_placeholder_text_reaches_reader_unchanged():
     assert doc in user and user.count("A note in the margin") == 1
 
 
-def test_field_name_inside_a_quote_is_kept():
-    kept = zsp._parse_items(
-        'OBSERVATION: x. LEANS: ai STRENGTH: low QUOTE: "The label said WHY: none." WHY: y.',
-        "OBSERVATION")
-    assert kept[0]["quotes"] == ["The label said WHY: none."] and kept[0]["why"] == "y."
+def test_unclosed_quote_with_no_later_mark_is_read_to_the_next_field():
     unclosed, = zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
     assert unclosed["quotes"] == ["never closes"] and unclosed["why"] == "y."
     assert "never closes" in unclosed["quote_notes"][0]
@@ -285,17 +281,6 @@ def test_field_name_inside_a_quote_is_kept():
         'explicit.', "OBSERVATION")
     assert mixed[0]["quotes"] == ["The road was closed."]
     assert mixed[0]["why"] == "The phrase “road was closed” is explicit."
-
-
-@pytest.mark.parametrize("value, expected", [
-    ('“The board read "WHY: wait"”', 'The board read "WHY: wait"'),
-    ('"The board read “QUOTE: wait”"', 'The board read “QUOTE: wait”'),
-])
-def test_nested_quotes_keep_literal_fields_and_stop_before_the_next_quote(value, expected):
-    item, = zsp._parse_items(
-        f'OBSERVATION: x. QUOTE: {value} QUOTE: "next" WHY: “wait” repeats.', "OBSERVATION")
-    assert item["quotes"] == [expected, "next"]
-    assert item["why"] == "“wait” repeats."
 
 
 def test_unquoted_quote_value_still_drops_a_stray_closing_mark():
@@ -323,10 +308,6 @@ def test_unquoted_quote_value_still_drops_a_stray_closing_mark():
      ['The road was closed.', 'the tide turned']),
     ('"Stop.” WHY: y.', ['Stop.']),
     ('"the keeper laughed". WHY: y.', ['the keeper laughed']),
-    # A straight-nested field name stays in the quote.
-    ('"The board read "WHY: wait" all day" WHY: y.', ['The board read "WHY: wait" all day']),
-    ('"the form had "QUOTE: none" printed on it" WHY: y.',
-     ['the form had "QUOTE: none" printed on it']),
     ('”Vägen var stängd” WHY: y.', ['Vägen var stängd']),
 ])
 def test_quotes_with_inner_marks_parse(value, expected):
@@ -347,9 +328,6 @@ def test_quotes_with_inner_marks_parse(value, expected):
     ('"the keeper laughed" (para 2) WHY: the word "laughed".',
      ['the keeper laughed'], 'the word "laughed".'),
     ('"a b c" (s1)\nQUOTE: "d e f"\nQUOTE: "g h i" WHY: y.', ['a b c', 'd e f', 'g h i'], 'y.'),
-    # An unclosed quote stops at a QUOTE that starts the next line (finding 2).
-    ('"never closes\nQUOTE: "The tide turned." WHY: y.',
-     ['never closes', 'The tide turned.'], 'y.'),
 ])
 def test_text_after_a_closing_mark_stops_at_the_next_field(value, quotes, why):
     item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
@@ -429,26 +407,43 @@ def test_live_backend_lab_cannot_be_overridden(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("value, quotes, why", [
-    # A line-initial field inside a quotation that closes later stays in the quote, so an
-    # invented suffix is still checked (12-24 outside review, finding 1).
-    ('"The sign read\nWHY: invented." WHY: real.', ['The sign read\nWHY: invented.'], 'real.'),
-    # Dialogue of the other style inside the quote is skipped as a pair (finding 2).
+    # Dialogue nested inside the quote, of either style, stays in it (12-24 outside reviews).
     ('"He said “stop” and left." (para 2) WHY: real.', ['He said “stop” and left.'], 'real.'),
     ('“she said "go" and left.” (p3) WHY: real.', ['she said "go" and left.'], 'real.'),
-    # A new quoted citation ends an unclosed one, inline or on its own line (finding 3).
-    ('"never closes QUOTE: "The tide turned." WHY: y.', ['never closes', 'The tide turned.'], 'y.'),
+    ('“He said “stop” and left.” (para 2) WHY: real.', ['He said “stop” and left.'], 'real.'),
+    # A cut excerpt with mixed marks keeps its explanation.
+    ('"He said “stop” WHY: it echoes "stop".', ['He said “stop'], 'it echoes "stop".'),
 ])
-def test_quote_boundaries_from_the_outside_review(value, quotes, why):
+def test_dialogue_inside_a_quote_stays_in_it(value, quotes, why):
     item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
     assert item["quotes"] == quotes and item["why"] == why
 
 
-def test_invented_suffix_after_a_line_initial_field_is_not_found():
+@pytest.mark.parametrize("value, quotes", [
+    # A field name before any closing mark, with a closing mark later: the quote may hold the
+    # field name or may never close. Either guess can report part of an invented quote as
+    # found, so the citation is refused and noted (12-24 outside reviews).
+    ('"The sign read\nWHY: invented." WHY: real.', []),
+    ('"The sign read\nWHY: invented." (para 2) WHY: real.', []),
+    ('"The sign read QUOTE: “stop” here." WHY: real.', []),
+    ('"The board read "WHY: wait" all day" WHY: y.', []),
+    # A later QUOTE may be part of the unclear one, so it is left out too.
+    ('"never closes QUOTE: "The tide turned." WHY: y.', []),
+    ('"never closes\nQUOTE: "The tide turned." WHY: y.', []),
+    ('"never closes WHY: "reason".', []),
+])
+def test_quote_with_an_unclear_end_is_refused(value, quotes):
+    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+    assert item["quotes"] == quotes
+    assert "left out of the quote check" in item["quote_notes"][0]
+
+
+def test_refused_quote_is_not_counted_as_found():
     item, = zsp._parse_items(
-        'OBSERVATION: x. QUOTE: "The sign read\nWHY: invented." WHY: real.', "OBSERVATION")
-    parsed = {"evidence": [item]}
-    summary, _ = zsp.check_quotes(parsed, "The sign read nothing at all.")
-    assert summary["n_found"] == 0
+        'OBSERVATION: x. QUOTE: "The sign read QUOTE: “stop” here." WHY: real.', "OBSERVATION")
+    summary, notes = zsp.check_quotes({"evidence": [item]},
+                                      "The sign read nothing. We saw “stop” here.")
+    assert summary["n_quotes"] == summary["n_found"] == 0 and len(notes) == 2
 
 
 def test_dialogue_heavy_quote_parses_in_linear_time():
