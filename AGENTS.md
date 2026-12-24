@@ -386,6 +386,9 @@ spec→review→write→review→fix structure durable on GitHub and gives
   When both reviewing agents agree, CI is green and review threads are resolved,
   land it without a further prompt. Agreement on a constituent admits it to a
   train; it does not authorize merging that constituent separately.
+- **Monday train.** Small changes that a Claude session and an outside model have both
+  cleared may land on a weekly train without a further ask. Fleet-coordination
+  `PATTERNS.md` §5 "The Monday train" says what may ride and what goes to the owner.
 - **`gh` OAuth workflow-scope merge block (public repo).** A PR that touches
   `.github/workflows/` can't be merged with the `gh` OAuth token (403 "refusing to
   allow an OAuth App to create or update workflow"). Merge it in the GitHub web UI.
