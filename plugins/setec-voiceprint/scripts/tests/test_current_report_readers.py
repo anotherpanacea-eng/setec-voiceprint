@@ -252,6 +252,8 @@ def _gate_on_strong_evidence(report: dict | None) -> dict:
 def test_fifteen_documents_by_two_writers_do_not_meet_the_writer_floor():
     report = _imposters_report(writers=2)
     assert report["available"] is False
+    assert report["n_impostor_personas"] == 2
+    assert "writer_0" not in json.dumps(report)
     gated = _gate_on_strong_evidence(report)
     assert gated["posture"] == "internal_triage"
     [finding] = [f for f in gated["findings"] if f["indicator"] == "impostor_pool_size"]
@@ -287,6 +289,14 @@ def test_a_document_count_is_never_stated_as_a_writer_count(pool, wording):
     ("article applies", "Article 42 applies.", True),
     ("well worn", "A well-worn path.", True),
     ("don't", "They don\u2019t.", True),
+    ("don t", "They don't.", True),
+    # What the detector lists from a curly contraction.
+    ("they don", "They don\u2019t.", True),
+    ("o'neil arrived", "O\u2019Neil arrived.", True),
+    ("public men", "He called them 'public men'.", True),
+    ("neil arrived", "O'Neil arrived.", False),
+    ("neil arrived", "O\u2019Neil arrived.", False),
+    ("men", "The men's hall.", False),
     ("public good", "the public\ngood", True),
     ("men", "The government.", False),
 ])

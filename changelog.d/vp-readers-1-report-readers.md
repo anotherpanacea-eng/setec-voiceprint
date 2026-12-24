@@ -18,9 +18,9 @@
   `idiolect_detector` reports, which list phrases as objects, and says why
   when a report it read could not be checked. It and `confounder_audit` now
   share one whole-phrase match that splits words as the detector does: "men"
-  does not survive inside "government", and "well worn" survives in
-  "well-worn".
+  does not survive inside "government", nor "neil" inside "O'Neil", and
+  "well worn" survives in "well-worn".
 - `evidentiary_conditions_gate` checks its floor of five impostor writers
   against writers. It compared the document count, and skipped the floor when
   `general_imposters` refused a pool for having too few writers. That refusal
-  report now carries `n_impostors` and `impostor_personas`.
+  report now carries the number of writers as `n_impostor_personas`.

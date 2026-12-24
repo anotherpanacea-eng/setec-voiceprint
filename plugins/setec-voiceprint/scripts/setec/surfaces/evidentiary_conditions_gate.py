@@ -264,18 +264,22 @@ def _read_impostor_pool(
     """Size of the impostor pool in *writers*, and what that size rests on.
 
     general_imposters counts documents in ``n_impostors`` and lists the
-    writers in ``impostor_personas``. The basis is:
+    writers in ``impostor_personas``. A refused report gives only their
+    number, as ``n_impostor_personas``. The basis is:
 
-    - ``writers``: the report lists its writers. A refused report lists
-      them too, and too few writers is why it refuses, so this is read
-      even when the report is unavailable. It can only lower the posture.
-    - ``at_most``: no writer list, but fewer documents than the floor, so
+    - ``writers``: the report gives its writers or their number. Too few
+      writers is a reason to refuse, so this is read even when the report
+      is unavailable. It can only lower the posture.
+    - ``at_most``: no writer count, but fewer documents than the floor, so
       there cannot be enough writers.
     - ``unknown``: no pool, or no way to tell. The size is 0 and the floor
       is not checked.
     """
     if not gi:
         return 0, "unknown"
+    n_personas = gi.get("n_impostor_personas")
+    if isinstance(n_personas, int):
+        return n_personas, "writers"
     personas = gi.get("impostor_personas")
     if isinstance(personas, list):
         return len({str(p) for p in personas}), "writers"

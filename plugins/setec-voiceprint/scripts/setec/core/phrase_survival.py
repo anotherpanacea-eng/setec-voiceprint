@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any, Sequence
 
+from setec.core.textprims import word_tokens_alpha
+
 
 def preservation_phrases(items: Any) -> list[str]:
     """Read phrases from a preservation list. idiolect_detector writes one
@@ -22,31 +24,54 @@ def preservation_phrases(items: Any) -> list[str]:
     return phrases
 
 
-def _words(text: str) -> str:
-    """Lowercase words joined and padded by single spaces.
+# A curly apostrophe before a contraction or possessive ending.
+_CURLY_CONTRACTION = re.compile(
+    r"(?<=[a-z])\u2019(?=(?:t|s|d|m|ll|re|ve)(?![a-z]))", re.IGNORECASE,
+)
 
-    idiolect_detector builds phrases from runs of letters and straight
-    apostrophes, dropping everything between: "well-worn" becomes
-    "well worn", "Article 42 applies" becomes "article applies", and a
-    curly "don\\u2019t" becomes "don t". Keeping only letters on both sides
-    reproduces that, and makes the two apostrophe styles and quotation
-    marks compare equal.
+
+def _words(text: str) -> str:
+    """The detector's own word tokens, joined and padded by single spaces.
+
+    Curly apostrophes are read as straight ones, and quotation marks at the
+    edge of a word are dropped, so "O\u2019Neil", "O'Neil" and "'O'Neil'"
+    are the same word.
     """
-    return f" {' '.join(re.findall(r'[a-z]+', text.lower()))} "
+    text = text.replace("\u2019", "'").replace("\u2018", "'")
+    tokens = (token.strip("'") for token in word_tokens_alpha(text))
+    return f" {' '.join(token for token in tokens if token)} "
+
+
+def _pattern(phrase_words: str) -> re.Pattern[str]:
+    """Match a phrase on whole words only.
+
+    The detector splits a word at a curly apostrophe, so it can list
+    "don\u2019t" as "don t"; a space in a phrase may therefore stand for an
+    apostrophe. A phrase may also stop at the split inside a curly
+    contraction ("i don"), marked by a doubled apostrophe. It may not start
+    or stop inside any other word: "neil" is not in "O'Neil".
+    """
+    body = "".join(
+        r"(?: |'{1,2})" if ch == " " else r"'{1,2}" if ch == "'" else ch
+        for ch in phrase_words.strip()
+    )
+    return re.compile(rf"(?:(?<= )|(?<=''))(?:{body})(?= |'')")
 
 
 def split_by_survival(
     phrases: Sequence[str], text: str,
 ) -> tuple[list[str], list[str]]:
     """Return ``(survived, missing)`` by case-insensitive whole-phrase match."""
-    text_words = _words(text)
+    text_words = _words(_CURLY_CONTRACTION.sub("''", text))
     text_lower = text.lower()
     survived: list[str] = []
     missing: list[str] = []
     for phrase in phrases:
         words = _words(phrase)
-        # A phrase with no Latin letters has nothing to split on, so it is
-        # compared as written.
-        found = words in text_words if words.strip() else phrase.lower() in text_lower
+        if words.strip():
+            found = _pattern(words).search(text_words) is not None
+        else:
+            # A phrase with no Latin letters has no words to compare.
+            found = phrase.lower() in text_lower
         (survived if found else missing).append(phrase)
     return survived, missing
