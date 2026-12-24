@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import sys
 import tempfile
 from io import StringIO
@@ -1037,6 +1038,32 @@ def test_one_document_listed_twice_is_refused(tmp_path):
     env = json.loads(out.read_text(encoding="utf-8"))
     assert env["available"] is False
     assert "1 distinct doc(s) in 2 row(s)" in env["reason"]
+
+
+@pytest.mark.parametrize("empty", ["", "\n \n", "```\nx = 1\n```\n"])
+def test_a_document_with_no_prose_is_refused(tmp_path, empty):
+    """It would count as the second document and give a one-document level a spread."""
+    fix = _make_full_fixture(tmp_path)
+    root = _write_baseline_set(tmp_path / "set", _isolating_entries(fix))
+    (root / "different_context" / "writer_j" / "blank.txt").write_text(empty, encoding="utf-8")
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], root)
+    assert env["available"] is False
+    assert "blank.txt" in env["reason"]
+
+
+def test_a_family_missing_at_one_isolating_level_gets_no_attribution(tmp_path):
+    """No distance on one side is not a contrast of zero."""
+    fix = _make_full_fixture(tmp_path)
+    entries = [
+        dataclasses.replace(e, text=re.sub(r"[^\w\s]", "", e.text))
+        if e.level == "different_context" else e for e in _isolating_entries(fix)]
+    results = hsd.decompose(fix["target_path"].read_text(encoding="utf-8"), entries)
+    assert "punctuation" in results["per_level_family_delta"]["different_authors_same_org"]
+    assert "punctuation" not in results["per_level_family_delta"]["different_context"]
+    assert "punctuation" not in results["idiolect_house_contrast"]
+    assert "punctuation" not in results["attribution"]
+    assert "punctuation" not in sum(results["attribution_summary"].values(), [])
+    assert results["attribution"]
 
 
 @pytest.mark.parametrize("wrap", ["{}", "<p>{}</p>"])

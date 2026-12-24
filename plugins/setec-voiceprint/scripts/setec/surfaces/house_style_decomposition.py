@@ -323,10 +323,10 @@ def _load_dir_entries(baseline_dir: Path) -> list[BaselineEntry]:
 # Curation / leakage gate
 # ---------------------------------------------------------------------------
 
-def _measured_fingerprint(text: str) -> str:
-    """Fingerprint of the text the distance reads. ``compare_to_baseline`` strips
-    non-prose with its default rules, so a copy wrapped in markup is still a copy."""
-    return fingerprint_nfc_whitespace(strip_non_prose(text)[0])
+def _measured_text(text: str) -> str:
+    """The text the distance reads: ``compare_to_baseline`` strips non-prose with its
+    default rules, so a copy wrapped in markup is still a copy."""
+    return strip_non_prose(text)[0]
 
 
 def _validate_baseline_set(
@@ -379,8 +379,18 @@ def _validate_baseline_set(
                 f"have at least one entry (the idiolect-vs-house contrast is undefined without them)"
             )
 
-    target_fingerprint = _measured_fingerprint(target_text) if target_text else None
-    fingerprints = {id(e): _measured_fingerprint(e.text) for e in entries}
+    target_fingerprint = (
+        fingerprint_nfc_whitespace(_measured_text(target_text)) if target_text else None)
+    fingerprints: dict[int, str] = {}
+    for e in entries:
+        measured = _measured_text(e.text)
+        # An empty document would count as a second document and lend the level a spread.
+        if not word_tokens(measured):
+            raise HouseStyleError(
+                f"baseline entry '{e.id}' at level '{e.level}' has no words to measure "
+                f"once non-prose is removed; remove it from the baseline set"
+            )
+        fingerprints[id(e)] = fingerprint_nfc_whitespace(measured)
 
     for level, level_entries in by_level.items():
         # Gate 0a — leakage: a copy of the target under another name (ALL levels).
@@ -521,7 +531,9 @@ def decompose(
     """Core M1 decomposition over the nested baseline ladder.
 
     Returns a ``results`` dict ready for ``build_output``. Raises ``HouseStyleError``
-    when a level's documents differ but no measured feature varies across them.
+    when a level's documents differ but no measured feature varies across them, or
+    when no family has a distance at both isolating levels. A family without both
+    distances is absent from the contrast and the attributions.
     """
     by_level: dict[str, list[BaselineEntry]] = {}
     for e in entries:
@@ -591,9 +603,11 @@ def decompose(
                 attribution[fam] = "house_borne"
             else:
                 attribution[fam] = CENTER_ATTRIBUTION
-        else:
-            idiolect_house_contrast[fam] = 0.0
-            attribution[fam] = CENTER_ATTRIBUTION
+    if not attribution:
+        raise HouseStyleError(
+            f"no feature family varies at both '{_ISOLATING_LEVEL_IDIOLECT}' and "
+            f"'{_ISOLATING_LEVEL_HOUSE}', so there is no contrast to report"
+        )
 
     # Attribution summary — grouping by band.
     attribution_summary: dict[str, list[str]] = {
