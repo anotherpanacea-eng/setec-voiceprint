@@ -75,6 +75,8 @@ COMMENTS = {
     "letter about a press release": (
         "Dear Docket Clerk:\n\nThe agency's press release of May 3 announced the proposed rule.\n\n" + BODY),
     "letter with a received stamp": "Received May 3, 2018\n\nDear Docket Clerk:\n\n" + BODY,
+    "letter with a received-for-review stamp": (
+        "Received for review: May 3, 2018\n\nDear Docket Clerk:\n\n" + BODY),
     "letter about comments received for review": (
         "Dear Docket Clerk:\n\nWe ask that every comment received for review be made public.\n\n" + BODY),
     "letter from an editor": "Pat Example\nEditor: The Lamplighter\n\nDear Docket Clerk:\n\n" + BODY,
