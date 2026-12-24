@@ -567,29 +567,41 @@ def _preservation_phrases(items: Any) -> list[str]:
     return phrases
 
 
+def _phrase_words(text: str) -> str:
+    """Lowercase words joined and padded by single spaces.
+
+    idiolect_detector drops punctuation when it builds a phrase, so
+    "well-worn" is listed as "well worn" and a curly "don’t" as "don t".
+    Splitting both sides on punctuation, apostrophes included, compares
+    like with like.
+    """
+    return f" {' '.join(re.findall(r'[a-z0-9]+', text.lower()))} "
+
+
 def check_preservation(
     revised_text: str, preservation_list: Sequence[str],
 ) -> dict[str, Any]:
     """Case-insensitive whole-phrase search for each preservation phrase
     in the revised text: "men" does not survive because "government"
-    contains it, and a phrase may wrap across a line. Returns a dict reporting survival rate +
+    contains it. Punctuation and line breaks between words are ignored.
+    Returns a dict reporting survival rate +
     missing phrases. Caps the missing-phrase list at 30 entries to
     keep the report bounded."""
     if not preservation_list:
         return {"checked": False, "reason": "no preservation list supplied"}
-    revised_lower = revised_text.lower()
+    revised_words = _phrase_words(revised_text)
     survived: list[str] = []
     missing: list[str] = []
     for phrase in preservation_list:
         if not isinstance(phrase, str):
             continue
-        # The word class idiolect_detector builds its phrases from.
-        pattern = (
-            r"(?<![a-z'])"
-            + r"\s+".join(re.escape(w) for w in phrase.lower().split())
-            + r"(?![a-z'])"
-        )
-        if re.search(pattern, revised_lower):
+        words = _phrase_words(phrase)
+        if words.strip():
+            found = words in revised_words
+        else:
+            # No Latin letters or digits to split on: compare as written.
+            found = phrase.lower() in revised_text.lower()
+        if found:
             survived.append(phrase)
         else:
             missing.append(phrase)

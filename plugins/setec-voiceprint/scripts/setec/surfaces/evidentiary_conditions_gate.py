@@ -264,7 +264,8 @@ def _read_impostor_pool_size(
     """Number of distinct impostor *writers* in a general_imposters report.
 
     The report's ``n_impostors`` counts documents; the writers are listed
-    in ``impostor_personas``. Returns 0 when no count can be read.
+    in ``impostor_personas``. Returns 0 when the number of writers is
+    unknown, which leaves the floor unchecked.
     """
     if not gi:
         return 0
@@ -274,8 +275,8 @@ def _read_impostor_pool_size(
     if isinstance(personas, list):
         return len({str(p) for p in personas})
     # No writer list: the document count is only an upper bound on the
-    # number of writers. It can show the pool is below the floor, never
-    # that it clears it.
+    # number of writers. Below the floor it still counts; above it, the
+    # number of writers is unknown and the floor is not checked.
     n = gi.get("n_impostors")
     return n if isinstance(n, int) and n < IMPOSTOR_WRITER_FLOOR else 0
 

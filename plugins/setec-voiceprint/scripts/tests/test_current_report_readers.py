@@ -110,6 +110,13 @@ def test_supplied_reports_are_never_called_absent(reports):
     assert "register tags" in missing["register_match"]
 
 
+def test_variance_report_without_a_baseline_says_what_to_add():
+    report = ca.analyze_confounders(variance=_run("variance_audit", TARGET, "--no-tier3"))
+    missing = "\n".join(report["missing_evidence"])
+    assert "variance report supplied, but no baseline supplied" in missing
+    assert "variance report supplied, but no sliding-window heatmap" in missing
+
+
 def test_absent_reports_are_still_listed_as_absent(reports):
     report = ca.analyze_confounders(paragraph=reports["paragraph"])
     assert "`char_ngram_delta` — no voice-distance comparison provided" in report["missing_evidence"]
@@ -179,6 +186,18 @@ def test_phrase_survival_reads_the_idiolect_report(tmp_path, reports, idiolect):
     assert gone["n_survived"] == 0
 
 
+def test_unedited_text_keeps_phrases_that_cross_punctuation(tmp_path, reports, baseline):
+    habit = "I don’t mind a well-worn path. She called it 'a well-worn habit'. " * 5
+    folder = tmp_path / "target"
+    folder.mkdir()
+    text = TARGET.read_text(encoding="utf-8") + habit
+    (folder / "t.txt").write_text(text, encoding="utf-8")
+    report = _run("idiolect_detector", "--target-dir", folder, "--reference-dir", baseline)
+    assert "well worn" in [row["phrase"] for row in report["results"]["preservation_list"]]
+    for revised in (text, text.replace("’", "'")):
+        assert _restoration(tmp_path, reports, report, revised)["missing_phrases"] == []
+
+
 def test_phrase_inside_a_longer_word_does_not_survive():
     check = bar.check_preservation("Governments fail the\npublic good.", ["men", "public good", "the public"])
     assert check["missing_phrases"] == ["men"]
@@ -223,11 +242,12 @@ def test_impostor_pool_counts_writers_not_documents():
 
 @pytest.mark.parametrize("pool, expected", [
     ({"n_impostors": 20, "impostor_personas": ["a", "b"]}, 2),
-    # Without a writer list, documents only bound the writers from above.
+    # Without a writer list, few documents still mean few writers; many
+    # documents leave the number of writers unknown and the floor unchecked.
     ({"n_impostors": 3}, 3),
     ({"n_impostors": 20}, 0),
 ])
-def test_many_documents_cannot_clear_the_writer_floor(pool, expected):
+def test_writer_floor_applies_when_the_writers_can_be_counted(pool, expected):
     report = ecg.gate(
         gi={"decision": "gray_zone_refused", **pool}, target_text="word " * 3000,
         variance={"compression": {}, "baseline": {"n_files": 30}},

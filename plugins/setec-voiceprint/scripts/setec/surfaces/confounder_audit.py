@@ -233,15 +233,17 @@ CONFOUNDER_MATRIX: dict[str, dict[str, str]] = {
 CONFOUNDERS = tuple(CONFOUNDER_MATRIX.keys())
 
 # Explanations that a declared authorship state makes impossible. Only
-# ``pre_ai_human`` rules anything out: the text predates the tools, so AI
-# smoothing cannot be its cause whatever the signals look like. Every other
+# ``pre_ai_human`` rules anything out: the text predates the tools or its
+# author attests that none were used, so AI smoothing cannot be its cause
+# whatever the signals look like. Every other
 # state leaves the full differential open.
 RULED_OUT_BY_AI_STATUS: dict[str, dict[str, str]] = {
     "pre_ai_human": {
         "ai_smoothing": (
-            "the target was declared `pre_ai_human` (written before "
-            "generative AI was available), so AI smoothing cannot explain "
-            "its signals; the declaration is taken on trust"
+            "the target was declared `pre_ai_human` (human prose from before "
+            "Nov 2022, or attested by its author as written without AI), so "
+            "AI smoothing cannot explain its signals; the declaration is "
+            "taken on trust"
         ),
     },
 }
@@ -291,8 +293,8 @@ def _idiolect_survival_rate(
 ) -> float | None:
     """Compute the fraction of idiolect preservation-list phrases
     that appear in the target text. Case-insensitive substring
-    match — same convention `before_after_restoration.py` uses
-    for the preservation-list survival check.
+    match, so a short phrase can be found inside a longer word;
+    `before_after_restoration.py` matches whole phrases instead.
 
     Returns ``None`` when the preservation list is empty (no
     signal) or the target text is empty. Returns a float in
@@ -366,7 +368,7 @@ def _aic_densities(aic: dict[str, Any]) -> list[float]:
 
 def _between(what: str, value: float, low: str, high: str) -> str:
     return (
-        f"{what} is {value:.2f}, between the cutoffs for a low reading "
+        f"{what} is {value:.4g}, between the cutoffs for a low reading "
         f"({low}) and a high one ({high})"
     )
 
@@ -460,7 +462,7 @@ def extract_observations(
         kl = kl_info.get("value")
         if kl is None:
             kl = pos_div.get("kl_to_baseline", pos_div.get("kl_divergence"))
-        kl_threshold = kl_info.get("threshold", 0.15)
+        kl_threshold = kl_info.get("threshold") or 0.15
         if _is_number(kl):
             if kl_info.get("in_band") is False:
                 unreadable["pos_bigram_kl"] = (
@@ -590,7 +592,7 @@ def extract_observations(
                 obs["aic_pattern_density"] = "high"
             else:
                 neutral["aic_pattern_density"] = (
-                    f"the densest named pattern is {max_d:.2f} per 1,000 "
+                    f"the densest named pattern is {max_d:.4g} per 1,000 "
                     "words, below the 1.5 cutoff for a high reading; a low "
                     "one is not scored"
                 )
@@ -833,8 +835,12 @@ def find_missing_evidence(
         source = SIGNAL_SOURCES.get(sig)
         if sig in unreadable:
             hint = f"{source} report supplied, but {unreadable[sig]}"
-        elif source in supplied and source != "idiolect":
-            # The idiolect hint already names both inputs it needs.
+        elif source == "variance" and source in supplied:
+            # These hints already say what the report was run without.
+            hint = f"variance report supplied, but {hint}"
+        elif source in supplied and (
+            source != "idiolect" or "target_text" in supplied
+        ):
             hint = (
                 f"{source} report supplied, but it carries no usable "
                 "reading for this signal"
