@@ -2,6 +2,7 @@
   "arguments": "argument.txt --judge manifest --judge-manifest argument.json --json",
   "tool": "argument_decision_audit",
   "version": "0.2.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "argument_decision_audit",
   "available": true,
   "results_excerpt": {

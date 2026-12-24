@@ -74,7 +74,7 @@ For the editor example make copies of the first three baseline files in filename
 
 ## Runs recorded on Voiceprint 2.1.0
 
-Seven of the later examples load no model: book-scale coherence, house-style decomposition, S5 distance, embedding attribution, period LM contrast, period ruler and zero-shot provenance read. They ran on Voiceprint 2.1.0, source revision `18391c1c`, on Windows 11 x86-64 with Python 3.12.10, spaCy 3.8.14 and en_core_web_sm 3.8.0. torch, transformers and sentence-transformers were made unimportable for these runs, so no model loaded. Start from the scratch directory prepared above, then add the inputs below.
+Seven of the later examples load no transformer or embedding model: book-scale coherence, house-style decomposition, S5 distance, embedding attribution, period LM contrast, period ruler and zero-shot provenance read. Two of them load the spaCy parser `en_core_web_sm`: the period ruler, for its architecture features, and embedding attribution, when it prepares the named features. They ran on Voiceprint 2.1.0, source revision `18391c1c`, on Windows 11 x86-64 with Python 3.12.10, spaCy 3.8.14 and en_core_web_sm 3.8.0. torch, transformers and sentence-transformers were made unimportable for these runs. The house-style run was repeated later; see "Runs repeated after a wording correction" below. Start from the scratch directory prepared above, then add the inputs below.
 
 The S5 request is the test suite's synthetic fixture: copy `tests/fixtures/s5_distance_request.json` from the scripts directory to `s5_request.json`.
 
@@ -123,7 +123,7 @@ For the zero-shot read, run `python3 "$scripts/zero_shot_provenance_read.py" ess
 
 ## Runs with local models
 
-Eleven more examples ran on Voiceprint 2.1.0, source revision `18391c1c`, on the same Windows machine. General Imposters loads no model. The others used torch 2.9.1 (a ROCm build), transformers 5.5.4 and sentence-transformers 5.5.1, with weights already in the local cache and `HF_HUB_OFFLINE=1`. Each record names its models, their revisions and licenses. Where it says “cached revision”, the command did not pin one, and the revision was read from the local cache. All ran on an AMD GPU except intrinsic dimension, which ran on the CPU in 197 seconds. The language-model examples took 15 to 26 seconds each, including loading.
+Eleven more examples ran on Voiceprint 2.1.0, source revision `18391c1c`, on the same Windows machine. General Imposters loads no model. The others used torch 2.9.1 (a ROCm build), transformers 5.5.4 and sentence-transformers 5.5.1, with weights already in the local cache and `HF_HUB_OFFLINE=1`. Each record names its models, their revisions and licenses. Where it says “cached revision”, the command did not pin one, and the revision was read from the local cache. All ran on an AMD GPU except intrinsic dimension, which ran on the CPU. The language-model examples took 15 to 26 seconds each, including loading. The shuffle, spectral and intrinsic-dimension runs were repeated later on another machine; see "Runs repeated after a wording correction" below.
 
 The Binoculars, Fast-DetectGPT, LAPD, rank-space, spectral and shuffle examples read `passage.txt`, the first eight paragraphs of Hamilton No. 70 after the salutation. The snippet below also writes the manifest for General Imposters.
 
@@ -210,3 +210,10 @@ The repository’s offline app measurements (`specs/vp-offline-app.md`, revision
 | Punctuation cadence | under 0.05 | under 0.05 |
 
 On that Mac the runtime occupied 566 MiB for torch, 52 MiB for transformers, 22 MiB for spaCy and 15 MiB for the English parser. LuAR loaded on MPS but failed during inference. Use CPU for LuAR on that setup. On the Windows GPU the LuAR run reserved 3.1 to 5.5 GiB of GPU memory. The size of a weights file alone understates the memory needed. These figures do not measure the separate cosine explanation command or LAPD.
+
+## Runs repeated after a wording correction
+
+Voiceprint's claim licenses were corrected after the 2.1.0 release, with no change to any calculation. Thirteen examples were run again so that each page quotes the license its own run printed. They used source revision `b50a2254`, which is version 2.1.0 plus the corrections, on Linux x86-64 with Python 3.13.18. An installed 2.1.0 prints the older wording. For the shuffle check, that older wording states the direction backwards.
+
+- Argument decision, edit magnitude, fallacy scan, function-word adjacency, narrative decision, token cohesiveness, voice verifier, warrant probe, watermark probe and house-style decomposition load no model. Their selected results matched the earlier runs exactly.
+- Structural shuffle, spectral and intrinsic dimension used the same model revisions as before, on a CPU, with torch 2.16.0, transformers 5.27.1 and sentence-transformers 6.3.0. Their numbers agree with the earlier runs to at least four significant figures.

@@ -2,6 +2,7 @@
   "arguments": "story.txt --judge manifest --judge-manifest story.json --json",
   "tool": "narrative_decision_audit",
   "version": "0.1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "narrative_decision_audit",
   "available": true,
   "results_excerpt": {

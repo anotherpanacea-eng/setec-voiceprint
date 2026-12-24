@@ -2,6 +2,7 @@
   "arguments": "hours.txt --judge manifest --judge-manifest warrant_probe.json --json",
   "tool": "warrant_probe",
   "version": "0.1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "argument_pattern_scan",
   "available": true,
   "results_excerpt": {

@@ -2,6 +2,7 @@
   "arguments": "--target essay.txt --json",
   "tool": "tocsin_audit",
   "version": "1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "token_cohesiveness",
   "available": true,
   "results_excerpt": {

@@ -2,6 +2,7 @@
   "arguments": "essay.txt --json",
   "tool": "function_word_adjacency_audit",
   "version": "1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "voice_coherence",
   "available": true,
   "results_excerpt": {

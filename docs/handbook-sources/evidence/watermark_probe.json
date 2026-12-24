@@ -2,6 +2,7 @@
   "arguments": "--target essay.txt --vocab vocab.json --key 1234 --tokenizer fallback:whitespace --json",
   "tool": "watermark_probe",
   "version": "0.1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "watermark_probe",
   "available": true,
   "results_excerpt": {

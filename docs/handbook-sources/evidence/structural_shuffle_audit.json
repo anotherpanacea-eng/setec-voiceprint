@@ -2,8 +2,8 @@
   "arguments": "passage.txt --scorer tinyllama --seed 0 --surprisal-dtype fp32 --json",
   "tool": "structural_shuffle_audit",
   "version": "0.1.0",
-  "voiceprint_version": "2.1.0",
-  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, cached revision 59f6f375b26b, which the tool does not record), fp32 on a GPU",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, cached revision 59f6f375b26b, which the tool does not record), fp32 on a CPU",
   "reading": "Shuffling the 21 sentences raised perplexity from 8.8 to 11.7. Shuffling the words raised it to 256. The summary ratio of 15.3 averages the two, so it is almost entirely the word shuffle. One seed was run.",
   "task_surface": "discrimination_structural_shuffle",
   "available": true,
@@ -13,15 +13,15 @@
     "seed": 0,
     "n_words": 669,
     "n_sentences": 21,
-    "ppl_orig": 8.757790503820356,
-    "ppl_sent": 11.721669438588405,
-    "ppl_word": 256.02301014114306,
+    "ppl_orig": 8.757752797155787,
+    "ppl_sent": 11.721609731369398,
+    "ppl_word": 256.0224703735221,
     "features": {
-      "ppl_sum": 267.74467957973144,
-      "ppl_diff": 125.11454928604536,
-      "ppl_ratio": 15.286086111727316,
-      "ppl_log_ratio": 2.7269430101770165,
-      "ppl_pct_change": 1428.6086111727316
+      "ppl_sum": 267.7440801048915,
+      "ppl_diff": 125.11428725528997,
+      "ppl_ratio": 15.286117700869879,
+      "ppl_log_ratio": 2.7269450767040326,
+      "ppl_pct_change": 1428.611770086988
     }
   },
   "warnings": [
@@ -29,7 +29,7 @@
   ],
   "claim_license": {
     "task_surface": "discrimination_structural_shuffle",
-    "licenses": "Reports the perplexity shift of the target text under sentence-level and word-level shuffling, scored by a single causal LM (scorer model M): the original perplexity (ppl_orig), the sentence-shuffled and word-shuffled perplexities (ppl_sent, ppl_word), and 5 derived features describing the jump (ppl_sum, ppl_diff, ppl_ratio, ppl_log_ratio, ppl_pct_change). A larger relative jump (ppl_ratio, ppl_log_ratio, ppl_pct_change) is a candidate (heuristic) signal for machine-generated text: La Cava & Tagarelli report a larger jump for machine text than for human text in most of their eight domains. ppl_diff reverses in some domains, and ppl_sum has no consistent direction. This is a structural, order-dependence measurement under model M; it is a value, NOT a verdict. The probe is mechanically orthogonal to Binoculars' cross-perplexity ratio, Fast-DetectGPT's curvature, and DivEye surprisal moments (those score the natural ordering; this scores permuted variants).",
+    "licenses": "Reports the perplexity shift of the target text under sentence-level and word-level shuffling, scored by a single causal LM (scorer model M): the original perplexity (ppl_orig), the sentence-shuffled and word-shuffled perplexities (ppl_sent, ppl_word), and 5 derived features describing the jump (ppl_sum, ppl_diff, ppl_ratio, ppl_log_ratio, ppl_pct_change). A larger relative jump (ppl_ratio, ppl_log_ratio, ppl_pct_change) is a candidate (heuristic) signal for machine-generated text, by analogy with a published result. La Cava & Tagarelli report a larger jump for machine text than for human text in most of their eight domains, where ppl_diff reverses in some domains and ppl_sum has no consistent direction. They used a different statistic: one shuffled copy, with sentences shuffled inside each paragraph. This audit averages a passage-wide sentence shuffle and a passage-wide word shuffle, and that adaptation is unvalidated. This is a structural, order-dependence measurement under model M; it is a value, NOT a verdict. The probe is mechanically orthogonal to Binoculars' cross-perplexity ratio, Fast-DetectGPT's curvature, and DivEye surprisal moments (those score the natural ordering; this scores permuted variants).",
     "does_not_license": "Does not license a binary AI/human authorship verdict. The shuffle delta is one heuristic measurement under one model; operator judgment remains the load-bearing decision step. Ships WITHOUT a framework-calibrated threshold by default: there is no shipped operating point, so the audit reports the features only and emits no verdict band. Any AI-likely / human-likely label requires operator-supplied thresholds calibrated for this model, corpus, and register, applied downstream. Register caveat: the paper reports up to 17x lower FPR than prior methods on its own benchmark (8 domains / 11 adversarial attacks / 18 languages) — a relative claim on its data, not a SETEC result; literary-fiction (high human burstiness, long deliberate sentences) calibration is an EMPIRICAL question, not assumed — no paper FPR figure is carried as fact. ESL / non-native-English failure mode: the relative features divide by the original perplexity, so plain, predictable prose may show a large relative jump and FALSELY resemble the AI profile. Neither the paper nor SETEC has tested this, so do not apply this signal to ESL / non-native authorship judgements. Does not control for memorization (text in the model's training set biases the perplexities). Does not substitute for Binoculars, Fast-DetectGPT, DivEye, stylometric, or embedding audits — it complements them as an additional orthogonal axis.",
     "comparison_set": {
       "scoring_model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",

@@ -2,6 +2,7 @@
   "arguments": "--query hours.txt --reference argument.txt --judge manifest --manifest voice_verifier.json --json",
   "tool": "voice_verifier",
   "version": "0.1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "voice_verifier",
   "available": true,
   "results_excerpt": {
