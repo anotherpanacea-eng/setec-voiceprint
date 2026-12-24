@@ -426,3 +426,34 @@ def test_live_backend_lab_cannot_be_overridden(tmp_path, monkeypatch):
     code, env = _run(tmp_path, None, "--reader", "anthropic", "--reader-model", "claude-opus-5-5",
                      "--generator-lab", "anthropic")
     assert code == 3 and env["reason_category"] == "policy_refused" and not called
+
+
+@pytest.mark.parametrize("value, quotes, why", [
+    # A line-initial field inside a quotation that closes later stays in the quote, so an
+    # invented suffix is still checked (12-24 outside review, finding 1).
+    ('"The sign read\nWHY: invented." WHY: real.', ['The sign read\nWHY: invented.'], 'real.'),
+    # Dialogue of the other style inside the quote is skipped as a pair (finding 2).
+    ('"He said “stop” and left." (para 2) WHY: real.', ['He said “stop” and left.'], 'real.'),
+    ('“she said "go" and left.” (p3) WHY: real.', ['she said "go" and left.'], 'real.'),
+    # A new quoted citation ends an unclosed one, inline or on its own line (finding 3).
+    ('"never closes QUOTE: "The tide turned." WHY: y.', ['never closes', 'The tide turned.'], 'y.'),
+])
+def test_quote_boundaries_from_the_outside_review(value, quotes, why):
+    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+    assert item["quotes"] == quotes and item["why"] == why
+
+
+def test_invented_suffix_after_a_line_initial_field_is_not_found():
+    item, = zsp._parse_items(
+        'OBSERVATION: x. QUOTE: "The sign read\nWHY: invented." WHY: real.', "OBSERVATION")
+    parsed = {"evidence": [item]}
+    summary, _ = zsp.check_quotes(parsed, "The sign read nothing at all.")
+    assert summary["n_found"] == 0
+
+
+def test_dialogue_heavy_quote_parses_in_linear_time():
+    import time
+    body = "He said “go” and “stop” then " * 4000
+    start = time.perf_counter()
+    zsp._parse_items(f'OBSERVATION: x. QUOTE: "{body}end. WHY: y.', "OBSERVATION")
+    assert time.perf_counter() - start < 1.0

@@ -33,6 +33,7 @@ author (the paper's RQ3) is deliberately not wired.
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import json
 import re
@@ -162,7 +163,8 @@ _FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
 _QUOTE_MARK = re.compile(r'["“”]')
 # Marks that can close a quotation opened by each mark (readers often mix the two styles).
 _CLOSERS = {'"': '"”', "“": '”"', "”": "”"}
-_LINE_FIELD = re.compile(r"\n[ \t]*" + _FIELD_RE.pattern)
+# A QUOTE field followed by an opening mark starts a new citation, so it ends the one before.
+_NEW_QUOTE = re.compile(r'QUOTE:\s*["“]')
 _CLEAN_TAIL = re.compile(r"[\s.,;:!?]*(?:" + _FIELD_RE.pattern + r"|\Z)")
 
 
@@ -173,31 +175,57 @@ def _opener_shaped(chunk: str, i: int, start: int) -> bool:
     return (before.isspace() or i - 1 == start) and not after.isspace()
 
 
-def _quoted_value(chunk: str, pos: int) -> tuple[str, int, str | None]:
+def _any_between(starts: list[int], lo: int, hi: int) -> bool:
+    """True when some position in the sorted ``starts`` lies in ``[lo, hi)``."""
+    k = bisect.bisect_left(starts, lo)
+    return k < len(starts) and starts[k] < hi
+
+
+def _quoted_value(chunk: str, pos: int, fields: list[int],
+                  new_quotes: list[int]) -> tuple[str, int, str | None]:
     """Read the quoted QUOTE value opened at ``pos``; return ``(quote, next field, note)``.
 
-    The quotation closes at the first closing mark followed only by punctuation and then a
-    field name or the end of the item, so dialogue inside a cited passage, balanced or cut,
-    stays in the quote. Failing that, it closes at the first closing mark and the text after it
-    is reported; with no closing mark at all, the value runs to the next field.
+    ``fields`` and ``new_quotes`` are the sorted start positions of field names and of new
+    quoted citations in ``chunk``. The quotation closes at the first closing mark followed only
+    by punctuation and then a field name or the end of the item, so dialogue inside a cited
+    passage, balanced or cut, stays in the quote. A quotation of the other style nested inside
+    it (“…” inside "…", or the reverse) is skipped as a pair. Failing a clean closer, it closes at
+    the first closing mark and the text after it is reported; with no closing mark at all, the
+    value runs to the next field. A field after that first closing mark, or a new quoted
+    citation, ends the search.
     """
+    opener = chunk[pos]
+    nested = 0   # open quotations of the other style
     first = None
     for t in _QUOTE_MARK.finditer(chunk, pos + 1):
-        i = t.start()
-        # A field after a closing mark, or one that starts a line, ends the quotation.
-        if (first is not None and _FIELD_RE.search(chunk, first, i)) or _LINE_FIELD.search(
-                chunk, pos, i):
+        i, mark = t.start(), t.group()
+        if (first is not None and _any_between(fields, first, i)) or _any_between(
+                new_quotes, pos + 1, i):
             break
-        if t.group() not in _CLOSERS[chunk[pos]] or (
-                t.group() == '"' and _opener_shaped(chunk, i, pos)):
+        straight_opens = mark == '"' and _opener_shaped(chunk, i, pos)
+        if opener == '"':
+            if mark == "“":
+                nested += 1
+                continue
+            if mark == "”" and nested:
+                nested -= 1
+                continue
+        elif opener == "“" and mark == '"':
+            if straight_opens:
+                nested += 1
+                continue
+            if nested:
+                nested -= 1
+                continue
+        if mark not in _CLOSERS[opener] or straight_opens:
             continue
         if _CLEAN_TAIL.match(chunk, i + 1):
-            fm = _FIELD_RE.search(chunk, i + 1)
-            return chunk[pos + 1:i].strip(), (fm.start() if fm else len(chunk)), None
+            k = bisect.bisect_right(fields, i)
+            return chunk[pos + 1:i].strip(), (fields[k] if k < len(fields) else len(chunk)), None
         if first is None:
             first = i
-    fm = _FIELD_RE.search(chunk, pos + 1)
-    nxt = fm.start() if fm else len(chunk)
+    k = bisect.bisect_right(fields, pos)
+    nxt = fields[k] if k < len(fields) else len(chunk)
     if first is None or first > nxt:
         return (chunk[pos:nxt].strip().strip('"“”').strip(), nxt,
                 "a QUOTE's quotation mark never closes; read up to the next field")
@@ -210,9 +238,11 @@ def _split_fields(chunk: str) -> tuple[dict[str, list[str]], list[str]]:
     fields: dict[str, list[str]] = {"CLAIM": []}
     notes: list[str] = []
     key, pos = "CLAIM", 0
+    starts = [m.start() for m in _FIELD_RE.finditer(chunk)]
+    new_quotes = [m.start() for m in _NEW_QUOTE.finditer(chunk)]
     while True:
         if key == "QUOTE" and _QUOTE_MARK.match(chunk, pos):
-            value, nxt, note = _quoted_value(chunk, pos)
+            value, nxt, note = _quoted_value(chunk, pos, starts, new_quotes)
             if note:
                 notes.append(note)
             fm = _FIELD_RE.match(chunk, nxt)
