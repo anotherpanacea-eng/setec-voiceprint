@@ -199,8 +199,8 @@ def _quoted_value(chunk: str, pos: int, fields: list[int]) -> tuple[str | None, 
                 f"text after a closed quotation was not checked: {tail.strip()[:40]!r}")
         return chunk[pos + 1:close].strip(), nxt, note
     if any(t.group() in _CLOSERS[opener] for t in _QUOTE_MARK.finditer(chunk, nxt)):
-        return (None, nxt, "a QUOTE's end is unclear (a field name comes before any closing "
-                "mark); it was left out of the quote check")
+        return (None, nxt, ("a QUOTE's end is unclear (a field name comes before any closing "
+                            "mark); it was left out of the quote check"))
     return (chunk[pos:nxt].strip().strip('"“”').strip(), nxt,
             "a QUOTE's quotation mark never closes; read up to the next field")
 
