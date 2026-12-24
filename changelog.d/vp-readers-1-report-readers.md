@@ -15,9 +15,12 @@
 - `confounder_audit --aic-json` now has an effect: it reads the `patterns`
   block that `aic_pattern_audit` writes.
 - `before_after_restoration` checks phrase survival against current
-  `idiolect_detector` reports, which list phrases as objects. It matches whole
-  phrases, so "men" does not survive inside "government", and it says why when
-  a report it read could not be checked.
-- `evidentiary_conditions_gate` counts distinct impostor writers from a
-  `general_imposters` report. It compared the document count with its floor of
-  five writers.
+  `idiolect_detector` reports, which list phrases as objects, and says why
+  when a report it read could not be checked. It and `confounder_audit` now
+  share one whole-phrase match that splits words as the detector does: "men"
+  does not survive inside "government", and "well worn" survives in
+  "well-worn".
+- `evidentiary_conditions_gate` checks its floor of five impostor writers
+  against writers. It compared the document count, and skipped the floor when
+  `general_imposters` refused a pool for having too few writers. That refusal
+  report now carries `n_impostors` and `impostor_personas`.

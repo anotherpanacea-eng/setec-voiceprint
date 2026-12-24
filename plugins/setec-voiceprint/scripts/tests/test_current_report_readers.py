@@ -223,35 +223,91 @@ def _entry(entry_id: str, persona: str, text: str, role: str) -> gi.CorpusEntry:
     )
 
 
-def test_impostor_pool_counts_writers_not_documents():
+def _imposters_report(writers: int, documents: int = 15) -> dict:
     text = TARGET.read_text(encoding="utf-8")
-    candidate = [_entry("m", "madison", text, "identity_baseline")]
     chunks = (PAPERS / "06_hamilton_federalist_06.txt").read_text(encoding="utf-8").split("\n\n")
-    impostors = [
-        _entry(f"i{i}", f"writer_{i % 5}", chunks[i % len(chunks)] + f" {i}", "impostor")
-        for i in range(15)
-    ]
     result = gi.run_gi(
-        target_text=text, target_id="t", candidate_docs=candidate,
-        impostor_docs=impostors, iterations=5, seed=1,
+        target_text=text, target_id="t",
+        candidate_docs=[_entry("m", "madison", text, "identity_baseline")],
+        impostor_docs=[
+            _entry(f"i{i}", f"writer_{i % writers}", chunks[i % len(chunks)] + f" {i}", "impostor")
+            for i in range(documents)
+        ],
+        iterations=5, seed=1,
     )
-    report = gi._build_envelope(result)
-    assert report["results"]["n_impostors"] == 15
-    assert ecg.gate(gi=report)["indicators"]["impostor_pool_size"] == 5
+    return gi._build_envelope(result)
 
 
-@pytest.mark.parametrize("pool, expected", [
-    ({"n_impostors": 20, "impostor_personas": ["a", "b"]}, 2),
-    # Without a writer list, few documents still mean few writers; many
-    # documents leave the number of writers unknown and the floor unchecked.
-    ({"n_impostors": 3}, 3),
-    ({"n_impostors": 20}, 0),
+def _gate_on_strong_evidence(report: dict | None) -> dict:
+    shape = {"compression": {}}
+    return ecg.gate(
+        gi=report, target_text="word " * 3000, has_known_author=True,
+        variance={**shape, "baseline": {"n_files": 30}},
+        voice_distance={"overall": {}, "register_match": {"match": {"strength": "strong"}}},
+        paragraph=shape, discourse=shape, agency=shape,
+        confounder={"ranked_confounders": [{}]},
+    )
+
+
+def test_fifteen_documents_by_two_writers_do_not_meet_the_writer_floor():
+    report = _imposters_report(writers=2)
+    assert report["available"] is False
+    gated = _gate_on_strong_evidence(report)
+    assert gated["posture"] == "internal_triage"
+    [finding] = [f for f in gated["findings"] if f["indicator"] == "impostor_pool_size"]
+    assert "has 2 writers" in finding["reason"]
+
+
+def test_five_writers_meet_the_floor():
+    gated = _gate_on_strong_evidence(_imposters_report(writers=5))
+    assert gated["indicators"]["impostor_pool_size"] == 5
+    assert gated["posture"] == _gate_on_strong_evidence(None)["posture"]
+    assert gated["posture"] == "forensic_adjacent_nondispositive"
+
+
+@pytest.mark.parametrize("pool, wording", [
+    ({"impostor_personas": []}, "has 0 writers"),
+    # Without a writer list, three documents mean at most three writers and
+    # many documents say nothing about the number of writers.
+    ({"n_impostors": 3}, "has at most 3 writers"),
+    ({"n_impostors": 20}, None),
 ])
-def test_writer_floor_applies_when_the_writers_can_be_counted(pool, expected):
-    report = ecg.gate(
-        gi={"decision": "gray_zone_refused", **pool}, target_text="word " * 3000,
-        variance={"compression": {}, "baseline": {"n_files": 30}},
-        paragraph={"compression": {}}, discourse={"compression": {}},
-    )
-    assert report["indicators"]["impostor_pool_size"] == expected
-    assert (report["posture"] == "internal_triage") is (expected > 0)
+def test_a_document_count_is_never_stated_as_a_writer_count(pool, wording):
+    gated = _gate_on_strong_evidence({"decision": "gray_zone_refused", **pool})
+    reasons = [f["reason"] for f in gated["findings"] if f["indicator"] == "impostor_pool_size"]
+    if wording is None:
+        assert reasons == []
+        assert gated["indicators"]["impostor_pool_basis"] == "unknown"
+    else:
+        assert wording in reasons[0]
+        assert gated["posture"] == "internal_triage"
+
+
+@pytest.mark.parametrize("phrase, text, survives", [
+    ("article applies", "Article 42 applies.", True),
+    ("well worn", "A well-worn path.", True),
+    ("don't", "They don\u2019t.", True),
+    ("public good", "the public\ngood", True),
+    ("men", "The government.", False),
+])
+def test_both_phrase_readers_agree(phrase, text, survives):
+    report = {"preservation_list": [{"phrase": phrase, "display": phrase}]}
+    assert bar.check_preservation(text, [phrase])["n_survived"] == int(survives)
+    observed = ca.extract_observations(idiolect=report, target_text=text)
+    assert observed["idiolect_survival"] == ("high" if survives else "low")
+
+
+def test_empty_revision_keeps_no_phrases(tmp_path, reports, idiolect):
+    check = _restoration(tmp_path, reports, idiolect, "")
+    assert check["checked"] is True and check["n_survived"] == 0
+
+
+def test_measured_signals_are_not_called_unobserved(reports):
+    discourse = json.loads(json.dumps(reports["discourse"]))
+    discourse["results"]["marked_only_entropy_bits"] = 2.0
+    report = ca.analyze_confounders(variance=reports["variance"], discourse=discourse)
+    measured = {"marked_move_entropy", "lexical_diversity", "sentence_variance"}
+    assert measured <= set(report["neutral_readings"]) | set(report["observations"])
+    assert "marked_move_entropy" in report["neutral_readings"]
+    for row in report["ranked_confounders"]:
+        assert not measured & set(row["unobserved_signals"])

@@ -61,6 +61,7 @@ from claim_license import (  # type: ignore
     with_state_caveats,
 )
 from output_schema import build_output, unwrap_envelope  # type: ignore
+from setec.core.phrase_survival import preservation_phrases, split_by_survival  # type: ignore
 
 TASK_SURFACE = "validation"
 TOOL_NAME = "confounder_audit"
@@ -292,33 +293,18 @@ def _idiolect_survival_rate(
     idiolect: dict[str, Any], target_text: str,
 ) -> float | None:
     """Compute the fraction of idiolect preservation-list phrases
-    that appear in the target text. Case-insensitive substring
-    match, so a short phrase can be found inside a longer word;
-    `before_after_restoration.py` matches whole phrases instead.
+    that appear in the target text, by the whole-phrase match
+    `before_after_restoration.py` also uses.
 
     Returns ``None`` when the preservation list is empty (no
     signal) or the target text is empty. Returns a float in
     [0, 1] otherwise.
     """
-    preservation = idiolect.get("preservation_list") or []
-    if not preservation or not target_text:
+    phrases = preservation_phrases(idiolect.get("preservation_list"))
+    if not phrases or not target_text:
         return None
-    target_lower = target_text.lower()
-    matches = 0
-    for item in preservation:
-        if isinstance(item, dict):
-            phrase = (
-                item.get("phrase")
-                or item.get("display")
-                or ""
-            )
-        elif isinstance(item, str):
-            phrase = item
-        else:
-            phrase = ""
-        if phrase and phrase.lower() in target_lower:
-            matches += 1
-    return matches / len(preservation)
+    survived, _ = split_by_survival(phrases, target_text)
+    return len(survived) / len(phrases)
 
 
 def _audit_is_usable(audit: dict[str, Any] | None) -> bool:
@@ -440,10 +426,25 @@ def extract_observations(
             obs["sentence_variance"] = "low"
         if "mdd_sd" in flagged:
             obs["mdd_variance"] = "low"
-        if flagged & {"mtld", "mattr", "shannon_entropy", "yules_k"}:
+        lexical = {"mtld", "mattr", "shannon_entropy", "yules_k"}
+        if flagged & lexical:
             obs["lexical_diversity"] = "low"
         if "connective_density" in flagged:
             obs["connective_density"] = "high"
+        # Signals variance_audit measured and did not flag: read, but only
+        # the flagged direction is scored.
+        measured = set(compression.get("available_signals") or [])
+        for signal, sources in (
+            ("sentence_variance", sentence_rhythm),
+            ("mdd_variance", {"mdd_sd"}),
+            ("lexical_diversity", lexical),
+            ("connective_density", {"connective_density"}),
+        ):
+            if signal not in obs and measured & sources:
+                neutral[signal] = (
+                    "variance_audit measured this and did not flag it; "
+                    "only a flagged reading is scored"
+                )
         if {"adjacent_cosine_mean", "adjacent_cosine_sd"} & flagged:
             # over-cohesion is a "high" reading on baseline relative
             # cohesion; map to high.
@@ -580,6 +581,11 @@ def extract_observations(
                 obs["marked_move_entropy"] = "low"
             elif marked_h >= 2.5:
                 obs["marked_move_entropy"] = "high"
+            else:
+                neutral["marked_move_entropy"] = _between(
+                    "marked-move entropy in bits", marked_h,
+                    "1.5 or less", "2.5 or more",
+                )
 
     # AIC pattern audit ------------------------------------------
     if _audit_is_usable(aic):

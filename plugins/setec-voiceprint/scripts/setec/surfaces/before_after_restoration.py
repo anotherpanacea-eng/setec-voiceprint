@@ -59,7 +59,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -73,6 +72,7 @@ ROOT = scripts_dir()
 from claim_license import ClaimLicense, from_legacy  # type: ignore
 from output_schema import build_output  # type: ignore
 from setec.core.compression_thresholds import COMPRESSION_HEURISTICS  # type: ignore
+from setec.core.phrase_survival import preservation_phrases, split_by_survival  # type: ignore
 
 
 TASK_SURFACE = "craft_restoration"
@@ -555,56 +555,19 @@ def detect_gaming(
 # --------------- Preservation-list survival -----------------
 
 
-def _preservation_phrases(items: Any) -> list[str]:
-    """Read phrases from a preservation list. idiolect_detector writes one
-    object per phrase; packets and older reports use plain strings."""
-    phrases: list[str] = []
-    for item in items if isinstance(items, list) else []:
-        if isinstance(item, dict):
-            item = item.get("phrase") or item.get("display")
-        if isinstance(item, str) and item.strip():
-            phrases.append(item)
-    return phrases
-
-
-def _phrase_words(text: str) -> str:
-    """Lowercase words joined and padded by single spaces.
-
-    idiolect_detector drops punctuation when it builds a phrase, so
-    "well-worn" is listed as "well worn" and a curly "don’t" as "don t".
-    Splitting both sides on punctuation, apostrophes included, compares
-    like with like.
-    """
-    return f" {' '.join(re.findall(r'[a-z0-9]+', text.lower()))} "
-
-
 def check_preservation(
     revised_text: str, preservation_list: Sequence[str],
 ) -> dict[str, Any]:
     """Case-insensitive whole-phrase search for each preservation phrase
     in the revised text: "men" does not survive because "government"
     contains it. Punctuation and line breaks between words are ignored.
-    Returns a dict reporting survival rate +
-    missing phrases. Caps the missing-phrase list at 30 entries to
-    keep the report bounded."""
+    Returns a dict reporting survival rate + missing phrases. Caps the
+    missing-phrase list at 30 entries to keep the report bounded."""
     if not preservation_list:
         return {"checked": False, "reason": "no preservation list supplied"}
-    revised_words = _phrase_words(revised_text)
-    survived: list[str] = []
-    missing: list[str] = []
-    for phrase in preservation_list:
-        if not isinstance(phrase, str):
-            continue
-        words = _phrase_words(phrase)
-        if words.strip():
-            found = words in revised_words
-        else:
-            # No Latin letters or digits to split on: compare as written.
-            found = phrase.lower() in revised_text.lower()
-        if found:
-            survived.append(phrase)
-        else:
-            missing.append(phrase)
+    survived, missing = split_by_survival(
+        [p for p in preservation_list if isinstance(p, str)], revised_text,
+    )
     n_total = len(survived) + len(missing)
     return {
         "checked": True,
@@ -976,15 +939,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     # JSON when supplied; fall back to the packet's preview.
     if before_idiolect:
         pl = before_idiolect.get("preservation_list") or before_idiolect.get("preserve") or []
-        preservation_list = _preservation_phrases(pl)
+        preservation_list = preservation_phrases(pl)
     elif packet:
         for p in packet.get("packets", []):
             if p.get("id") == "idiolect_preservation":
                 ev = p.get("evidence") or {}
                 preview = ev.get("phrases_preview") or []
-                preservation_list = _preservation_phrases(preview)
+                preservation_list = preservation_phrases(preview)
                 break
-    if revised_text and preservation_list:
+    if revised_text is not None and preservation_list:
         preservation_check = check_preservation(revised_text, preservation_list)
     elif before_idiolect:
         # Asked for but not possible: say why instead of returning null.

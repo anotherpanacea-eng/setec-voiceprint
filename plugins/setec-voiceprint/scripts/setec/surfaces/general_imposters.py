@@ -420,6 +420,12 @@ def _build_envelope(result) -> dict[str, Any]:
             target_words=0,
             reason=result.refusal_reason or "General Imposters run refused.",
             reason_category="bad_input",
+            # The pool that was refused, so a reader such as
+            # evidentiary_conditions_gate can apply the writer floor.
+            extra={
+                "n_impostors": result.n_impostors,
+                "impostor_personas": result.impostor_personas,
+            },
         )
     legacy = result.to_dict()
     # Strip metadata keys that move to envelope top level.
