@@ -322,6 +322,20 @@ def test_printed_direction_is_machine_text():
     assert "more human-like" not in report
 
 
+def test_output_separates_paper_result_from_setec_adaptation():
+    """The paper scores one paragraph-preserving shuffle. This audit averages two
+    passage-wide shuffles, so the paper's result must not read as its validation."""
+    results = ss.audit(
+        "x", backend=StubBackend(), injected_perplexities=(2.0, 3.0, 4.0),
+    )
+    env = ss.compose_envelope(
+        target_path=Path("/tmp/x.txt"), target_words=300, results=results,
+    )
+    for text in (env["claim_license"]["licenses"], ss.render_markdown(env).split("## Claim license")[0]):
+        assert "inside each paragraph" in text
+        assert "that adaptation is unvalidated" in text
+
+
 # ============================================================
 # 7. Envelope shape
 # ============================================================

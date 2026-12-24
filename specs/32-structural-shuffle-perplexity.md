@@ -26,12 +26,15 @@
 > the PC experiment's and live outside this repo; the M1 deliverable is the model-free orchestration script and its tests.
 
 - **Upstream / prior art:** Luminol-AIDetect (arXiv:2604.25860, 2026; confirmed 2026-06-21).
-  Method: compute perplexity of the original text and of shuffled variants (sentence-level,
-  word-level). **Corrected 2026-12-23:** the paper reports a
+  Method: compare the perplexity of the original text with that of one shuffled copy, which keeps
+  paragraphs in order, shuffles sentences inside each paragraph, and shuffles words only where a
+  paragraph is a single sentence. SETEC instead averages a passage-wide sentence shuffle and a
+  passage-wide word shuffle. **That adaptation is unvalidated.** **Corrected 2026-12-23:** the paper reports a
   *larger* perplexity jump for AI text, driven by its low perplexity at the natural ordering; this
-  spec first recorded the reverse. The preprint's claims (near-zero FPR
-  0.001 across 11 adversarial attacks and 18 languages; orthogonal to ratio-based detectors) are
-  on academic-news/general benchmarks, **not literary fiction** — lit-horror calibration is an open
+  spec first recorded the reverse. The preprint's error rates come from three separate experiments: a mean FPR of 0.001
+  across the eight RAID domains (E1); FNR only under 11 adversarial attacks, which alter machine text
+  and so leave FPR unchanged (E2); and a mean FPR of 0.000 across 18 languages on MULTITuDE (E3).
+  They are on academic-news/general benchmarks, **not literary fiction** — lit-horror calibration is an open
   empirical question and a primary goal of the SETEC experiment. These figures are **leads, not
   targets**: none is asserted as fact in code, the claim license, or the changelog.
 - **Prior-art fallback (REVIEW R2 / V1).** The shuffle-perplexity idea is **not unique to Luminol**.
@@ -242,10 +245,10 @@ is broken). On Code-Mac, the model would load via the standard HF cache. M2 is `
 
 ## Calibration posture
 
-Ships `status: heuristic`. The paper's near-zero FPR (0.001) is news/general-domain and UNVERIFIED;
-on lit-horror it is an empirical question answered by the SETEC experiment (M2). The claim license
-carries the **SETEC-measured** FPR (once M2 runs), the ESL failure mode, and the UNVERIFIED preprint
-status — never the paper's 0.001 figure. If lit-horror standalone AUC < 0.65, the capability is
+Ships `status: heuristic`. The paper's near-zero FPR (0.001 on RAID) is its own benchmark result
+for its own statistic, not SETEC's; on lit-horror the error rate is an empirical question answered by the SETEC experiment (M2). The claim license
+carries the **SETEC-measured** FPR (once M2 runs), the ESL failure mode, and the unvalidated
+status of the SETEC adaptation — never the paper's 0.001 figure. If lit-horror standalone AUC < 0.65, the capability is
 marked `calibration_pending` rather than shipped as a default.
 
 ---
@@ -266,5 +269,5 @@ marked `calibration_pending` rather than shipped as a default.
 author; copied into the Code-Mac `specs/` tree as #32 on 2026-06-21 with the REVIEW_shuffle
 GO-with-changes folded (R1 three-pass justification, R2 DetectGPT prior-art fallback, R3 PC-rig
 HF-cache note, Rec-1 passage-level word-shuffle, Rec-2 ppl_sum-as-diagnostic, Rec-3 tocsin note) and
-all `D:\` rig paths marked as M2/PC concerns. arXiv 2604.25860 is PROVISIONAL — M0 confirmation is a
-hard gate before M2. M1 (this build) is model-free and independent of that gate.*
+all `D:\` rig paths marked as M2/PC concerns. arXiv 2604.25860 was confirmed 2026-06-21; the
+rest of M0 is a hard gate before M2. M1 (this build) is model-free and independent of that gate.*

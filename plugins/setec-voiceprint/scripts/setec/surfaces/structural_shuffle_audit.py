@@ -15,8 +15,11 @@ variants of a window under a single causal LM:
 and reports 5 scalar features describing the perplexity *jump* under shuffling.
 (The paper names the same five operations: sum, difference, ratio, log-ratio
 and percent change. Averaging one sentence shuffle with one word shuffle is
-ours; the paper shuffles sentences, and shuffles words only where a paragraph
-is a single sentence.)
+ours. The paper makes one shuffled copy, keeps paragraphs in order, shuffles
+sentences inside each paragraph, and shuffles words only where a paragraph is a
+single sentence. This audit shuffles sentences across the whole passage, then
+separately shuffles all its words. The paper's results do not validate that
+combined statistic, and SETEC has not tested it.)
 
 The paper's finding: machine text starts from a low perplexity at its natural
 ordering, so shuffling raises its perplexity by a larger multiple than it does
@@ -130,10 +133,14 @@ DEFAULT_LICENSES = (
     "perplexities (ppl_sent, ppl_word), and 5 derived features describing the "
     "jump (ppl_sum, ppl_diff, ppl_ratio, ppl_log_ratio, ppl_pct_change). A "
     "larger relative jump (ppl_ratio, ppl_log_ratio, ppl_pct_change) is a "
-    "candidate (heuristic) signal for machine-generated text: La Cava & "
-    "Tagarelli report a larger jump for machine text than for human text in "
-    "most of their eight domains. ppl_diff reverses in some domains, and "
-    "ppl_sum has no consistent direction. This is a structural, "
+    "candidate (heuristic) signal for machine-generated text, by analogy with "
+    "a published result. La Cava & Tagarelli report a larger jump for machine "
+    "text than for human text in most of their eight domains, where ppl_diff "
+    "reverses in some domains and ppl_sum has no consistent direction. They "
+    "used a different statistic: one shuffled copy, with sentences shuffled "
+    "inside each paragraph. This audit averages a passage-wide sentence "
+    "shuffle and a passage-wide word shuffle, and that adaptation is "
+    "unvalidated. This is a structural, "
     "order-dependence measurement under model M; it is a value, "
     "NOT a verdict. The probe is mechanically orthogonal to Binoculars' "
     "cross-perplexity ratio, Fast-DetectGPT's curvature, and DivEye surprisal "
@@ -569,7 +576,10 @@ def render_markdown(envelope: dict[str, Any]) -> str:
         "larger perplexity jump under shuffling. The source paper reports a "
         "larger relative jump for machine text than for human text in most of "
         "its domains; ppl_diff reverses in some domains, and ppl_sum has no "
-        "consistent direction. **Not a verdict.**"
+        "consistent direction. The paper shuffled sentences inside each "
+        "paragraph. This audit averages a passage-wide sentence shuffle and a "
+        "passage-wide word shuffle, and that adaptation is unvalidated. "
+        "**Not a verdict.**"
     )
     lines.append("**Verdict band:** none — ships uncalibrated, no threshold.")
     lines.append("")

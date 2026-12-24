@@ -14,7 +14,9 @@ entries:
     ppl_log_ratio, ppl_pct_change) is a candidate heuristic signal for machine-generated
     text: the paper reports a larger jump for machine text than for human text in most
     of its eight domains. ppl_diff reverses in some domains and ppl_sum has no consistent
-    direction. A structural, order-dependence axis orthogonal in mechanism to
+    direction. The paper used one shuffled copy with sentences shuffled inside each
+    paragraph; this surface averages a passage-wide sentence shuffle and a passage-wide
+    word shuffle, and that adaptation is unvalidated. A structural, order-dependence axis orthogonal in mechanism to
     Binoculars'' cross-perplexity ratio, Fast-DetectGPT''s curvature, and DivEye''s
     surprisal moments (those score the natural ordering; this scores permuted
     variants). Heuristic: lit-fiction calibration is
