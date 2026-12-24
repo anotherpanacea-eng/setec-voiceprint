@@ -66,7 +66,7 @@ from output_schema import build_output  # type: ignore
 
 TASK_SURFACE = "rewriting_invariance"
 TOOL_NAME = "rewriting_invariance_audit"
-SCRIPT_VERSION = "1.0"
+SCRIPT_VERSION = "1.1"
 LENGTH_FLOOR_WORDS = 50
 
 # The exact rewrite prompt. Pinned and fingerprinted in provenance: the

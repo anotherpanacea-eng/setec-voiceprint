@@ -19,9 +19,11 @@
 - `rewriting_invariance_audit` measures edit distance with difflib's `autojunk`
   off. On texts of 200 or more characters the old setting could score a light
   edit as a heavy one. **Distances from earlier versions are not comparable
-  with new ones**, and the provenance string names the setting. A rewrite cut
-  off at the output cap is now an error. Long passages take longer to compare:
-  about 1 second at 9,000 characters and 5 at 18,000.
+  with new ones**. The tool version is now 1.1, and the provenance string names
+  the setting. The tool ships no threshold, so no cutoff moves, but one you set
+  yourself on version 1.0 scores needs setting again. A rewrite cut off at the
+  output cap is now an error. Long passages take longer to compare: about 1
+  second at 9,000 characters and 5 at 18,000.
 - `calibration_drift_monitor` compares Tier 2 and Tier 3 values as well as Tier
   1, so a spaCy or model change that moves only those is reported. **Retake
   saved snapshots**: checked against an older one, the new values show as added
