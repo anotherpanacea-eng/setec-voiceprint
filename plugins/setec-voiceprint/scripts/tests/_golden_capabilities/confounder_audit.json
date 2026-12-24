@@ -1,61 +1,42 @@
 {
-  "id": "confounder_audit",
-  "script_path": "plugins/setec-voiceprint/scripts/confounder_audit.py",
-  "surface": "validation",
-  "status": "heuristic",
-  "handoff": "none",
+  "_seeded_at": "2026-05-28",
+  "compute": {
+    "cost_note": "TODO",
+    "length_floor_words": null,
+    "tier": "core"
+  },
   "consumers": [
     "mimicry_cosplay_audit"
-  ],
-  "family": "cross-surface-interpretation",
-  "purpose": "Differential diagnosis over existing audit JSON: reduces the reports to a few high or low observations and ranks nine explanations (copyediting, genre shift, legal or policy style, translation cleanup, dictation cleanup, house style, developmental revision, AI smoothing, voice imitation) by how many observations point the way each one predicts. The score is a count-based fraction, not a probability, the table of predictions is hand-written and unvalidated, and the first row is not an answer: on an essay from 1788 it was ai_smoothing.\n",
-  "use_when": [
-    "You have several audit JSON files for one text and want the ordinary explanations for the pattern laid out beside the AI one",
-    "You want to see which observations count for and against each explanation"
-  ],
-  "do_not_use_when": [
-    "You want to know which explanation is correct, or a probability for any of them",
-    "You would report the first row as a finding (ai_smoothing ranked first for a human essay from 1788)",
-    "You need the missing-evidence list to be accurate; it says a report was not provided when the report was read but its value fell in the middle range or sits under a name the tool does not read (inputs_used shows which files were passed, not whether they held usable values)",
-    "You are relying on the part-of-speech divergence or AIC pattern inputs; the values that variance_audit and aic_pattern_audit write are under names the tool does not read"
-  ],
-  "inputs": {
-    "target": "audit JSON files for one text; at least one is required",
-    "optional": [
-      "--variance-json, --voice-distance-json, --paragraph-json, --discourse-json, --agency-json",
-      "--idiolect-json together with --target-text (phrase survival)",
-      "--aic-json (accepted, but current aic_pattern_audit reports add no observation)",
-      "--ai-status (adds caveats to the claim license; does not change the ranking), --json, --out"
-    ]
-  },
-  "outputs": {
-    "schema_version": "1.0",
-    "artifacts": [
-      "Markdown report with the ranked explanations (stdout or --out)",
-      "JSON envelope (--json)"
-    ]
-  },
-  "compute": {
-    "tier": "core",
-    "cost_note": "stdlib only; reads precomputed audit JSON",
-    "length_floor_words": null
-  },
-  "registers": [
-    "all_fiction",
-    "all_nonfiction"
   ],
   "dependencies": {
     "python": []
   },
-  "examples": [
-    {
-      "description": "Rank explanations for three reports on one draft",
-      "cmd": "python3 plugins/setec-voiceprint/scripts/confounder_audit.py --variance-json variance.json --paragraph-json paragraph.json --agency-json agency.json --json"
-    }
+  "do_not_use_when": [
+    "TODO"
   ],
-  "references": [
-    "plugins/setec-voiceprint/capabilities.d/variance_audit.yaml",
-    "plugins/setec-voiceprint/capabilities.d/agency_abstraction_audit.yaml"
+  "examples": [],
+  "family": "TODO",
+  "handoff": "none",
+  "id": "confounder_audit",
+  "inputs": {
+    "target": "TODO"
+  },
+  "outputs": {
+    "artifacts": [
+      "TODO"
+    ],
+    "schema_version": "1.0"
+  },
+  "purpose": "Layer D differential diagnosis.",
+  "references": [],
+  "registers": [
+    "TODO"
   ],
-  "_seeded_at": "2026-05-28"
+  "script_path": "plugins/setec-voiceprint/scripts/confounder_audit.py",
+  "status": "todo",
+  "todo_reason": "User-facing but blocked: confounder_audit reads top-level keys (compression, baseline_divergences, densities_per_1k, ...) from its audit JSON inputs, while the producers now emit schema 1.0 envelopes that nest them under results; with real variance, paragraph and agency JSON (with baselines) it records 0 observations. Promote after the consumer unwraps the envelope (2026-10-10 owner ruling: user-facing tools only become discoverable, and this one does not yet work end to end).",
+  "surface": "validation",
+  "use_when": [
+    "TODO"
+  ]
 }

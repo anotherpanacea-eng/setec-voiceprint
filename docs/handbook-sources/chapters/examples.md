@@ -268,7 +268,7 @@ audit.main(["passage.txt", "--judge", "meta-llama/Llama-3.2-3B-Instruct", "--jso
 
 ## Tools that read other reports
 
-The [robustness card](adversarial_robustness_card.html), [before and after](before_after_restoration.html), [confounder audit](confounder_audit.html) and [evidentiary conditions](evidentiary_conditions_gate.html) read the saved reports of other tools. They ran on Voiceprint 2.1.0 on the same Windows machine with no language model, first at source revision `a734cac5` and again at `7ab1c073`. The records come from the second run, which matched the figures reported from the first.
+The [robustness card](adversarial_robustness_card.html), [before and after](before_after_restoration.html), [confounder audit](confounder_audit.html) and [evidentiary conditions](evidentiary_conditions_gate.html) read the saved reports of other tools. They ran on Voiceprint 2.1.0 on the same Windows machine with no language model, first at source revision `a734cac5` and again at `7ab1c073`. The records come from the second run, which matched the figures reported from the first. The confounder audit stays blocked, so it has no record. It is run here because the evidentiary gate reads its report.
 
 The periods copy, `revised.txt`, comes from the first Python snippet in this chapter. This snippet makes the second altered copy. It ends a sentence at each semicolon or colon that is followed by a word, 25 places in all, and capitalizes that word.
 
@@ -294,7 +294,7 @@ python3 "$scripts/confounder_audit.py" --variance-json variance_essay.json --voi
 python3 "$scripts/evidentiary_conditions_gate.py" --variance-json variance_essay.json --voice-distance-json voice.json --paragraph-json paragraph.json --discourse-json discourse.json --agency-json agency.json --confounder-json confounder.json --target-text essay.txt --json > gate.json
 ```
 
-Two results need care. The confounder audit ranked `ai_smoothing` first for an essay from 1788, and its missing-evidence list said that the voice-distance and discourse reports were absent when both had been supplied. The evidentiary label was `research_grade_validation` although the register match was `unavailable`. The records keep the outputs as the tools gave them.
+Two results need care. The confounder audit, which stays blocked until two of its inputs are fixed, ranked `ai_smoothing` first for an essay from 1788, and its missing-evidence list said that the voice-distance and discourse reports were absent when both had been supplied. The evidentiary label was `research_grade_validation` although the register match was `unavailable`. The evidentiary record keeps its output as the tool gave it.
 
 ## Tools the registry marks as blocked
 

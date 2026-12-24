@@ -2,63 +2,33 @@ entries:
 - id: confounder_audit
   script_path: plugins/setec-voiceprint/scripts/confounder_audit.py
   surface: validation
-  status: heuristic
+  status: todo
+  todo_reason: "User-facing but blocked: confounder_audit now unwraps schema 1.0 report envelopes, but two of its inputs still read field names the producers no longer write (kl_divergence where variance_audit writes kl_to_baseline; pattern_densities where aic_pattern_audit writes patterns), so part-of-speech divergence and --aic-json are never counted. On Federalist No. 70 (1788) with --ai-status pre_ai_human it ranked ai_smoothing first, and its missing-evidence list said supplied voice-distance and discourse reports were absent. Promote after those are fixed (2026-10-10 owner ruling: user-facing tools only become discoverable once they work end to end)."
   handoff: none
   # consumers: named in the SHIPPED mimicry_cosplay_audit claim_license contract
   # fixture.
   consumers:
   - mimicry_cosplay_audit
-  family: cross-surface-interpretation
-  purpose: 'Differential diagnosis over existing audit JSON: reduces the reports to a few
-    high or low observations and ranks nine explanations (copyediting, genre shift, legal or
-    policy style, translation cleanup, dictation cleanup, house style, developmental
-    revision, AI smoothing, voice imitation) by how many observations point the way each one
-    predicts. The score is a count-based fraction, not a probability, the table of
-    predictions is hand-written and unvalidated, and the first row is not an answer: on an
-    essay from 1788 it was ai_smoothing.
-
-    '
+  family: TODO
+  purpose: Layer D differential diagnosis.
   use_when:
-  - You have several audit JSON files for one text and want the ordinary explanations for
-    the pattern laid out beside the AI one
-  - You want to see which observations count for and against each explanation
+  - TODO
   do_not_use_when:
-  - You want to know which explanation is correct, or a probability for any of them
-  - You would report the first row as a finding (ai_smoothing ranked first for a human essay
-    from 1788)
-  - You need the missing-evidence list to be accurate; it says a report was not provided when
-    the report was read but its value fell in the middle range or sits under a name the tool
-    does not read (inputs_used shows which files were passed, not whether they held usable
-    values)
-  - You are relying on the part-of-speech divergence or AIC pattern inputs; the values that
-    variance_audit and aic_pattern_audit write are under names the tool does not read
+  - TODO
   inputs:
-    target: audit JSON files for one text; at least one is required
-    optional:
-    - --variance-json, --voice-distance-json, --paragraph-json, --discourse-json, --agency-json
-    - --idiolect-json together with --target-text (phrase survival)
-    - --aic-json (accepted, but current aic_pattern_audit reports add no observation)
-    - --ai-status (adds caveats to the claim license; does not change the ranking), --json,
-      --out
+    target: TODO
   outputs:
     schema_version: '1.0'
     artifacts:
-    - Markdown report with the ranked explanations (stdout or --out)
-    - JSON envelope (--json)
+    - TODO
   compute:
     tier: core
-    cost_note: stdlib only; reads precomputed audit JSON
+    cost_note: TODO
     length_floor_words: null
   registers:
-  - all_fiction
-  - all_nonfiction
+  - TODO
   dependencies:
     python: []
-  examples:
-  - description: Rank explanations for three reports on one draft
-    cmd: python3 plugins/setec-voiceprint/scripts/confounder_audit.py --variance-json variance.json
-      --paragraph-json paragraph.json --agency-json agency.json --json
-  references:
-  - plugins/setec-voiceprint/capabilities.d/variance_audit.yaml
-  - plugins/setec-voiceprint/capabilities.d/agency_abstraction_audit.yaml
+  examples: []
+  references: []
   _seeded_at: '2026-05-28'
