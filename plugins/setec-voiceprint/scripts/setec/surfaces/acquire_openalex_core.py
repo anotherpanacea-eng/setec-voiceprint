@@ -34,6 +34,7 @@ Usage:
         --impostor-for argscope_scholarly_article \\
         --register scholarly_article \\
         --consent-status cc_licensed \\
+        --era pre_chatgpt \\
         --since 2010-01-01 --until 2021-12-31 \\
         --min-words 3000 --max-items 500
 
