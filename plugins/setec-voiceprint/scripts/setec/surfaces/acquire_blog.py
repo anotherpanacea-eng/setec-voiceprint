@@ -271,10 +271,16 @@ def _entry_date(entry: Any) -> _dt.date | None:
 
     Tries ``published_parsed``, ``updated_parsed``, then falls back
     to parsing ``published`` / ``updated`` strings via
-    `parse_iso_date`. Returns ``None`` if nothing usable is present.
+    `parse_item_date`. Returns ``None`` if nothing usable is present.
+
+    feedparser turns a bare year into January 1, so the raw string is
+    checked for one before the parsed value is used.
     """
-    for key in ("published_parsed", "updated_parsed"):
-        ts = entry.get(key)
+    for key in ("published", "updated"):
+        raw = el.parse_item_date(str(entry.get(key) or ""))
+        if isinstance(raw, el.YearOnlyDate):
+            return raw
+        ts = entry.get(f"{key}_parsed")
         if ts:
             try:
                 return _dt.date(ts.tm_year, ts.tm_mon, ts.tm_mday)

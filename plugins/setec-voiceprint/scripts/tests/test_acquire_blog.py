@@ -250,6 +250,25 @@ def test_html_text_is_clean():
 # ------------------- Substack feed parsing -----------------------
 
 
+@pytest.mark.parametrize("raw, era", [
+    ("2021", "pre_chatgpt"),
+    ("2022", "undated"),
+    ("2024", "undated"),
+    ("Sat, 01 Jan 2022 00:00:00 GMT", "pre_chatgpt"),
+    ("Mon, 01 Jan 2024 00:00:00 GMT", "pre_ai_widespread"),
+])
+@pytest.mark.parametrize("tag", ["pubDate", "dc:date"])
+def test_feed_date_known_only_by_year_is_not_january_1(tag, raw, era):
+    """feedparser itself reports January 1 for a bare year."""
+    feed = (
+        '<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        f"<channel><item><title>T</title><{tag}>{raw}</{tag}></item>"
+        "</channel></rss>"
+    )
+    (item,) = ab.parse_feed(feed, source_type=ab.SOURCE_SUBSTACK)
+    assert ab.el.resolve_era(item.date, None) == era
+
+
 def test_substack_feed_parse_full_text():
     """Feed parser pulls full text, attaches dates, flags paid posts."""
     text = (FIXTURE_DIR / "substack_feed.xml").read_text(encoding="utf-8")
