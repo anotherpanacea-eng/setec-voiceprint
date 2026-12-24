@@ -759,6 +759,49 @@ def test_model_off_the_gpu_stops_the_run(tmp_path, fake, monkeypatch, capsys, to
     assert "Expected cuda" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("tool", TOOLS)
+def test_model_that_leaves_the_gpu_while_scoring_is_not_recorded_as_gpu_work(
+        tmp_path, fake, monkeypatch, capsys, tool):
+    # The weights move after the load check and scoring still returns numbers. Two LAPD
+    # windows, so that loading for the second cannot hide a move during the first.
+    monkeypatch.setattr(Model, "config", SimpleNamespace(max_position_embeddings=3))
+    params = {"load_mode": "sequential"} if tool == LAP else {}
+    bundle = pack(tmp_path, tool, count=3, params=params)
+    name = {SUR: "score_text", BIN: "score_text_with_distributions",
+            LAP: "score_token_ids_window_log_probs"}[tool]
+    working, moved = getattr(cli.SurprisalBackend, name), []
+
+    def drift(self, *args, **kwargs):
+        result = working(self, *args, **kwargs)
+        if not moved:
+            moved.append(self._model.to("cpu"))
+        return result
+
+    monkeypatch.setattr(cli.SurprisalBackend, name, drift)
+    assert invoke(bundle, tmp_path) == 1
+    data = archive(tmp_path / "results.zip")
+    assert set(data) == {"result.json"}
+    assert [e["status"] for e in data["result.json"]["inputs"]] == ["failed", "pending", "pending"]
+    assert "Expected cuda" in capsys.readouterr().err
+
+
+def test_parity_capture_without_token_ids_is_refused(tmp_path, fake, monkeypatch, capsys):
+    # The token-count preview fails once and scoring then succeeds.
+    counting, calls = Tokenizer.__call__, []
+
+    def flaky(self, text, **kwargs):
+        calls.append(text)
+        if len(calls) == 1:
+            raise RuntimeError("transient")
+        return counting(self, text, **kwargs)
+
+    monkeypatch.setattr(Tokenizer, "__call__", flaky)
+    out = tmp_path / "cpu.json"
+    assert cli.main(["parity", "--bundle", str(pack(tmp_path, count=1)), "--parity-output", str(out)]) == 1
+    assert "No token IDs" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_out_of_memory_on_one_input_spares_the_rest(tmp_path, fake, monkeypatch):
     # Review of PR 903: the token-count preview ran outside the per-input boundary, so an
     # allocation failure on one input stopped the run before any checkpoint or zip.
@@ -805,6 +848,13 @@ def test_validator_requires_identity_and_uncalibrated_binoculars(completed, tmp_
                        {"thresholds": None}):
             env = deepcopy(original)
             env["results"].update(change)
+            damaged.append(env)
+        for key in ("threshold_low", "threshold_high"):
+            env = deepcopy(original)
+            env["claim_license"]["comparison_set"][key] = 1.0
+            damaged.append(env)
+            env = deepcopy(original)
+            env["claim_license"]["comparison_set"].pop(key)
             damaged.append(env)
     for env in damaged:
         with pytest.raises(ValueError):

@@ -56,8 +56,10 @@ material. Renaming a file does nothing to redact its contents.
 3. A version or commit mismatch, a missing revision or a model found off the GPU
    stops the run. For memory pressure use smaller inputs or models. A new bundle
    with `--dtype fp16` or `bf16` cannot establish fp32 parity.
-4. Any other failure, such as an incompatible tokenizer or an out-of-memory
-   error, is recorded for that input and the run moves on to the next. The cell
+   So does any failure while the models load, including running out of memory
+   there. No input has been scored yet, so there may be nothing to download.
+4. Once scoring starts, any other failure, such as an incompatible tokenizer or an
+   out-of-memory error, is recorded for that input and the run moves on. The cell
    then stops with the list of failures. Rerun cell 5 to retry them, or download
    the rest. After an interruption use the partial download
    cell. On a new VM upload the partial zip alongside the original bundle.

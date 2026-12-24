@@ -335,6 +335,9 @@ def validate_envelope_for_tool(envelope, job, name):
         # v1 passes no threshold flags, so the producer always writes these values.
         require(r.get("thresholds") == {"low": None, "high": None}
                 and r.get("verdict_band") == "uncalibrated", "Binoculars thresholds are not allowed in v1")
+        licensed = _object(license.get("comparison_set"), "claim_license.comparison_set")
+        require(all(k in licensed and licensed[k] is None for k in ("threshold_low", "threshold_high")),
+                "Binoculars thresholds are not allowed in v1")
         return
     require(r.get("score_version") == "lapd_analytical_v1", "Wrong LAPD score_version")
     require(_integer(r.get("n_positions_scored")) and _integer(r.get("n_tokens_evaluated"))

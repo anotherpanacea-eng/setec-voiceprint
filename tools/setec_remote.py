@@ -56,21 +56,32 @@ class JobBackend(SurprisalBackend):
     """
     sequential = False
     parked = False
+    ids = None  # Token IDs for parity capture: the preview or the scoring call sets them.
+
+    def placement(self):
+        """The one device the weights are on now, or None if missing or mixed.
+
+        A parked model keeps the device it was last checked on.
+        """
+        if not self.parked:
+            devices = {str(p.device) for p in self._model.parameters()}
+            # Record even a wrong placement, so the run loop can stop on it.
+            self.actual = devices.pop() if len(devices) == 1 else None
+        return self.actual
 
     def _load(self):
         model, tokenizer = super()._load()
         if self.parked:
             model.to(self.device)
             self.parked = False
-        devices = {str(p.device) for p in model.parameters()}
-        # Record even a wrong placement, so the run loop can stop on it.
-        self.actual = devices.pop() if len(devices) == 1 else None
-        rb.require(self.actual, f"Missing or mixed parameter devices for {self.model_id}")
+        rb.require(self.placement(), f"Missing or mixed parameter devices for {self.model_id}")
         rb.check_devices({"model": self.actual}, ["model"], self.device)
         return model, tokenizer
 
     def unload(self):
         if self.sequential and not self.parked and self._model is not None:
+            # Check before parking, since the next load moves the weights back.
+            rb.check_devices({"model": self.placement()}, ["model"], self.device)
             self._model.to("cpu")
             self.parked = True
             cuda = getattr(sys.modules.get("torch"), "cuda", None)
@@ -213,9 +224,10 @@ def restore(folder, partial, job, commit, execution):
 
 def capture(path, job, commit, backends, envelope, execution):
     first = next(iter(backends.values()))
+    rb.require(all(b.ids is not None for b in backends.values()), "No token IDs to record for parity")
     rb.require(all(b.ids == first.ids for b in backends.values()), "Different token sequences")
     data = dict(job=job, commit=commit, envelope=envelope, token_ids=first.ids,
-                devices={r: b.actual for r, b in backends.items()},
+                devices={r: b.placement() for r, b in backends.items()},
                 torch=execution["torch"], transformers=execution["transformers"])
     if job["tool"] == "surprisal_audit":
         data.update(series=first.series, max_context=first.inspection["max_position_embeddings"])
@@ -255,7 +267,7 @@ def run(args, device="cuda"):
             try:
                 envelope = score(job, name, texts[name], backends)
                 rb.validate_envelope_for_tool(envelope, job, name)
-                devices = {r: b.actual for r, b in backends.items()}
+                devices = {r: b.placement() for r, b in backends.items()}
                 rb.check_devices(devices, job["models"])
                 if args.parity_output:
                     capture(args.parity_output, job, commit, backends, envelope, execution)
@@ -268,8 +280,8 @@ def run(args, device="cuda"):
                 print(f"{name} failed: {entry['reason']}", flush=True)
                 failures.append(f"{name} ({entry['reason']})")
                 # A model off the GPU fails every input alike, so it stops the run. Check the
-                # recorded devices: surprisal_audit reports a backend ValueError as unavailable.
-                rb.check_devices({r: b.actual for r, b in backends.items()}, job["models"])
+                # weights themselves: surprisal_audit reports a backend ValueError as unavailable.
+                rb.check_devices({r: b.placement() for r, b in backends.items()}, job["models"])
                 continue
             entry.update(status="complete", envelope=filename, devices=devices,
                          gpu=execution["gpu"], torch=execution["torch"], transformers=execution["transformers"])
