@@ -253,15 +253,17 @@ Scoring used the default embedding model, mxbai-embed-large-v1 (cached revision 
 
 ### Rewriting invariance
 
-The command’s `--judge` option calls a paid API. The script’s `main` also takes a rewriting function, which is how this run used a local model. The samples hold the three rewrites as `rewrites/rewrite_0.txt` to `rewrite_2.txt`. This version replays them.
+The command’s `--judge` option calls a paid API. The script’s `main` also takes a rewriting function, which is how this run used a local model. The samples hold the three rewrites, exactly as the model wrote them, in `rewrites.json`. This version replays them.
 
 ```python
+import json
 from pathlib import Path
 import rewriting_invariance_audit as audit
+rewrites = json.loads(Path("rewrites.json").read_text(encoding="utf-8"))
 def rewrite(text, *, trial):
     # The recorded run called LocalChat here:
     # chat(audit.render_prompt(text), seed=1787 + trial, max_new_tokens=1400)
-    return Path(f"rewrites/rewrite_{trial}.txt").read_text(encoding="utf-8").strip()
+    return rewrites[trial]
 audit.main(["passage.txt", "--judge", "meta-llama/Llama-3.2-3B-Instruct", "--json",
             "--out", "rewriting.json"], rewrite_fn=rewrite)
 ```

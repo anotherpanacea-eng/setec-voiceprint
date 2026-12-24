@@ -1,6 +1,7 @@
 {
   "arguments": "score runs/fed70",
   "tool": "external_mirror_workflow",
+  "demonstration": "This shows how the workflow runs, from prompts to scores. With four windows, unchecked training cutoffs and no second human writer, its distances are not evidence about any text.",
   "version": "0.1.0",
   "voiceprint_version": "2.1.0",
   "inputs": "Four 500-word windows of the public-domain Federalist No. 70 (Hamilton, 1788), each continued once by Llama 3.2 3B Instruct (Llama 3.2 Community License, revision 0cb88a4f764b) and by Qwen2.5-0.5B-Instruct (Apache-2.0, revision 7ae557604adf) on a local GPU, then scored on the CPU with mxbai-embed-large-v1 (Apache-2.0, cached revision b33106f585b9). The score step writes this result through compose_evidence_pack, which is the tool name in the original file",
