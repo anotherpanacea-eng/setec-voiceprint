@@ -290,21 +290,23 @@ def test_a_document_count_is_never_stated_as_a_writer_count(pool, wording):
     ("well worn", "A well-worn path.", True),
     ("don't", "They don\u2019t.", True),
     ("don t", "They don't.", True),
-    # What the detector lists from a curly contraction.
+    # The detector lists these from curly contractions and possessives.
     ("they don", "They don\u2019t.", True),
+    ("public men", "The public men\u2019s hall.", True),
+    ("s hall", "The men\u2019s hall.", True),
     ("o'neil arrived", "O\u2019Neil arrived.", True),
     ("public men", "He called them 'public men'.", True),
-    ("neil arrived", "O'Neil arrived.", False),
     ("neil arrived", "O\u2019Neil arrived.", False),
-    ("men", "The men's hall.", False),
     ("public good", "the public\ngood", True),
     ("men", "The government.", False),
 ])
 def test_both_phrase_readers_agree(phrase, text, survives):
     report = {"preservation_list": [{"phrase": phrase, "display": phrase}]}
-    assert bar.check_preservation(text, [phrase])["n_survived"] == int(survives)
-    observed = ca.extract_observations(idiolect=report, target_text=text)
-    assert observed["idiolect_survival"] == ("high" if survives else "low")
+    # The apostrophe style of the text must not change the answer.
+    for styled in (text.replace("'", "\u2019"), text.replace("\u2019", "'")):
+        assert bar.check_preservation(styled, [phrase])["n_survived"] == int(survives)
+        observed = ca.extract_observations(idiolect=report, target_text=styled)
+        assert observed["idiolect_survival"] == ("high" if survives else "low")
 
 
 def test_empty_revision_keeps_no_phrases(tmp_path, reports, idiolect):

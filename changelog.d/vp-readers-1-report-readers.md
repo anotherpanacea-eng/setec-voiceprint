@@ -19,7 +19,8 @@
   when a report it read could not be checked. It and `confounder_audit` now
   share one whole-phrase match that splits words as the detector does: "men"
   does not survive inside "government", nor "neil" inside "O'Neil", and
-  "well worn" survives in "well-worn".
+  "well worn" survives in "well-worn". Curly and straight apostrophes give
+  the same answer.
 - `evidentiary_conditions_gate` checks its floor of five impostor writers
   against writers. It compared the document count, and skipped the floor when
   `general_imposters` refused a pool for having too few writers. That refusal
