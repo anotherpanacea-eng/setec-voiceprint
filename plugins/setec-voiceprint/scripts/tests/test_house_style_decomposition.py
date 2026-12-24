@@ -1019,14 +1019,32 @@ def test_single_different_context_document_is_refused(tmp_path):
     env = _run_on_baseline_set(tmp_path, fix["target_path"], _write_baseline_set(tmp_path / "one", only))
     assert env["available"] is False
     assert env["reason_category"] == "bad_input"
-    assert "'different_context' has 1 doc" in env["reason"]
+    assert "'different_context' has 1 distinct doc" in env["reason"]
 
 
-def test_copy_of_target_under_another_name_is_refused(tmp_path):
+def test_one_document_listed_twice_is_refused(tmp_path):
+    """Two manifest rows naming one file are one document, with no spread."""
+    fix = _make_full_fixture(tmp_path)
+    rows = [{"id": e.id, "level": e.level, "author_id": e.author_id, "org_id": e.org_id,
+             "text_path": str(e.resolved_path)} for e in _isolating_entries(fix)]
+    blog = [r for r in rows if r["level"] == "different_context"]
+    rows = [r for r in rows if r not in blog] + [blog[0], {**blog[0], "id": "again"}]
+    manifest, out = tmp_path / "m.jsonl", tmp_path / "out.json"
+    manifest.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    assert hsd.main(["--target", str(fix["target_path"]), "--target-author", "writer:j",
+                     "--target-org", "house:a", "--baseline-manifest", str(manifest),
+                     "--out", str(out)]) == 1
+    env = json.loads(out.read_text(encoding="utf-8"))
+    assert env["available"] is False
+    assert "1 distinct doc(s) in 2 row(s)" in env["reason"]
+
+
+@pytest.mark.parametrize("wrap", ["{}", "<p>{}</p>"])
+def test_copy_of_target_under_another_name_is_refused(tmp_path, wrap):
     fix = _make_full_fixture(tmp_path)
     root = _write_baseline_set(tmp_path / "set", _isolating_entries(fix))
     copy = root / "different_context" / "writer_j" / "renamed.txt"
-    copy.write_text(fix["target_path"].read_text(encoding="utf-8"), encoding="utf-8")
+    copy.write_text(wrap.format(fix["target_path"].read_text(encoding="utf-8")), encoding="utf-8")
     env = _run_on_baseline_set(tmp_path, fix["target_path"], root)
     assert env["available"] is False
     assert "renamed.txt" in env["reason"]

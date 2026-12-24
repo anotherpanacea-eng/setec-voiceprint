@@ -131,6 +131,22 @@ def test_deterministic():
     assert a == b
 
 
+def test_no_shared_selected_ngram_gives_no_distance(tmp_path):
+    """The one selected n-gram comes from the target alone. The baseline files differ,
+    but neither holds it, so 1.0 would be a placeholder and not a measurement."""
+    target = tmp_path / "t.txt"
+    target.write_text("zzzz " * 600, encoding="utf-8")
+    base = _baseline(tmp_path, "b", A_TEXT[:400], copies=1)
+    (base / "other.txt").write_text(B_TEXT[:400], encoding="utf-8")
+    out = tmp_path / "o"
+    assert cvd.main([str(target), "--baseline-dir", str(base), "--lang", "en",
+                     "--top-k", "1", "--json", "--out", str(out)]) == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["available"] is False
+    assert not payload["results"]
+    assert any("--top-k" in w for w in payload["warnings"])
+
+
 def test_baseline_without_spread_labels_and_warns_about_the_cosine_fallback(tmp_path):
     """One baseline file gives no z-scores, so delta is a cosine distance and says so."""
     target = tmp_path / "t.txt"

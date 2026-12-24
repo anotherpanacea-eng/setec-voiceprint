@@ -39,6 +39,7 @@ from typing import Any
 from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import ClaimLicense  # noqa: E402
 from stylometry_core import compare_to_baseline, word_tokens  # noqa: E402
+from preprocessing import strip_non_prose  # noqa: E402
 from setec.core.textprims import fingerprint_nfc_whitespace  # noqa: E402
 
 TASK_SURFACE = "house_style_decomposition"
@@ -322,6 +323,12 @@ def _load_dir_entries(baseline_dir: Path) -> list[BaselineEntry]:
 # Curation / leakage gate
 # ---------------------------------------------------------------------------
 
+def _measured_fingerprint(text: str) -> str:
+    """Fingerprint of the text the distance reads. ``compare_to_baseline`` strips
+    non-prose with its default rules, so a copy wrapped in markup is still a copy."""
+    return fingerprint_nfc_whitespace(strip_non_prose(text)[0])
+
+
 def _validate_baseline_set(
     entries: list[BaselineEntry],
     target_path: Path | None,
@@ -372,13 +379,14 @@ def _validate_baseline_set(
                 f"have at least one entry (the idiolect-vs-house contrast is undefined without them)"
             )
 
-    target_fingerprint = fingerprint_nfc_whitespace(target_text) if target_text else None
+    target_fingerprint = _measured_fingerprint(target_text) if target_text else None
+    fingerprints = {id(e): _measured_fingerprint(e.text) for e in entries}
 
     for level, level_entries in by_level.items():
         # Gate 0a — leakage: a copy of the target under another name (ALL levels).
         if target_fingerprint is not None:
             for e in level_entries:
-                if fingerprint_nfc_whitespace(e.text) == target_fingerprint:
+                if fingerprints[id(e)] == target_fingerprint:
                     raise HouseStyleError(
                         f"leakage: baseline entry '{e.id}' at level '{level}' has the "
                         f"same text as the target; the decomposition cannot compare a "
@@ -481,12 +489,14 @@ def _validate_baseline_set(
 
     for level, level_entries in by_level.items():
         # Gate 4 — variance floor (ALL levels). One document has no spread, so every
-        # family's Delta would come out as 0.0 and read as a perfect match.
-        if len(level_entries) < min_variance_docs:
+        # family's Delta would come out as 0.0 and read as a perfect match. The same
+        # document listed twice is still one document.
+        n_distinct = len({fingerprints[id(e)] for e in level_entries})
+        if n_distinct < min_variance_docs:
             raise HouseStyleError(
-                f"level '{level}' has {len(level_entries)} doc(s); "
-                f"at least {min_variance_docs} required per level (one document has no "
-                f"variance to measure a distance against)"
+                f"level '{level}' has {n_distinct} distinct doc(s) in "
+                f"{len(level_entries)} row(s); at least {min_variance_docs} required per "
+                f"level (one document has no variance to measure a distance against)"
             )
 
 
@@ -510,7 +520,8 @@ def decompose(
 ) -> dict[str, Any]:
     """Core M1 decomposition over the nested baseline ladder.
 
-    Returns a ``results`` dict ready for ``build_output``.
+    Returns a ``results`` dict ready for ``build_output``. Raises ``HouseStyleError``
+    when a level's documents differ but no measured feature varies across them.
     """
     by_level: dict[str, list[BaselineEntry]] = {}
     for e in entries:
@@ -539,8 +550,16 @@ def decompose(
         families = result.get("families", {})
         level_deltas: dict[str, float] = {}
         for fam in M1_FAMILIES:
-            if fam in families:
-                level_deltas[fam] = float(families[fam].get("burrows_delta", 0.0))
+            # An undefined z-score means nothing varied, and the Delta of 0.0 beside it
+            # is a placeholder. Leave that family out of the contrast.
+            if any(d["z"] is not None
+                   for d in families.get(fam, {}).get("top_deviations", [])):
+                level_deltas[fam] = float(families[fam]["burrows_delta"])
+        if not level_deltas:
+            raise HouseStyleError(
+                f"no measured feature varies across the {len(level_entries)} doc(s) at "
+                f"level '{level}', so no distance to that level can be computed"
+            )
 
         per_level_family_delta[level] = level_deltas
 
@@ -1089,7 +1108,7 @@ def main(argv: list[str] | None = None) -> int:
         _emit(err, args)
         return 1
 
-    # Acceptance + leakage + identity-membership gates.
+    # Acceptance + leakage + identity-membership gates, then the decomposition.
     try:
         _validate_baseline_set(
             entries,
@@ -1100,6 +1119,7 @@ def main(argv: list[str] | None = None) -> int:
             min_words=args.min_words,
             target_text=target_text,
         )
+        results = decompose(target_text, entries, margin=args.margin)
     except HouseStyleError as exc:
         err = build_error_output(
             task_surface=TASK_SURFACE,
@@ -1112,9 +1132,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         _emit(err, args)
         return 1
-
-    # Decompose.
-    results = decompose(target_text, entries, margin=args.margin)
 
     # Build baseline metadata for the envelope.
     level_stats: dict[str, Any] = results.pop("_level_stats", {})

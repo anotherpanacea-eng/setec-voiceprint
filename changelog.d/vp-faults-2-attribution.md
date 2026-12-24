@@ -9,16 +9,16 @@
   or unavailable, so it could return the highest posture. It now stops at
   `internal_triage`. **Runs with a baseline and no register match can report a
   lower posture than before.**
-- `confounder_audit` reads part-of-speech divergence under the name
-  `variance_audit` writes (`kl_to_baseline`), so the `pos_bigram_kl` observation
-  can appear.
 - `controls_audit` reports an exact tie as `equidistant_from_controls`. It used
   to say the text was closer to the known-smoothed control.
-- `house_style_decomposition` refuses any level holding one document, whose
-  distances all came out as 0.0 and read as a perfect match. It also refuses a
-  copy of the target stored under another name, and a missing organization now
-  names the `_org.txt` file to add.
+- `house_style_decomposition` refuses any level holding one document, including
+  one listed twice, whose distances all came out as 0.0 and read as a perfect
+  match. A feature family that does not vary at a level is left out of the
+  contrast for the same reason. It also refuses a copy of the target stored under
+  another name or wrapped in markup, and a missing organization now names the
+  `_org.txt` file to add.
 - `crosslingual_voice_distance` says when `delta` is a cosine distance because
   the baseline has no spread: a new `delta_method` field, a warning and the
-  Markdown label. Its license no longer says the punctuation, length and script
+  Markdown label. When one side holds none of the selected n-grams it now returns
+  no distance; it used to return 1.0. Its license no longer says the punctuation, length and script
   profiles are part of the distance.

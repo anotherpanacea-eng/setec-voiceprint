@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """crosslingual_voice_distance.py — language-agnostic, parser-free voice distance.
 
-A stylometric distance between a target and a baseline corpus that uses only
-signals which survive a language switch: character n-gram profiles, a punctuation
-profile, token-/sentence-length distributions, and script statistics. **No spaCy,
-no English assumption** — it runs on any Unicode script with zero model
+A stylometric distance between a target and a baseline corpus over character
+n-gram profiles, which survive a language switch. Punctuation, token-/sentence-length
+and script profiles of each side are reported beside it and do not enter the
+distance. **No spaCy, no English assumption** — it runs on any Unicode script with zero model
 dependencies. The door-opener for non-English operation, which the framework
 otherwise treats only as a fairness caution.
 
@@ -114,9 +114,16 @@ def _cosine_distance(a: dict[str, float], b: dict[str, float], keys: list[str]) 
     return round(1.0 - dot / (na * nb), 4)
 
 
+class NoSelectedNgramsError(ValueError):
+    """A side holds none of the selected n-grams, so no distance is defined."""
+
+
 def compute_distance(target_text: str, baseline_texts: list[str], *,
                      n: int, top_k: int) -> dict[str, Any]:
-    """Burrows-Delta-style + cosine distance over top-K char n-grams. Deterministic."""
+    """Burrows-Delta-style + cosine distance over top-K char n-grams. Deterministic.
+
+    Raises ``NoSelectedNgramsError`` when the baseline has no spread and either side
+    holds none of the selected n-grams, which leaves the cosine undefined too."""
     target_counts = char_ngram_counts(target_text, n)
     baseline_counts = [char_ngram_counts(t, n) for t in baseline_texts]
 
@@ -155,6 +162,12 @@ def compute_distance(target_text: str, baseline_texts: list[str], *,
             ((k, round(abs(z), 4)) for k, z in z_by_key.items()),
             key=lambda kv: (-kv[1], kv[0]))[:10]
     else:
+        for side, freqs in (("target", target_rf), ("baseline", centroid)):
+            if not any(freqs.values()):
+                raise NoSelectedNgramsError(
+                    f"The {side} contains none of the {len(keys)} most frequent {n}-grams, "
+                    "so no distance can be computed. Raise --top-k."
+                )
         delta = _cosine_distance(target_rf, centroid, keys)
         delta_method = DELTA_METHOD_COSINE
         contrib = sorted(
@@ -476,20 +489,25 @@ def main(argv: list[str] | None = None) -> int:
             f"{args.baseline_dir}."
         )
 
-    if word_count < LENGTH_FLOOR_WORDS or not baseline_texts:
+    results = None
+    if word_count >= LENGTH_FLOOR_WORDS and baseline_texts:
+        try:
+            results = compute_distance(
+                target_text, baseline_texts, n=args.char_ngram, top_k=args.top_k)
+        except NoSelectedNgramsError as exc:
+            warnings.append(str(exc))
+    if results is None:
         payload = build_payload(
             {}, target_path=target_path, word_count=word_count, available=False,
             lang=args.lang, warnings=warnings,
         )
     else:
-        results = compute_distance(
-            target_text, baseline_texts, n=args.char_ngram, top_k=args.top_k)
         if results["delta_method"] == DELTA_METHOD_COSINE:
             warnings.append(
-                f"No n-gram varies across the {len(loaded)} baseline file(s), so "
+                f"No selected n-gram varies across the {len(loaded)} baseline file(s), so "
                 "delta could not be computed as a mean |z|. It holds the cosine "
                 "distance instead, which is on a different scale. Use at least two "
-                "baseline files that differ."
+                "baseline files that differ, or a larger --top-k."
             )
         results["lang"] = args.lang
         results["target_profile"] = aux_profile(target_text)
