@@ -254,15 +254,30 @@ def _read_strip_ratio(
     return None
 
 
+# Fewest distinct impostor writers the General Imposters method allows.
+IMPOSTOR_WRITER_FLOOR = 5
+
+
 def _read_impostor_pool_size(
     gi: dict[str, Any] | None,
 ) -> int:
+    """Number of distinct impostor *writers* in a general_imposters report.
+
+    The report's ``n_impostors`` counts documents; the writers are listed
+    in ``impostor_personas``. Returns 0 when no count can be read.
+    """
     if not gi:
         return 0
     if gi.get("available") is False:
         return 0
+    personas = gi.get("impostor_personas")
+    if isinstance(personas, list):
+        return len({str(p) for p in personas})
+    # No writer list: the document count is only an upper bound on the
+    # number of writers. It can show the pool is below the floor, never
+    # that it clears it.
     n = gi.get("n_impostors")
-    return int(n) if isinstance(n, int) else 0
+    return n if isinstance(n, int) and n < IMPOSTOR_WRITER_FLOOR else 0
 
 
 def _has_confounder_diagnosis(
@@ -554,7 +569,7 @@ def evaluate_evidentiary_posture(
             ),
         })
 
-    if impostor_pool_size > 0 and impostor_pool_size < 5:
+    if 0 < impostor_pool_size < IMPOSTOR_WRITER_FLOOR:
         posture = _cap_posture(posture, "internal_triage")
         findings.append({
             "indicator": "impostor_pool_size",

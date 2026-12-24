@@ -41,7 +41,7 @@ def _variance(flagged: list[str], n_windows: int = 0,
     out = {"compression": {"flagged_signals": flagged}}
     if pos_bigram_kl is not None:
         out["baseline_divergences"] = {
-            "pos_bigrams": {"kl_divergence": pos_bigram_kl},
+            "pos_bigrams": {"kl_to_baseline": pos_bigram_kl},
         }
     if n_windows > 0:
         out["windows"] = {
