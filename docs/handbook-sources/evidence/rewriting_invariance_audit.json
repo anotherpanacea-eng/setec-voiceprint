@@ -1,0 +1,69 @@
+{
+  "arguments": "passage.txt --judge meta-llama/Llama-3.2-3B-Instruct --json --out rewriting.json",
+  "tool": "rewriting_invariance_audit",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 667 words by the tool's count), rewritten three times by Llama 3.2 3B Instruct (Llama 3.2 Community License, revision 0cb88a4f764b), fp16 on a local GPU. The arguments were passed to the script's main function from Python with a local rewriting function in place of the paid API, so running them on the command line would not repeat this run",
+  "reading": "The three rewrites differ greatly from the source (mean edit distance 0.94, mean token-overlap distance 0.69). Part of that is length: the model cut 667 words to between 315 and 389 although it was told to keep the length. The number belongs to this model and prompt and has no cutoff.",
+  "task_surface": "rewriting_invariance",
+  "available": true,
+  "results_excerpt": {
+    "mean_rewrite_distance": 0.936866,
+    "mean_token_overlap_distance": 0.688214,
+    "edit_distance_sd": 0.035491,
+    "n_trials": 3,
+    "per_trial_distances": [
+      {
+        "edit_distance": 0.950529,
+        "token_overlap_distance": 0.685792,
+        "rewrite_words": 315,
+        "trial": 0
+      },
+      {
+        "edit_distance": 0.896574,
+        "token_overlap_distance": 0.651351,
+        "rewrite_words": 333,
+        "trial": 1
+      },
+      {
+        "edit_distance": 0.963494,
+        "token_overlap_distance": 0.7275,
+        "rewrite_words": 389,
+        "trial": 2
+      }
+    ],
+    "provenance.judge_model": "meta-llama/Llama-3.2-3B-Instruct",
+    "provenance.rewrite_prompt": "Rewrite the following text to improve its clarity. Preserve the meaning and approximate length. Return only the rewritten text, with no preamble, commentary, or quotation marks.\n\n{text}",
+    "provenance.prompt_fingerprint_sha256": "b2b2867ebba5852552993b35942b059bc188633631b911f3a1334049735387a3",
+    "provenance.distance_metrics": [
+      "edit_distance (1 - difflib char-ratio)",
+      "token_overlap_distance (1 - Jaccard over token sets)"
+    ]
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "rewriting_invariance",
+    "licenses": "the mean rewriting distance of this target under judge model `meta-llama/Llama-3.2-3B-Instruct` and the pinned rewrite prompt (fingerprint `b2b2867ebba5…`) — a Raidar-style discrimination signal: lower distance is more AI-like, higher is more human-like, as descriptive evidence.",
+    "does_not_license": "any AI-vs-human verdict. This surface is uncalibrated and ships no threshold and no band; a classification requires operator-supplied thresholds calibrated on a labeled corpus under THIS judge model and THIS prompt.",
+    "comparison_set": {
+      "mode": "single_document_rewrite_invariance",
+      "judge_model": "meta-llama/Llama-3.2-3B-Instruct",
+      "prompt_fingerprint_sha256": "b2b2867ebba5852552993b35942b059bc188633631b911f3a1334049735387a3"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "The distance depends STRONGLY on the judge model and the exact rewrite prompt — both are pinned in provenance. A different model or a reworded prompt yields a different (incomparable) number; never compare distances across judge models or prompts.",
+      "Each trial is a billed LLM call; cost scales with --n and target length. Budget accordingly.",
+      "Uncalibrated discrimination evidence — no band, no verdict, no shipped threshold. Stack with other signals; do not read alone.",
+      "Clean-room implementation of the published Raidar idea (Mao et al., ICLR 2024); no Raidar repo code/data was vendored."
+    ],
+    "references": [
+      "specs/15-raidar-rewriting-invariance.md",
+      "Mao et al., Raidar: geneRative AI Detection viA Rewriting (ICLR 2024, arXiv:2401.12970)."
+    ]
+  }
+}
