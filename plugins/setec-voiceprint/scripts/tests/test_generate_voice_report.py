@@ -452,12 +452,26 @@ def test_report_licenses_only_the_supplied_inputs():
         voice_drift=json.loads(DRIFT.read_text(encoding="utf-8"))))
     lone_control = gvr.render_report(load_inputs(
         comparison_drift=json.loads(CONTROL_DRIFT.read_text(encoding="utf-8"))))
-    for report in (profile_only, with_drift, lone_control):
+    empty_rankings = gvr.render_report(load_inputs(
+        idiolect_n1={"rankings": {"1": {"idiolectic": []}}}))
+    full = gvr.render_report(load_inputs(
+        idiolect_n1=json.loads(IDIOLECT_N1.read_text(encoding="utf-8")),
+        voice_drift=json.loads(DRIFT.read_text(encoding="utf-8")),
+        comparison_drift=json.loads(CONTROL_DRIFT.read_text(encoding="utf-8"))))
+    for report in (profile_only, with_drift, lone_control, empty_rankings, full):
+        assert "unmistakably" not in report
         assert report.count("## What this result licenses") == 1
         assert "AI use" in report.split("**Does NOT report:**")[1]
     assert "- **inputs:** voice_profile" in profile_only.splitlines()
     assert "- **inputs:** voice_profile" in lone_control.splitlines()
     assert "- **inputs:** voice_profile, voice_drift" in with_drift.splitlines()
+    assert "- **inputs:** voice_profile" in empty_rankings.splitlines()
+    assert ("- **inputs:** voice_profile, idiolect_n1, voice_drift, comparison_drift"
+            in full.splitlines())
+    # A selection is disclosed only where the report made it.
+    for report in (profile_only, with_drift, lone_control, empty_rankings):
+        assert "stopword rule" not in report and "headline drift" not in report
+    assert "stopword rule" in full and "headline drift" in full
 
 
 # ------------------- run() end-to-end ----------------------------

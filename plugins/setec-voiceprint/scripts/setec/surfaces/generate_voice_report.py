@@ -300,12 +300,11 @@ def render_durable_voiceprint(inputs: ReportInputs) -> list[str]:
         "## What the profile pins down as durable",
         "",
         (
-            f"Some features are extremely stable across the entire span. These are "
-            f"the markers that make any given piece unmistakably the writer's — the "
-            f"prose breathing pattern that doesn't shift even as topics, paragraph "
-            f"length, and rhetorical mode evolve. Below: features with cross-"
-            f"document coefficient of variation at or below {inputs.cv_ceiling:.2f}, "
-            f"grouped by feature family."
+            f"These features varied little from document to document in this corpus: "
+            f"their cross-document coefficient of variation is at or below "
+            f"{inputs.cv_ceiling:.2f}. That is stability within the corpus. No other "
+            f"writer was measured here, so it does not show that a feature is "
+            f"particular to this one. Grouped by feature family."
         ),
         "",
     ]
@@ -869,12 +868,25 @@ def render_claim_license(inputs: ReportInputs) -> list[str]:
     """What the tables entitle a reader to claim. The input reports carry
     their own licenses; this one covers only their arrangement here."""
     used = ["voice_profile"] + [
-        name for name in ("voice_drift", "idiolect_n1", "idiolect_n2", "idiolect_n3")
-        if getattr(inputs, name)
+        name for name in ("idiolect_n1", "idiolect_n2", "idiolect_n3")
+        if _collect_idiolect_rows(getattr(inputs, name))
     ]
-    # The comparison section needs both drift reports, so a lone control feeds nothing.
-    if inputs.voice_drift and inputs.comparison_drift:
-        used.append("comparison_drift")
+    choices = ["the variation cutoff for durable features"]
+    if len(used) > 1:
+        choices.append("a stopword rule that sorts phrases into topic and rhetorical")
+    if inputs.voice_drift:
+        used.append("voice_drift")
+        # The comparison section needs both drift reports, so a lone control feeds nothing.
+        if inputs.comparison_drift:
+            used.append("comparison_drift")
+            choices.append("the largest period pair as each writer's headline drift")
+    caveats = ["This script chose what to show: " + "; ".join(choices) + "."]
+    if len(used) > 1:
+        caveats.append(
+            "The inputs can share source texts, so agreement between sections is "
+            "not independent confirmation."
+        )
+    caveats.append("Each input report's own claim license still applies.")
     baseline = _baseline_summary(inputs.voice_profile)
     block = ClaimLicense(
         task_surface=TASK_SURFACE,
@@ -893,14 +905,7 @@ def render_claim_license(inputs: ReportInputs) -> list[str]:
             "total_words": baseline["total_words"],
             "cv_ceiling": inputs.cv_ceiling,
         },
-        additional_caveats=[
-            "This script chose what to show: the variation cutoff for durable "
-            "features, a stopword rule that sorts phrases into topic and "
-            "rhetorical, and the largest pair as the headline drift.",
-            "The inputs can share source texts, so agreement between sections is "
-            "not independent confirmation.",
-            "Each input report's own claim license still applies.",
-        ],
+        additional_caveats=caveats,
     )
     return [block.render_block()]
 

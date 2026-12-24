@@ -207,6 +207,9 @@ def _compare_license(cmp: dict[str, Any]) -> ClaimLicense:
             "Many signals are compared at once with no significance test or correction, so "
             "some large deltas are expected by chance, especially in small collections.",
             "A signal with fewer than two values in either collection is left out.",
+            "Cohen's d is undefined when a signal does not vary inside either "
+            "collection. The table then prints 0.0, which does not mean the collections "
+            "match: read Cliff's delta and the two means instead.",
         ],
     )
 

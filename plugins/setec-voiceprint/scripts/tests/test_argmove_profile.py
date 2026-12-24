@@ -153,6 +153,20 @@ def test_profile_band_stays_inside_observed_values(tmp_path):
     assert min(values) <= lo <= hi <= max(values)
 
 
+def test_undefined_cohens_d_is_disclosed(tmp_path):
+    """No variance inside either collection leaves d undefined. The report prints
+    0.0 beside a complete separation, so its license has to say what that means."""
+    for name, text in (("a", "Perhaps this holds. " * 20), ("b", "Obviously this holds. " * 20)):
+        folder = tmp_path / name
+        folder.mkdir()
+        for i in range(2):
+            (folder / f"{i}.txt").write_text(text, encoding="utf-8")
+    result = amp.compare_corpora(tmp_path / "a", tmp_path / "b", min_words=30)
+    assert any(abs(r["cliffs_delta"]) == 1.0 and r["cohens_d"] == 0.0
+               and r["mean_A"] != r["mean_B"] for r in result["signals"])
+    assert "Cohen's d is undefined" in amp.render_compare_md(result)
+
+
 def test_both_reports_carry_a_claim_license(tmp_path):
     for name, text in (("a", "Perhaps this holds. " * 20), ("b", "Obviously this holds. " * 20)):
         folder = tmp_path / name
