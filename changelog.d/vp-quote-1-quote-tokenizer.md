@@ -10,6 +10,9 @@
   other observation is refused whole, metadata included: it is marked
   `refused`, left out of the quote check, and named in a warning. Dialogue
   copied inside a cited passage (`"He said, "No," and left."`, `“He said
-  “stop” and left.”`) and mixed quote styles still parse.
+  “stop” and left.”`) and mixed quote styles still parse. On 59 real
+  answers from three readers on non-fiction texts, 7 of 1,190 observations
+  were refused, all sound quotes that begin or end with dialogue; fiction,
+  interviews and other dialogue-heavy targets may lose more.
 - The quote check strips curly marks (`“”‘’`) at fragment edges as well as
   straight ones, so `‘the keeper laughed’` is found in the target.

@@ -28,6 +28,15 @@ evidence it cited, and a mechanical check of whether each cited quote occurs in 
 paper's 0.5 cut is NOT applied. A reader from the same lab as a model that wrote or edited the
 target is refused when the operator declares ``--generator-lab`` (self-assessment). Naming a human
 author (the paper's RQ3) is deliberately not wired.
+
+Reading the cited evidence: the answer format uses the same quotation marks and field names for
+quoted text and for structure, so the parser does not guess where a quotation ends. An observation
+is read only when its fields follow the prompt's order and every QUOTE is one quotation whose
+inner marks pair up; any other observation is refused whole, named in a warning, and left out of
+the quote check. On 59 answers from three readers (Opus 5.5, Gemini Neon, GPT-6.3 Astra) on
+non-fiction texts, this refused 7 of 1,190 observations, every one a sound quote that begins or
+ends with dialogue (the reader dropped or merged the outer marks, or cut through the dialogue). Fiction, interviews
+and other dialogue-heavy targets may lose more.
 """
 
 from __future__ import annotations
