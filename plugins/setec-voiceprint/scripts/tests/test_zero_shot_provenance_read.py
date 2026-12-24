@@ -270,104 +270,6 @@ def test_target_with_placeholder_text_reaches_reader_unchanged():
     assert doc in user and user.count("A note in the margin") == 1
 
 
-def test_unclosed_quote_with_no_later_mark_is_read_to_the_next_field():
-    unclosed, = zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
-    assert unclosed["quotes"] == ["never closes"] and unclosed["why"] == "y."
-    assert "never closes" in unclosed["quote_notes"][0]
-    # Mixed quote styles (curly open, straight close) are common; the WHY after them must
-    # stay its own field.
-    mixed = zsp._parse_items(
-        'OBSERVATION: x. QUOTE: “The road was closed." WHY: The phrase “road was closed” is '
-        'explicit.', "OBSERVATION")
-    assert mixed[0]["quotes"] == ["The road was closed."]
-    assert mixed[0]["why"] == "The phrase “road was closed” is explicit."
-
-
-def test_unquoted_quote_value_still_drops_a_stray_closing_mark():
-    item, = zsp._parse_items('OBSERVATION: x. QUOTE: the road was closed” WHY: plain.', "OBSERVATION")
-    assert item["quotes"] == ["the road was closed"]
-
-
-@pytest.mark.parametrize("value, expected", [
-    # Dialogue copied exactly inside a cited passage.
-    ('""You look thin," the boatman said" WHY: y.', ['"You look thin," the boatman said']),
-    ('"He said, "No," and left." WHY: y.', ['He said, "No," and left.']),
-    ('“She said, “wait,” and left.” WHY: y.', ['She said, “wait,” and left.']),
-    ('"said that,” she replied" WHY: y.', ['said that,” she replied']),
-    ('“she replied, "I never did” WHY: y.', ['she replied, "I never did']),
-    # Excerpts cut through dialogue, followed by another QUOTE or a quoted WHY (Opus review
-    # of PR 888, finding 1).
-    ('"He said, "I never did that"\nQUOTE: "The tide turned." WHY: y.',
-     ['He said, "I never did that', 'The tide turned.']),
-    ('"He said, "I never did that"\nQUOTE: "and I never will," she replied" WHY: y.',
-     ['He said, "I never did that', 'and I never will," she replied']),
-    ('“She said, “wait”\nQUOTE: “The tide turned.” WHY: y.',
-     ['She said, “wait', 'The tide turned.']),
-    # Curly open, straight close, wherever the quote sits.
-    ('“The road was closed."\nQUOTE: "the tide turned" WHY: y.',
-     ['The road was closed.', 'the tide turned']),
-    ('"Stop.” WHY: y.', ['Stop.']),
-    ('"the keeper laughed". WHY: y.', ['the keeper laughed']),
-    ('”Vägen var stängd” WHY: y.', ['Vägen var stängd']),
-])
-def test_quotes_with_inner_marks_parse(value, expected):
-    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
-    assert item["quotes"] == expected and item["why"] == "y."
-    assert "quote_notes" not in item
-
-
-@pytest.mark.parametrize("value, quotes, why", [
-    # Text after a quote's closing mark ends at the next field (Opus re-review, finding 1).
-    ('"Stop," he said.\nQUOTE: "The tide turned." WHY: y.',
-     ['Stop,', 'The tide turned.'], 'y.'),
-    ('“Stop,” he said.\nQUOTE: “The tide turned.” WHY: y.',
-     ['Stop,', 'The tide turned.'], 'y.'),
-    ('"Stop," he said. WHY: the clipped "Stop."', ['Stop,'], 'the clipped "Stop."'),
-    ('"the keeper laughed" (para 2)\nQUOTE: "The tide turned." WHY: y.',
-     ['the keeper laughed', 'The tide turned.'], 'y.'),
-    ('"the keeper laughed" (para 2) WHY: the word "laughed".',
-     ['the keeper laughed'], 'the word "laughed".'),
-    ('"a b c" (s1)\nQUOTE: "d e f"\nQUOTE: "g h i" WHY: y.', ['a b c', 'd e f', 'g h i'], 'y.'),
-])
-def test_text_after_a_closing_mark_stops_at_the_next_field(value, quotes, why):
-    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
-    assert item["quotes"] == quotes and item["why"] == why
-    assert len(item["quote_notes"]) == 1
-
-
-def test_quoted_why_after_a_cut_excerpt_stays_in_why():
-    item, = zsp._parse_items(
-        'OBSERVATION: x. QUOTE: "He said, "I never did that" WHY: it leans on "never"',
-        "OBSERVATION")
-    assert item["quotes"] == ['He said, "I never did that']
-    assert item["why"] == 'it leans on "never"'
-
-
-def test_trailing_text_after_a_quote_is_noted():
-    item, = zsp._parse_items(
-        'OBSERVATION: x. QUOTE: "the keeper laughed" (opening line) WHY: y.', "OBSERVATION")
-    assert item["quotes"] == ["the keeper laughed"] and item["why"] == "y."
-    assert "(opening line)" in item["quote_notes"][0]
-
-
-def test_mangled_quotes_are_still_checked_and_noted(tmp_path):
-    # Opus review finding 2: a quote the parser cannot place must still reach the quote check.
-    answer = IDEAS_PROSE_ANSWER.replace(
-        "OBSERVATION:",
-        'OBSERVATION: x. QUOTE: “a sentence the target never contains" QUOTE: '
-        '"another invented line WHY: z.\nOBSERVATION:', 1)
-    assert answer != IDEAS_PROSE_ANSWER
-    code, env = _run(tmp_path, answer)
-    assert code == 0 and env["available"] is True
-    first = env["results"]["prose"]["evidence"][0]
-    assert first["quotes"] == ["a sentence the target never contains",
-                               "another invented line"]
-    assert first["quotes_found"] == [False, False]
-    assert "quote_notes" not in first
-    assert any(w.startswith("prose item 1: a QUOTE's quotation mark never closes")
-               for w in env["warnings"])
-
-
 def test_curly_edge_marks_do_not_hide_a_quote():
     assert zsp.quote_in_text("“The road was closed”", zsp._norm("The road was closed."))
 
@@ -406,49 +308,96 @@ def test_live_backend_lab_cannot_be_overridden(tmp_path, monkeypatch):
     assert code == 3 and env["reason_category"] == "policy_refused" and not called
 
 
+# ---- VP-QUOTE-1: strict observation grammar ----
+# Guessing where a quotation ends failed four review rounds: the answer format uses the same
+# marks and field names for quoted text and for structure. An observation is now read only when
+# its fields follow the prompt's order and each QUOTE is one clean quotation; anything else is
+# refused whole, metadata included, and left out of the quote check.
+
+def _one(value: str, head: str = "OBSERVATION: x. LEANS: human STRENGTH: low ") -> dict:
+    item, = zsp._parse_items(f"{head}QUOTE: {value}", "OBSERVATION")
+    return item
+
+
 @pytest.mark.parametrize("value, quotes, why", [
-    # Dialogue nested inside the quote, of either style, stays in it (12-24 outside reviews).
-    ('"He said “stop” and left." (para 2) WHY: real.', ['He said “stop” and left.'], 'real.'),
-    ('“she said "go" and left.” (p3) WHY: real.', ['she said "go" and left.'], 'real.'),
-    ('“He said “stop” and left.” (para 2) WHY: real.', ['He said “stop” and left.'], 'real.'),
-    # A cut excerpt with mixed marks keeps its explanation.
-    ('"He said “stop” WHY: it echoes "stop".', ['He said “stop'], 'it echoes "stop".'),
+    ('"He said, "No," and left." WHY: y.', ['He said, "No," and left.'], "y."),
+    ('“She said, “wait,” and left.” WHY: y.', ['She said, “wait,” and left.'], "y."),
+    ('"He said “stop” and left." WHY: y.', ['He said “stop” and left.'], "y."),
+    ('“she said "go" and left.” WHY: y.', ['she said "go" and left.'], "y."),
+    ('""You look thin," the boatman said" WHY: y.', ['"You look thin," the boatman said'], "y."),
+    ('“The road was closed." WHY: The phrase “road was closed” is explicit.',
+     ["The road was closed."], "The phrase “road was closed” is explicit."),
+    ('"the keeper laughed". WHY: y.', ["the keeper laughed"], "y."),
+    ('”Vägen var stängd” WHY: y.', ["Vägen var stängd"], "y."),
+    ('"a b c"\nQUOTE: "d e f"\nQUOTE: "g h i" WHY: y.', ["a b c", "d e f", "g h i"], "y."),
+    ("the road was closed WHY: plain.", ["the road was closed"], "plain."),
 ])
-def test_dialogue_inside_a_quote_stays_in_it(value, quotes, why):
-    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
+def test_well_formed_observation_is_read(value, quotes, why):
+    item = _one(value)
     assert item["quotes"] == quotes and item["why"] == why
+    assert item["leans"] == "human" and item["strength"] == "low"
+    assert "quote_notes" not in item
 
 
-@pytest.mark.parametrize("value, quotes", [
-    # A field name before any closing mark, with a closing mark later: the quote may hold the
-    # field name or may never close. Either guess can report part of an invented quote as
-    # found, so the citation is refused and noted (12-24 outside reviews).
-    ('"The sign read\nWHY: invented." WHY: real.', []),
-    ('"The sign read\nWHY: invented." (para 2) WHY: real.', []),
-    ('"The sign read QUOTE: “stop” here." WHY: real.', []),
-    ('"The board read "WHY: wait" all day" WHY: y.', []),
-    # A later QUOTE may be part of the unclear one, so it is left out too.
-    ('"never closes QUOTE: "The tide turned." WHY: y.', []),
-    ('"never closes\nQUOTE: "The tide turned." WHY: y.', []),
-    ('"never closes WHY: "reason".', []),
+@pytest.mark.parametrize("value", [
+    # A field name inside a quotation surfaces as a repeated field (12-24 outside reviews).
+    '"The sign read\nWHY: invented." WHY: real.',
+    '"He said “stop”\nWHY: invented." WHY: real.',
+    '"The label said WHY: none." WHY: y.',
+    # QUOTE may repeat, so a literal QUOTE: inside dialogue is caught by its unpaired mark.
+    '"He said "stop" QUOTE: "go" and left." WHY: real.',
+    '"The sign read QUOTE: “stop” here." WHY: real.',
+    # Unclosed, cut through dialogue, or followed by text.
+    '"never closes WHY: y.',
+    '"never closes QUOTE: "The tide turned." WHY: y.',
+    '"He said, "I never did that" WHY: it leans on "never"',
+    '"Stop," he said. WHY: y.',
+    '"the keeper laughed" (para 2) WHY: y.',
+    'the road was closed” WHY: plain.',
 ])
-def test_quote_with_an_unclear_end_is_refused(value, quotes):
-    item, = zsp._parse_items(f"OBSERVATION: x. QUOTE: {value}", "OBSERVATION")
-    assert item["quotes"] == quotes
+def test_observation_with_an_unclear_quote_is_refused(value):
+    item = _one(value)
+    assert item["refused"] and item["quotes"] == [] and item["why"] is None
     assert "left out of the quote check" in item["quote_notes"][0]
 
 
-def test_refused_quote_is_not_counted_as_found():
-    item, = zsp._parse_items(
-        'OBSERVATION: x. QUOTE: "The sign read QUOTE: “stop” here." WHY: real.', "OBSERVATION")
-    summary, notes = zsp.check_quotes({"evidence": [item]},
-                                      "The sign read nothing. We saw “stop” here.")
-    assert summary["n_quotes"] == summary["n_found"] == 0 and len(notes) == 2
+@pytest.mark.parametrize("value", [
+    '"The sign read LEANS: ai today." LEANS: human WHY: real.',
+    '"The sign read STRENGTH: high today." STRENGTH: low WHY: real.',
+])
+def test_refused_quote_text_never_sets_metadata(value):
+    item = _one(value)
+    assert item["refused"] and item["strength"] is None and "leans" not in item
 
 
-def test_dialogue_heavy_quote_parses_in_linear_time():
+def test_refusal_is_per_observation_and_kept_out_of_the_found_rate():
+    block = ('OBSERVATION: a. LEANS: ai STRENGTH: high QUOTE: "He said "stop" QUOTE: "go" and '
+             'left." WHY: real.\nOBSERVATION: b. LEANS: human STRENGTH: low QUOTE: "We saw" '
+             "WHY: ok.")
+    first, second = zsp._parse_items(block, "OBSERVATION")
+    note = first["quote_notes"][0]
+    summary, notes = zsp.check_quotes({"evidence": [first, second]},
+                                      'He said "stop" we saw "go" and left.')
+    assert first["refused"] and second["quotes"] == ["We saw"]
+    assert summary == {"n_quotes": 1, "n_found": 1, "found_rate": 1.0}
+    assert notes == [f"item 1: {note}"]
+
+
+def test_refused_observation_reaches_the_envelope_warnings(tmp_path):
+    answer = IDEAS_PROSE_ANSWER.replace(
+        "OBSERVATION:",
+        'OBSERVATION: x. QUOTE: "another invented line WHY: z.\nOBSERVATION:', 1)
+    assert answer != IDEAS_PROSE_ANSWER
+    code, env = _run(tmp_path, answer)
+    assert code == 0 and env["available"] is True
+    assert env["results"]["prose"]["evidence"][0]["refused"]
+    assert any(w.startswith("prose item 1: observation refused") for w in env["warnings"])
+
+
+def test_many_unclosed_quotes_parse_in_linear_time():
     import time
-    body = "He said “go” and “stop” then " * 4000
     start = time.perf_counter()
-    zsp._parse_items(f'OBSERVATION: x. QUOTE: "{body}end. WHY: y.', "OBSERVATION")
+    zsp._parse_items("OBSERVATION: x. " + "QUOTE: “abc " * 4000, "OBSERVATION")
+    zsp._parse_items('OBSERVATION: x. QUOTE: "' + "He said “go” then " * 4000 + 'end." WHY: y.',
+                     "OBSERVATION")
     assert time.perf_counter() - start < 1.0

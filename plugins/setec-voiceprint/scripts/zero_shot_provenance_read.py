@@ -33,7 +33,6 @@ author (the paper's RQ3) is deliberately not wired.
 from __future__ import annotations
 
 import argparse
-import bisect
 import hashlib
 import json
 import re
@@ -163,76 +162,57 @@ _FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
 _QUOTE_MARK = re.compile(r'["“”]')
 # Marks that can close a quotation opened by each mark (readers often mix the two styles).
 _CLOSERS = {'"': '"”', "“": '”"', "”": "”"}
-_CLEAN_TAIL = re.compile(r"[\s.,;:!?]*(?:" + _FIELD_RE.pattern + r"|\Z)")
+# The order the prompt asks for; QUOTE may repeat, the others appear at most once.
+_RANK = {"LEANS": 1, "POINTS TO": 1, "STRENGTH": 2, "QUOTE": 3, "WHY": 4}
+_QUOTED = re.compile(r'\s*(["“”])(.*)(["“”])[\s.,;:!?]*', re.DOTALL)
 
 
-def _opener_shaped(chunk: str, i: int, start: int) -> bool:
-    """A straight mark with space (or the outer mark) before it and text after it opens."""
-    before = chunk[i - 1]
-    after = chunk[i + 1] if i + 1 < len(chunk) else " "
-    return (before.isspace() or i - 1 == start) and not after.isspace()
+def _quote_value(raw: str) -> str | None:
+    """The passage in one QUOTE value, or ``None`` when it is not one clean quotation.
 
-
-def _quoted_value(chunk: str, pos: int, fields: list[int]) -> tuple[str | None, int, str | None]:
-    """Read the quoted QUOTE value opened at ``pos``; return ``(quote, next field, note)``.
-
-    ``fields`` holds the sorted start positions of field names in ``chunk``. The quotation is
-    read only up to the next field name: it closes at the last closing mark before that field,
-    so dialogue inside a cited passage, balanced or cut, stays in the quote, and any text after
-    the closing mark is reported. When no closing mark comes before the next field, the value
-    runs to that field if no closing mark follows at all. If one does follow, the quotation may
-    hold a field name or may never close, and nothing in the text says which; guessing could
-    report part of an invented quote as found, so the quote is refused (``None``) and noted.
+    A value with no quotation marks is taken as it stands. Otherwise it must be a single
+    quotation: an opening mark, the passage, a matching closing mark, then only punctuation.
+    Marks inside the passage must pair up (an even number of straight marks, as many “ as ”);
+    an unpaired inner mark can mean the value is a cut-off quote with a field name inside it,
+    which no rule can tell apart from two quotes, so it is refused.
     """
-    opener = chunk[pos]
-    k = bisect.bisect_right(fields, pos)
-    nxt = fields[k] if k < len(fields) else len(chunk)
-    close = None
-    for t in _QUOTE_MARK.finditer(chunk, pos + 1, nxt):
-        i = t.start()
-        if t.group() in _CLOSERS[opener] and not (
-                t.group() == '"' and _opener_shaped(chunk, i, pos)):
-            close = i
-    if close is not None:
-        tail = chunk[close + 1:nxt]
-        note = (None if _CLEAN_TAIL.match(tail) else
-                f"text after a closed quotation was not checked: {tail.strip()[:40]!r}")
-        return chunk[pos + 1:close].strip(), nxt, note
-    if any(t.group() in _CLOSERS[opener] for t in _QUOTE_MARK.finditer(chunk, nxt)):
-        return (None, nxt, ("a QUOTE's end is unclear (a field name comes before any closing "
-                            "mark); it was left out of the quote check"))
-    return (chunk[pos:nxt].strip().strip('"“”').strip(), nxt,
-            "a QUOTE's quotation mark never closes; read up to the next field")
+    if not _QUOTE_MARK.search(raw):
+        return raw.strip()
+    m = _QUOTED.fullmatch(raw)
+    if not m or m.group(3) not in _CLOSERS[m.group(1)]:
+        return None
+    body = m.group(2)
+    if body.count('"') % 2 or body.count("“") != body.count("”"):
+        return None
+    return body.strip()
 
 
-def _split_fields(chunk: str) -> tuple[dict[str, list[str]], list[str]]:
-    fields: dict[str, list[str]] = {"CLAIM": []}
-    notes: list[str] = []
-    key, pos = "CLAIM", 0
-    starts = [m.start() for m in _FIELD_RE.finditer(chunk)]
-    refused = 0   # once a quote's end is unclear, a later QUOTE may be part of it
-    while True:
-        if key == "QUOTE" and _QUOTE_MARK.match(chunk, pos):
-            value, nxt, note = _quoted_value(chunk, pos, starts)
-            if note and not refused:
-                notes.append(note)
-            fm = _FIELD_RE.match(chunk, nxt)
-        else:
-            fm = _FIELD_RE.search(chunk, pos)
-            value = chunk[pos:fm.start() if fm else None].strip()
-            if key == "QUOTE":   # an unquoted value keeps the old stray-mark trim
-                value = value.strip('"“”').strip()
-        if key == "QUOTE" and (value is None or refused):
-            refused += 1
-        else:
-            fields.setdefault(key, []).append(value)
-        if not fm:
-            break
-        key, pos = fm.group(1), fm.end()
-    if refused > 1:
-        notes.append(f"{refused - 1} later QUOTE(s) in this item may belong to that quote and "
-                     "were left out of the quote check too")
-    return fields, notes
+def _split_fields(chunk: str) -> tuple[dict[str, list[str]] | None, str | None]:
+    """Split one observation into its fields, or refuse it; return ``(fields, reason)``.
+
+    The answer format uses the same marks and field names for quoted text and for structure,
+    so where a quotation holding a field name ends cannot be read reliably. Instead of guessing,
+    an observation is accepted only when its fields come in the prompt's order (LEANS or
+    POINTS TO, STRENGTH, one or more QUOTEs, WHY), each but QUOTE at most once, and every QUOTE
+    is one clean quotation. A field name inside a quote then shows up as a repeated or
+    out-of-order field, and the whole observation, metadata included, is refused.
+    """
+    found = list(_FIELD_RE.finditer(chunk))
+    fields: dict[str, list[str]] = {"CLAIM": [chunk[:found[0].start() if found else None].strip()]}
+    last = 0
+    for j, m in enumerate(found):
+        key, rank = m.group(1), _RANK[m.group(1)]
+        if rank < last or (rank == last and key != "QUOTE"):
+            return None, f"{key}: is repeated or out of order"
+        last = rank
+        value = chunk[m.end():found[j + 1].start() if j + 1 < len(found) else None]
+        if key == "QUOTE":
+            quote = _quote_value(value)
+            if quote is None:
+                return None, "a QUOTE is not one quotation with paired inner marks"
+            value = quote
+        fields.setdefault(key, []).append(value.strip())
+    return fields, None
 
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
@@ -243,15 +223,18 @@ def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
     items = []
     for i, m in enumerate(starts):
         chunk = block[m.end(): starts[i + 1].start() if i + 1 < len(starts) else len(block)]
-        fields, notes = _split_fields(chunk)
+        fields, reason = _split_fields(chunk)
+        if fields is None:
+            note = f"observation refused and left out of the quote check ({reason})"
+            items.append({"claim": None, "strength": None, "quotes": [], "why": None,
+                          "refused": reason, "quote_notes": [note]})
+            continue
         item: dict[str, Any] = {
             "claim": " ".join(fields["CLAIM"]).strip(),
             "strength": (fields.get("STRENGTH", [""])[0].split() or [None])[0],
             "quotes": [q for q in fields.get("QUOTE", []) if q],
             "why": " ".join(fields.get("WHY", [])).strip() or None,
         }
-        if notes:
-            item["quote_notes"] = notes
         if "LEANS" in fields:
             item["leans"] = (fields["LEANS"][0].split() or [None])[0]
         if "POINTS TO" in fields:
