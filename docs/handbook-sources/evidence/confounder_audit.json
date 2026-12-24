@@ -1,0 +1,83 @@
+{
+  "arguments": "--variance-json variance_essay.json --voice-distance-json voice.json --paragraph-json paragraph.json --discourse-json discourse.json --agency-json agency.json --target-text essay.txt --ai-status pre_ai_human --json",
+  "tool": "confounder_audit",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Public-domain Federalist No. 70 (Hamilton, 1788). The tool read five reports on it: variance, voice distance, paragraph, discourse and agency. The first three and agency used eight other Hamilton papers as the baseline. --target-text had no effect, because no idiolect report was supplied",
+  "reading": "The top-ranked explanation is false. Hamilton wrote this essay in 1788 and the command said so with --ai-status pre_ai_human, yet ai_smoothing ranked first at 0.8 (four matches, one contradiction). The flag adds a caveat to the license and does not affect the ranking. The missing-evidence list is also wrong. It says that no voice-distance comparison and no discourse_move_signature output were provided, although inputs_used shows that both were supplied. The values behind those two notes were neither high nor low, and the tool gives the same note for that as for an absent report. Two more notes are wrong: generic_institutional_density says no agency report was provided, and pos_bigram_kl says no baseline was supplied or the divergence was not computed.",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "observations": {
+      "paragraph_regularity": "high",
+      "marked_move_entropy": "high",
+      "nominalization_density": "high",
+      "agentless_passive_rate": "high",
+      "concrete_detail_density": "low"
+    },
+    "n_observations": 5,
+    "inputs_used": {
+      "variance": true,
+      "voice_distance": true,
+      "paragraph": true,
+      "discourse": true,
+      "aic": false,
+      "agency": true,
+      "idiolect": false,
+      "target_text": true
+    },
+    "ranked_confounders.0.confounder": "ai_smoothing",
+    "ranked_confounders.0.compatibility_score": 0.8,
+    "ranked_confounders.0.n_matches": 4,
+    "ranked_confounders.0.n_contradictions": 1,
+    "ranked_confounders.0.n_any": 0,
+    "ranked_confounders.1.confounder": "legal_or_policy_memo_style",
+    "ranked_confounders.1.compatibility_score": 0.75,
+    "ranked_confounders.1.n_matches": 3,
+    "ranked_confounders.1.n_contradictions": 1,
+    "ranked_confounders.1.n_any": 0,
+    "ranked_confounders.2.confounder": "house_style_enforcement",
+    "ranked_confounders.2.compatibility_score": 0.75,
+    "ranked_confounders.2.n_matches": 1,
+    "ranked_confounders.2.n_contradictions": 0,
+    "ranked_confounders.2.n_any": 1,
+    "missing_evidence": [
+      "`pos_bigram_kl` — no baseline supplied or POS-bigram KL not computed",
+      "`char_ngram_delta` — no voice-distance comparison provided",
+      "`idiolect_survival` — supply both --idiolect-json (idiolect_detector output) and --target-text (target file path) so the audit can compute the preservation-list survival rate",
+      "`punctuation_regularity` — no punctuation-cadence audit available (ROADMAP Tier-2 promotion)",
+      "`register_match` — no register classification or baseline match supplied",
+      "`aic_pattern_density` — no AIC pattern audit provided",
+      "`length_localization` — no sliding-window heatmap data supplied",
+      "`discourse_marker_density` — no discourse_move_signature output provided",
+      "`generic_institutional_density` — no agency_abstraction_audit output provided"
+    ]
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "A *differential diagnosis* of the observed signal pattern: which alternative explanations (professional copyediting, register/genre shift, legal/policy memo style, translation/ESL cleanup, dictation cleanup, house-style enforcement, developmental revision, AI smoothing, intentional voice imitation) are compatible with the evidence, ranked by per-confounder compatibility score, with per-signal evidence.",
+    "does_not_license": "A verdict on which explanation is correct. The audit is not a classifier and does not produce probability estimates. The compatibility scores are descriptive (\"how many observed signals point in the direction this explanation predicts\"), not probabilistic. The framework's load-bearing claim is that the math doesn't entitle the verdict; this audit is the formal expression of that stance — it surfaces the differential, it does not commit to a cause.",
+    "comparison_set": {
+      "n_observations": 5,
+      "inputs_used": "variance, voice_distance, paragraph, discourse, agency, target_text",
+      "n_confounders_ranked": 9
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "The confounder signature matrix is empirical-shape, not labeled-corpus-validated. Treat per-confounder expectations as design hypotheses, not as a calibrated model.",
+      "Compatibility scores are insensitive to the *strength* of evidence — a weak signal pointing in the expected direction counts the same as a strong one. Reading compatibility alongside the per-signal evidence list is essential.",
+      "Distinguishing-evidence rules out *among the top candidates*; explanations the writer hasn't enumerated (e.g. translation cleanup combined with a register shift) aren't scored.",
+      "Missing-evidence list names what the user could supply to sharpen the differential. The audit downgrades gracefully — fewer inputs means fewer distinguishing observations, but the output still surfaces the underspecification.",
+      "Target is labeled `pre_ai_human` (pre-Nov-2022 human prose, or attested no-AI authorship). The result applies to the pre-AI baseline; comparison against post-AI work would require a different reference set."
+    ],
+    "references": [
+      "ROADMAP.md Trustworthiness Tier 1 — Confounder audit / Layer D",
+      "1.30.3 CHANGELOG — original framing of the confounder-audit goal"
+    ]
+  }
+}

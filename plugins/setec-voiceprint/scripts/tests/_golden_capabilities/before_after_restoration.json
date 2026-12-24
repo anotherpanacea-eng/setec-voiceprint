@@ -1,43 +1,67 @@
 {
-  "_seeded_at": "2026-05-28",
-  "compute": {
-    "cost_note": "TODO",
-    "length_floor_words": null,
-    "tier": "core"
-  },
+  "id": "before_after_restoration",
+  "script_path": "plugins/setec-voiceprint/scripts/before_after_restoration.py",
+  "surface": "craft_restoration",
+  "status": "heuristic",
+  "handoff": "none",
   "consumers": [
     "mimicry_cosplay_audit",
     "setec_run_set"
   ],
+  "family": "revision-post-check",
+  "purpose": "Post-check after a revision pass: compares diagnostic JSON from before and after (variance_audit, bigram_diff, voice_distance) and lists what changed beside a noise threshold. With a packet JSON naming the targets it gives verdicts instead of that list (--diff-only keeps both). Each target gets improved, no_change, degraded, gamed (the target improved while an aggregate it should not disturb got worse) or not_measurable. Never claims that the revision reads better or says anything about AI provenance.\n",
+  "use_when": [
+    "You revised a draft and have the same diagnostics from before and after",
+    "You named target signals in a packet before revising and want to check whether each one moved the intended way",
+    "You want to know whether a targeted signal improved while the overall part-of-speech or voice distance got worse"
+  ],
+  "do_not_use_when": [
+    "You want to know whether the revision is better prose (improved means only that the number moved the intended way)",
+    "The two drafts cover different topics or passages, since the change may not come from editing",
+    "You need to confirm that idiolect phrases survived; the check does not read the preservation list idiolect_detector now writes, and reports null with no warning",
+    "You have more than two versions (use draft_history_analysis)"
+  ],
+  "inputs": {
+    "target": "a pair of before and after diagnostic JSON files from the same tool",
+    "required": [
+      "--packet-json or at least one variance, bigram or voice before/after flag; a comparison needs both halves of a pair, and one half alone lists nothing, without a warning"
+    ],
+    "optional": [
+      "--before-variance-json and --after-variance-json",
+      "--before-bigram-json and --after-bigram-json",
+      "--before-voice-json and --after-voice-json",
+      "--before-idiolect-json and --revised-text (phrase survival, see the limits); --after-idiolect-json and --original-text are accepted but change no verdict, difference or survival result",
+      "--packet-json (names the targets; this plugin has no tool that writes one), --diff-only",
+      "--out (Markdown), --json-out (JSON)"
+    ]
+  },
+  "outputs": {
+    "schema_version": "1.0",
+    "artifacts": [
+      "Markdown report (--out; stdout only when neither --out nor --json-out is given)",
+      "JSON envelope (--json-out)"
+    ]
+  },
+  "compute": {
+    "tier": "core",
+    "cost_note": "stdlib only; reads precomputed audit JSON",
+    "length_floor_words": null
+  },
+  "registers": [
+    "all_fiction",
+    "all_nonfiction"
+  ],
   "dependencies": {
     "python": []
   },
-  "do_not_use_when": [
-    "TODO"
+  "examples": [
+    {
+      "description": "List what changed between two drafts",
+      "cmd": "python3 plugins/setec-voiceprint/scripts/before_after_restoration.py --before-variance-json before.json --after-variance-json after.json --out report.md --json-out report.json"
+    }
   ],
-  "examples": [],
-  "family": "TODO",
-  "handoff": "none",
-  "id": "before_after_restoration",
-  "inputs": {
-    "target": "TODO"
-  },
-  "outputs": {
-    "artifacts": [
-      "TODO"
-    ],
-    "schema_version": "1.0"
-  },
-  "purpose": "Cathedral upgrade #7 v2.",
-  "references": [],
-  "registers": [
-    "TODO"
+  "references": [
+    "plugins/setec-voiceprint/capabilities.d/variance_audit.yaml"
   ],
-  "script_path": "plugins/setec-voiceprint/scripts/before_after_restoration.py",
-  "status": "todo",
-  "todo_reason": "User-facing but blocked: before_after_restoration reads top-level keys (compression, diffs, ...) from its before/after diagnostic JSON inputs, while variance_audit and the other producers now emit schema 1.0 envelopes that nest them under results; two real variance_audit runs yield no verdicts and a null pos_bigram_kl_total. Promote after the consumer unwraps the envelope (2026-10-10 owner ruling: user-facing tools only become discoverable, and this one does not yet work end to end).",
-  "surface": "craft_restoration",
-  "use_when": [
-    "TODO"
-  ]
+  "_seeded_at": "2026-05-28"
 }

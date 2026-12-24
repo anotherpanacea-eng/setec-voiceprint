@@ -1,5 +1,7 @@
 # Which signals would survive a deliberate perturbation?
 
-The card compares one audit of a text with audits of altered copies of it. It covers only the alterations you supply. A missing measurement cannot establish robustness, and a signal at zero in both copies is labeled `small_base`, not stable.
+The card compares one audit of a text with audits of altered copies of it. It covers only the alterations you supply, and it trusts the names you give them. A missing measurement cannot establish robustness, and a signal that is zero in the base is labeled `small_base` for each copy that stays below the stability threshold. If no copy gives a usable comparison, its overall label is `unknown`, not `stable`.
 
-The registry still marks this tool blocked, for a fault that no longer appears. On Voiceprint 2.1.0 it read real variance reports and found nine signals. See "Tools the registry marks as blocked" in the [reproduction chapter](examples.html). The run stays there until the registry status is reviewed, because blocked tools cannot carry a run record.
+Only variance reports are read. Another tool's report gives `unknown` for every signal, with no error.
+
+In the example, changing semicolons to periods moved nothing, and splitting the sentences moved two of the nine signals by about a fifth. That is a result about these two edits to one essay. It does not show how the signals behave under a paraphrase or a humanizer.

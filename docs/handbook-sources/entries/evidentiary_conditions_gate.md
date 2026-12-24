@@ -1,7 +1,9 @@
 # Which conditions would limit the use of the other results?
 
-Missing or weak evidence lowers the permitted use. Facts you declare, such as `--has-known-author`, are taken on trust and not checked. Declaring a use with `--use-case` can lower the label but never raise it.
+Short text, a small or missing baseline, a weak or mismatched register, heavily stripped text and a small impostor pool lower the permitted use. Some gaps do not: an unavailable or absent register match, a missing impostor pool, and a missing confounder report when three or more other reports are supplied. The impostor pool is counted in documents, not writers.
 
-The label does not check whether the reports agree. In the recorded run five reports, a confounder report and eight baseline files were enough for `research_grade_validation`, although the register match was `unavailable`. Read the indicators before the label.
+Facts you declare, such as `--has-known-author`, are taken on trust and not checked. Declaring a use with `--use-case` can lower the label but never raise it, and that cap shows only under the indicators.
 
-The registry still marks this tool blocked, for a fault that no longer appears. See "Tools the registry marks as blocked" in the [reproduction chapter](examples.html). The run stays there until the registry status is reviewed, because blocked tools cannot carry a run record.
+**In the example the tool gave `research_grade_validation` while the register match was `unavailable`.** A weak or mismatched register lowers the label. An unavailable one does not, and the findings do not mention it. Read the indicators before the label.
+
+The label does not check whether the reports agree, or whether they are right. The confounder report used here ranks a false explanation first, and it still counts as a confounder diagnosis.

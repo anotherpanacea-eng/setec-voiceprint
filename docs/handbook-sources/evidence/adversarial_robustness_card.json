@@ -1,0 +1,75 @@
+{
+  "arguments": "--base variance_essay.json --fixture periods:variance_revised.json --fixture split_sentences:variance_split.json --ai-status pre_ai_human --json",
+  "tool": "adversarial_robustness_card",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Public-domain Federalist No. 70 (Hamilton, 1788) and two altered copies: one with each semicolon changed to a period, one, made from the original, that ends a sentence at each semicolon or colon followed by a word and capitalizes that word. The tool read a variance report on each",
+  "reading": "Changing semicolons to periods alone moved none of the nine signals, because the sentence splitter saw the same sentences. Splitting the sentences lowered sentence_length_sd by 21% and fkgl_sd by 20%, both labeled moderate. The other signals moved less than 4% or not at all. compression_fraction was zero in every copy, so its overall label is unknown, not stable.",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "n_signals_with_data": 9,
+    "fixture_labels": [
+      "periods",
+      "split_sentences"
+    ],
+    "n_robust_signals": 6,
+    "n_fragile_signals": 0,
+    "per_signal.sentence_length_sd.per_fixture": {
+      "periods": {
+        "base_value": 19.25365250704895,
+        "fixture_value": 19.25365250704895,
+        "relative_change": 0.0,
+        "label": "stable"
+      },
+      "split_sentences": {
+        "base_value": 19.25365250704895,
+        "fixture_value": 15.198964945969303,
+        "relative_change": -0.2106,
+        "label": "moderate"
+      }
+    },
+    "per_signal.fkgl_sd.per_fixture.split_sentences": {
+      "base_value": 7.894957917639113,
+      "fixture_value": 6.315758967159879,
+      "relative_change": -0.2,
+      "label": "moderate"
+    },
+    "per_signal.burstiness_B.per_fixture.split_sentences": {
+      "base_value": -0.2389949595832001,
+      "fixture_value": -0.24719013700060052,
+      "relative_change": -0.0343,
+      "label": "stable"
+    },
+    "per_signal.compression_fraction.overall_robustness": "unknown"
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "A per-signal robustness card across one or more fixture transformations (paraphrase, light / heavy copyedit, humanizer, backtranslation, voice restoration, etc.). For each (signal, fixture) cell the card reports the relative change vs. the base reading and a robustness label (stable / moderate / fragile / inverted_polarity / small_base / unstable_small_base / unknown). The overall per-signal robustness is fragile if any fixture flagged fragile, inverted_polarity, or unstable_small_base; stable if all readings were stable; mixed otherwise.",
+    "does_not_license": "A verdict on whether a signal is generally robust. The card is FIXTURE-SPECIFIC: a signal stable under the user's particular paraphrase fixture may collapse under a different paraphraser. The framework trusts the user's fixture labels — if `paraphrase.json` is actually a heavy copyedit, the card is misnamed but still measures the actual change. Validation against labeled adversarial corpora (DIPPER / humanizer-tool outputs / etc.) is roadmap; the card's output shape is what this release ships.",
+    "comparison_set": {
+      "n_signals_with_data": 9,
+      "n_fixtures": 2,
+      "fixture_labels": "periods, split_sentences",
+      "stability_threshold": 0.1,
+      "fragile_threshold": 0.3
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Stability and fragility thresholds are heuristic (default ± 10% / 30% relative change). Calibration-pending against a labeled-fixture corpus.",
+      "Near-zero base values trigger one of two labels: `small_base` when the fixture is also near-zero (uninterpretable AND uninteresting), or `unstable_small_base` when the fixture moved noticeably (clearly notable, but the relative-change figure can't quantify it because |base| < 1e-6). The aggregator treats `unstable_small_base` like `fragile`; it does NOT silently drop large absolute movements from a near-zero baseline.",
+      "The card's interpretive value scales with the number and quality of fixtures supplied. A single-fixture card answers \"how does this signal move under THIS \"\n            \"transformation\" — useful but narrower than a multi-fixture card.",
+      "No card licenses a claim that any detector reliably separates AI from human prose: a determined paraphraser / humanizer can collapse any of these signals (Sadasivan et al. 2023, arXiv:2303.11156). See references/POSTURE_no_overclaim_separability.md.",
+      "Target is labeled `pre_ai_human` (pre-Nov-2022 human prose, or attested no-AI authorship). The result applies to the pre-AI baseline; comparison against post-AI work would require a different reference set."
+    ],
+    "references": [
+      "references/POSTURE_no_overclaim_separability.md",
+      "Sadasivan et al. 2023, 'Can AI-Generated Text be Reliably Detected?' (arXiv:2303.11156)"
+    ]
+  }
+}
