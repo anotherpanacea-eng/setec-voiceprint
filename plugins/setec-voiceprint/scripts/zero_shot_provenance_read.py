@@ -142,9 +142,14 @@ def lab_of(model_name: str | None) -> str | None:
     return None
 
 
+_ESCAPED_MARK = re.compile(r"""\\(?=["'“”‘’])""")
+
+
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKC", s)
-    s = s.translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"',
+    # Readers swap quotation-mark styles (a "court." cited as a 'court.') and some escape them
+    # (\"), so every mark compares equal and an escaping backslash is dropped.
+    s = unicodedata.normalize("NFKC", _ESCAPED_MARK.sub("", s))
+    s = s.translate(str.maketrans({"‘": '"', "’": '"', "'": '"', "“": '"', "”": '"',
                                    "—": "-", "–": "-", " ": " "}))
     return re.sub(r"\s+", " ", s).strip().lower()
 
@@ -154,8 +159,11 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
 
     Each fragment must start after the end of the one before, so reversed or repeated fragments
     do not pass."""
-    parts = [p.strip(" .\"'“”‘’") for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
-    parts = [_norm(p) for p in parts if p]
+    quote = _ESCAPED_MARK.sub("", quote)
+    # Only double marks are trimmed at fragment edges: a single mark there may be an apostrophe
+    # that belongs to the word ('tis), and dropping it could match inside another word.
+    parts = [p.strip(' ."“”') for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
+    parts = [n for n in (_norm(p) for p in parts) if n]
     if not parts:
         return False
     pos = 0
@@ -185,6 +193,10 @@ def _quote_value(raw: str) -> str | None:
     an unpaired inner mark can mean the value is a cut-off quote with a field name inside it,
     which no rule can tell apart from two quotes, so it is refused.
     """
+    edge = raw.strip()[:1]
+    if edge in "‘'":   # a single-quoted value must close with a single mark too
+        m = re.fullmatch(r"\s*[‘'](.*\S)[’'][\s.,;:!?]*", raw, re.DOTALL)
+        return m.group(1).strip() if m and not _QUOTE_MARK.search(m.group(1)) else None
     if not _QUOTE_MARK.search(raw):
         return raw.strip()
     m = _QUOTED.fullmatch(raw)
@@ -218,7 +230,8 @@ def _split_fields(chunk: str) -> tuple[dict[str, list[str]] | None, str | None]:
         if key == "QUOTE":
             quote = _quote_value(value)
             if quote is None:
-                return None, "a QUOTE is not one quotation with paired inner marks"
+                return None, ("a QUOTE's edges are unclear (it may cut through dialogue, or hold "
+                              "more than one quotation)")
             value = quote
         fields.setdefault(key, []).append(value.strip())
     return fields, None
@@ -473,7 +486,8 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
                         "heuristic for 'short', so read the result with extra caution")
     if quote_check["n_quotes"] and quote_check["n_found"] < quote_check["n_quotes"]:
         warnings.append(f"{quote_check['n_quotes'] - quote_check['n_found']} of "
-                        f"{quote_check['n_quotes']} cited quotes do not occur in the target")
+                        f"{quote_check['n_quotes']} cited quotes checked do not occur in the target"
+                        " (quotes in refused observations are not counted)")
     warnings += quote_notes
     if not generator_labs:
         warnings.append("no --generator-lab declared: if the reader's own lab wrote or edited "

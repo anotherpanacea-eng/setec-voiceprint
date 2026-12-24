@@ -14,5 +14,13 @@
   answers from three readers on non-fiction texts, 7 of 1,190 observations
   were refused, all sound quotes that begin or end with dialogue; fiction,
   interviews and other dialogue-heavy targets may lose more.
-- The quote check strips curly marks (`“”‘’`) at fragment edges as well as
-  straight ones, so `‘the keeper laughed’` is found in the target.
+- A single-quoted QUOTE (`‘the keeper laughed’`) is read when it closes with
+  a single mark, and its observation is refused when it does not.
+- The quote check treats every quotation-mark style as equal and ignores a
+  backslash before a mark, so a reader's `\"stop\"` or `'court.'` is found
+  where the target has `"stop"` or `"court."`; on the 59 real answers this
+  turned 8 false "not found" verdicts into correct ones and changed no other.
+  It trims only double marks at fragment edges, so a word's own apostrophe
+  stays (`’tis` is no longer found inside "artist"), and a fragment that is
+  only an ellipsis no longer matches every target.
+- The warning about missing quotes counts only the quotes checked.

@@ -401,3 +401,32 @@ def test_many_unclosed_quotes_parse_in_linear_time():
     zsp._parse_items('OBSERVATION: x. QUOTE: "' + "He said “go” then " * 4000 + 'end." WHY: y.',
                      "OBSERVATION")
     assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize("value", [
+    # A single-quoted value that never closes could hide a field name (12-24 outside review).
+    "‘The children went home QUOTE: The keeper laughed’ WHY: real.",
+    "'The children went home QUOTE: The keeper laughed' WHY: real.",
+])
+def test_single_quoted_value_that_does_not_close_is_refused(value):
+    item = _one(value)
+    assert item["refused"] and item["quotes"] == []
+
+
+def test_single_quoted_value_is_read():
+    assert _one("‘the keeper laughed’ WHY: y.")["quotes"] == ["the keeper laughed"]
+
+
+@pytest.mark.parametrize("quote, text, found", [
+    # A lexical apostrophe at the edge is kept, so 'tis cannot match inside "artist".
+    ("’tis", "The artist spoke.", False),
+    ("’tis the season", "And ’tis the season.", True),
+    # A fragment that is only an ellipsis or space matches nothing.
+    ("...\n...", "Any target at all.", False),
+    # Readers escape marks or swap their style; the passage is still found (real answers).
+    ('\\"Somebody\'s got to walk on it,\\" he said.', '"Somebody\'s got to walk on it," he said.',
+     True),
+    ("a 'court.' Plenty", 'a "court." Plenty', True),
+])
+def test_quote_check_marks_and_edges(quote, text, found):
+    assert zsp.quote_in_text(quote, zsp._norm(text)) is found
