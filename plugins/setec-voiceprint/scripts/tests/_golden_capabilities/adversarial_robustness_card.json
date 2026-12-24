@@ -1,43 +1,64 @@
 {
-  "_seeded_at": "2026-05-28",
-  "compute": {
-    "cost_note": "TODO",
-    "length_floor_words": null,
-    "tier": "core"
-  },
+  "id": "adversarial_robustness_card",
+  "script_path": "plugins/setec-voiceprint/scripts/adversarial_robustness_card.py",
+  "surface": "validation",
+  "status": "heuristic",
+  "handoff": "none",
   "consumers": [
     "pan_replay",
     "paraphrase_ladder"
   ],
+  "family": "signal-robustness",
+  "purpose": "Per-signal robustness card: compares the variance_audit JSON of one text with the variance_audit JSON of altered copies of it (a copyedit, a paraphrase, a humanizer pass) and reports, for each of nine variance signals and each copy, the relative change and a label (stable, moderate, fragile, inverted_polarity, small_base, unstable_small_base or unknown). Describes only the copies supplied; not a claim that a signal is robust in general, and not a detector.\n",
+  "use_when": [
+    "You have a text and one or more altered copies of it and want to see which variance signals moved, and by how much",
+    "You are deciding whether a variance signal is worth reading on text that may have been copyedited or paraphrased"
+  ],
+  "do_not_use_when": [
+    "You want a general claim that a signal is robust (the card covers only the copies you supply, and it trusts the labels you give them)",
+    "Your reports come from another tool (only variance_audit JSON is read; anything else yields unknown for every signal, without an error)",
+    "You want calibrated cutoffs (the 10% and 30% limits are heuristic)",
+    "You want an AI-provenance or authorship verdict"
+  ],
+  "inputs": {
+    "target": "variance_audit JSON for the unaltered text (--base)",
+    "required": [
+      "--base"
+    ],
+    "optional": [
+      "--fixture LABEL:PATH, repeatable, the variance_audit JSON for one altered copy (with none, the card has no comparisons)",
+      "--stability-threshold and --fragile-threshold (relative change, default 0.10 and 0.30)",
+      "--ai-status (adds caveats to the claim license), --json, --out"
+    ]
+  },
+  "outputs": {
+    "schema_version": "1.0",
+    "artifacts": [
+      "Markdown robustness card (stdout or --out)",
+      "JSON envelope (--json)"
+    ]
+  },
+  "compute": {
+    "tier": "core",
+    "cost_note": "stdlib only; reads precomputed variance_audit JSON, so the cost is one variance_audit run for the base and one per copy",
+    "length_floor_words": null
+  },
+  "registers": [
+    "all_fiction",
+    "all_nonfiction"
+  ],
   "dependencies": {
     "python": []
   },
-  "do_not_use_when": [
-    "TODO"
+  "examples": [
+    {
+      "description": "Compare one text with two altered copies",
+      "cmd": "python3 plugins/setec-voiceprint/scripts/adversarial_robustness_card.py --base original.json --fixture light_copyedit:light.json --fixture paraphrase:paraphrase.json --json"
+    }
   ],
-  "examples": [],
-  "family": "TODO",
-  "handoff": "none",
-  "id": "adversarial_robustness_card",
-  "inputs": {
-    "target": "TODO"
-  },
-  "outputs": {
-    "artifacts": [
-      "TODO"
-    ],
-    "schema_version": "1.0"
-  },
-  "purpose": "per-signal robustness card.",
-  "references": [],
-  "registers": [
-    "TODO"
+  "references": [
+    "plugins/setec-voiceprint/capabilities.d/variance_audit.yaml",
+    "plugins/setec-voiceprint/references/POSTURE_no_overclaim_separability.md"
   ],
-  "script_path": "plugins/setec-voiceprint/scripts/adversarial_robustness_card.py",
-  "status": "todo",
-  "todo_reason": "User-facing but blocked: adversarial_robustness_card looks up signal values at the top level of its --base and --fixture variance_audit JSON, while variance_audit now emits a schema 1.0 envelope that nests them under results; a real base/fixture pair yields n_signals_with_data 0 and every signal unknown. Promote after the consumer unwraps the envelope (2026-10-10 owner ruling: user-facing tools only become discoverable, and this one does not yet work end to end).",
-  "surface": "validation",
-  "use_when": [
-    "TODO"
-  ]
+  "_seeded_at": "2026-05-28"
 }

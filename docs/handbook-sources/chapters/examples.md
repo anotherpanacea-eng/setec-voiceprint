@@ -266,13 +266,11 @@ audit.main(["passage.txt", "--judge", "meta-llama/Llama-3.2-3B-Instruct", "--jso
             "--out", "rewriting.json"], rewrite_fn=rewrite)
 ```
 
-## Tools the registry marks as blocked
+## Tools that read other reports
 
-Five tools are marked blocked, and their pages show the registry’s reason instead of a run. All five were run on Voiceprint 2.1.0, source revision `a734cac5`, with no language model. The results are here because the handbook does not accept a run record for a blocked tool.
+The [robustness card](adversarial_robustness_card.html), [before and after](before_after_restoration.html), [confounder audit](confounder_audit.html) and [evidentiary conditions](evidentiary_conditions_gate.html) read the saved reports of other tools. They ran on Voiceprint 2.1.0 on the same Windows machine with no language model, first at source revision `a734cac5` and again at `7ab1c073`. The records come from the second run, which matched the figures reported from the first. The confounder audit stays blocked, so it has no record. It is run here because the evidentiary gate reads its report.
 
-The reason shown for the first four says that they cannot read current reports, which keep their values under `results`. The code has since changed to unwrap those reports, and the runs below confirm that it does. The registry entries have not been updated.
-
-This snippet makes the altered copy. It ends a sentence at each semicolon or colon that is followed by a word, 25 places in all, and capitalizes that word.
+The periods copy, `revised.txt`, comes from the first Python snippet in this chapter. This snippet makes the second altered copy. It ends a sentence at each semicolon or colon that is followed by a word, 25 places in all, and capitalizes that word.
 
 ```python
 import re
@@ -294,18 +292,23 @@ python3 "$scripts/adversarial_robustness_card.py" --base variance_essay.json --f
 python3 "$scripts/before_after_restoration.py" --before-variance-json variance_essay.json --after-variance-json variance_split.json --original-text essay.txt --revised-text split.txt --diff-only --out restoration.md --json-out restoration.json
 python3 "$scripts/confounder_audit.py" --variance-json variance_essay.json --voice-distance-json voice.json --paragraph-json paragraph.json --discourse-json discourse.json --agency-json agency.json --target-text essay.txt --ai-status pre_ai_human --json > confounder.json
 python3 "$scripts/evidentiary_conditions_gate.py" --variance-json variance_essay.json --voice-distance-json voice.json --paragraph-json paragraph.json --discourse-json discourse.json --agency-json agency.json --confounder-json confounder.json --target-text essay.txt --json > gate.json
+```
+
+Two results need care. The confounder audit, which stays blocked until two of its inputs are fixed, ranked `ai_smoothing` first for an essay from 1788, and its missing-evidence list said that the voice-distance and discourse reports were absent when both had been supplied. The evidentiary label was `research_grade_validation` although the register match was `unavailable`. The evidentiary record keeps its output as the tool gave it.
+
+## Tools the registry marks as blocked
+
+One tool is marked blocked, and its page shows the registry’s reason instead of a run. It was run on Voiceprint 2.1.0, source revision `a734cac5`, with no language model. The result is here because the handbook does not accept a run record for a blocked tool.
+
+```bash
 cp "$scripts/test_data/federalist_voice_validation_manifest.jsonl" .
 cp -R "$scripts/test_data/federalist_oracle" .
 python3 "$scripts/voice_validation_harness.py" --manifest federalist_voice_validation_manifest.jsonl --use voice_validation --bootstrap-seed 0 --json pairs_report.json --md pairs_report.md
 ```
 
-- **[Robustness card](adversarial_robustness_card.html).** It read nine signals. Changing semicolons to periods without new capitals moved none of them, because the sentence splitter saw the same sentences. Splitting the sentences lowered `sentence_length_sd` by 21% and `fkgl_sd` by 20%, which the card labels `moderate`. Six signals were `stable` under both changes. `compression_fraction` was zero throughout, so its overall label is `unknown`.
-- **[Before and after](before_after_restoration.html).** For the split copy, `sentence_length_sd` fell from 19.25 to 15.20, `fkgl_sd` from 7.89 to 6.32 and `mdd_sd` from 1.10 to 0.98, each past the tool’s noise threshold. With no packet there are no verdicts.
-- **[Confounder audit](confounder_audit.html).** It took five observations from the reports and ranked nine explanations. `ai_smoothing` came first with 0.8 (four matches, one contradiction), ahead of `legal_or_policy_memo_style` and `house_style_enforcement` at 0.75. Hamilton wrote the essay in 1788, so the top explanation is false. The missing-evidence list also said that no voice-distance or discourse report was provided. Both were. The tool uses the same note for a signal it read but did not count as high or low.
-- **[Evidentiary conditions](evidentiary_conditions_gate.html).** It counted five audit reports, a confounder report and eight baseline files, and returned `research_grade_validation`. It did so with the register match `unavailable`, since a plain folder of baseline files carries no register labels. The label takes no account of the false explanation at the top of the confounder report.
-- **[Voice validation](voice_validation_harness.html).** The registry’s reason still holds for a large manifest. This one took about 50 seconds. It has six papers and makes 15 pairs, six by the same author. Cosine distance on function words separated the pairs best, with an AUC of 0.81 and an interval from 0.50 to 1.00. The weighted total had an AUC of 0.63 and an interval from 0 to 1, which rules out nothing. The tool’s own note calls a set this small a sanity check, not a calibration study. Without `--bootstrap-seed` the intervals change from run to run.
+For [voice validation](voice_validation_harness.html), the registry’s reason still holds for a large manifest. This one took about 50 seconds. It has six papers and makes 15 pairs, six by the same author. Cosine distance on function words separated the pairs best, with an AUC of 0.81 and an interval from 0.50 to 1.00. The weighted total had an AUC of 0.63 and an interval from 0 to 1, which rules out nothing. The tool’s own note calls a set this small a sanity check, not a calibration study. Without `--bootstrap-seed` the intervals change from run to run.
 
-Each report carries a claim license. The robustness card covers only these two alterations and does not say whether a signal is robust in general. The before-and-after report does not license a claim that a revision is better. The confounder audit does not license a verdict on which explanation is correct. The evidentiary label is not a confidence score, and even its highest level refuses a final claim about authorship. The validation report does not certify authorship for any document or generalize beyond its manifest.
+The validation report does not certify authorship for any document or generalize beyond its manifest.
 
 ## Measured model and application costs
 

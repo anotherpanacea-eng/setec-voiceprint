@@ -2,34 +2,67 @@ entries:
 - id: evidentiary_conditions_gate
   script_path: plugins/setec-voiceprint/scripts/evidentiary_conditions_gate.py
   surface: validation
-  status: todo
-  todo_reason: "User-facing but blocked: evidentiary_conditions_gate reads several input keys at the top level, while the audit producers now emit schema 1.0 envelopes that nest results; with real variance, paragraph, agency and confounder JSON it reports n_audit_surfaces 0 and has_confounder_diagnosis false, so its rationale misstates the evidence (the posture errs low). Promote after the consumer unwraps the envelope (2026-10-10 owner ruling: user-facing tools only become discoverable)."
+  status: heuristic
   handoff: none
   # consumers: the SHIPPED mimicry_cosplay_audit claim_license names "the
   # evidentiary-conditions gate" as a required pairing in does_not_license. Pinned by
   # test_contract_fixtures.py::test_mimicry_fixture_pairing_is_registered.
   consumers:
   - mimicry_cosplay_audit
-  family: TODO
-  purpose: front-door evidentiary posture.
+  family: cross-surface-interpretation
+  purpose: 'Reads audit JSON for one text and gives a single qualitative label for the most
+    the evidence could support: revision_only, exploratory_comparison, internal_triage,
+    research_grade_validation or forensic_adjacent_nondispositive. The label is set by fixed
+    rules on text length, baseline size, register match, stripped text, impostor pool size
+    (counted in documents, not writers),
+    the number of reports, whether a confounder report is present and the facts you declare.
+    The findings name each evidence limit that applied; a --use-case cap appears only under
+    the indicators. A missing impostor pool does not lower the label. It is not a confidence
+    score, it does not check whether the reports agree, and even the top label refuses a
+    final authorship claim.
+
+    '
   use_when:
-  - TODO
+  - You have audit JSON for a text and want to know which missing or weak conditions limit
+    how the results may be used
+  - You want to hold a planned use to a ceiling with --use-case, which can lower the label
+    but never raise it
   do_not_use_when:
-  - TODO
+  - You want a confidence score, or an authorship or AI-provenance verdict
+  - You would read the label without the indicators (an unavailable register match does not
+    lower it, and research_grade_validation was given in that state)
+  - You need the reports checked against each other; the gate counts them and does not
+    compare what they say
+  - You cannot vouch for the facts you declare (--has-known-author and --has-pre-edit are
+    taken on trust)
   inputs:
-    target: TODO
+    target: audit JSON files for one text, all optional; the label rests on whatever is supplied
+    optional:
+    - --variance-json, --voice-distance-json, --paragraph-json, --discourse-json, --agency-json,
+      --punctuation-json, --stance-json, --function-grammar-json
+    - --confounder-json, --gi-json (general_imposters)
+    - --target-text (word count)
+    - --has-pre-edit, --has-known-author, --use-case, --json, --out
   outputs:
     schema_version: '1.0'
     artifacts:
-    - TODO
+    - Markdown report with the label, findings and indicators (stdout or --out)
+    - JSON envelope (--json)
   compute:
     tier: core
-    cost_note: TODO
+    cost_note: stdlib only; reads precomputed audit JSON
     length_floor_words: null
   registers:
-  - TODO
+  - all_fiction
+  - all_nonfiction
   dependencies:
     python: []
-  examples: []
-  references: []
+  examples:
+  - description: Label what a set of reports can support
+    cmd: python3 plugins/setec-voiceprint/scripts/evidentiary_conditions_gate.py --variance-json variance.json
+      --voice-distance-json voice.json --confounder-json confounder.json --target-text draft.txt
+      --json
+  references:
+  - plugins/setec-voiceprint/capabilities.d/variance_audit.yaml
+  - plugins/setec-voiceprint/capabilities.d/confounder_audit.yaml
   _seeded_at: '2026-05-28'

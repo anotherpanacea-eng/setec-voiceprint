@@ -3,7 +3,7 @@ entries:
   script_path: plugins/setec-voiceprint/scripts/confounder_audit.py
   surface: validation
   status: todo
-  todo_reason: "User-facing but blocked: confounder_audit reads top-level keys (compression, baseline_divergences, densities_per_1k, ...) from its audit JSON inputs, while the producers now emit schema 1.0 envelopes that nest them under results; with real variance, paragraph and agency JSON (with baselines) it records 0 observations. Promote after the consumer unwraps the envelope (2026-10-10 owner ruling: user-facing tools only become discoverable, and this one does not yet work end to end)."
+  todo_reason: "User-facing but blocked: confounder_audit now unwraps schema 1.0 report envelopes, but two of its inputs still read field names the producers no longer write (kl_divergence where variance_audit writes kl_to_baseline; pattern_densities where aic_pattern_audit writes patterns), so part-of-speech divergence and --aic-json are never counted. On Federalist No. 70 (1788) with --ai-status pre_ai_human it ranked ai_smoothing first, and its missing-evidence list said supplied voice-distance and discourse reports were absent. Promote after those are fixed (2026-10-10 owner ruling: user-facing tools only become discoverable once they work end to end)."
   handoff: none
   # consumers: named in the SHIPPED mimicry_cosplay_audit claim_license contract
   # fixture.

@@ -1,0 +1,56 @@
+{
+  "arguments": "--variance-json variance_essay.json --voice-distance-json voice.json --paragraph-json paragraph.json --discourse-json discourse.json --agency-json agency.json --confounder-json confounder.json --target-text essay.txt --json",
+  "tool": "evidentiary_conditions_gate",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Public-domain Federalist No. 70 (Hamilton, 1788). The tool read the five audit reports and the confounder report from the confounder audit example",
+  "reading": "The tool gave research_grade_validation although the register match was unavailable. It did not lower the label for that or list it as a finding. The only limit it applied was the baseline size of eight files. The match was unavailable because a plain folder of baseline files carries no register labels. The label also takes no account of the false explanation ranked first in the confounder report. Read the indicators before the label.",
+  "task_surface": "validation",
+  "available": true,
+  "results_excerpt": {
+    "posture": "research_grade_validation",
+    "posture_label": "Research-grade validation — can support a publication-grade observation with the comparison context disclosed.",
+    "findings": [
+      {
+        "indicator": "baseline_size",
+        "value": 8,
+        "effect": "caps at research_grade_validation",
+        "reason": "Baseline has 8 files; substantial but the impostor-pool floor for forensic-adjacent claims is typically 20+ files plus 5+ impostor writers."
+      }
+    ],
+    "indicators": {
+      "target_length": 3068,
+      "baseline_size": 8,
+      "register_match_strength": "unavailable",
+      "strip_ratio": 0.0,
+      "impostor_pool_size": 0,
+      "n_audit_surfaces": 5,
+      "has_confounder_diagnosis": true,
+      "has_pre_edit_version": false,
+      "has_known_author": false,
+      "declared_use_case": null
+    }
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "validation",
+    "licenses": "An *Evidentiary Posture* label drawn from a fixed five-tier ladder: revision_only, exploratory_comparison, internal_triage, research_grade_validation, forensic_adjacent_nondispositive. The label answers what use the framework's outputs are entitled for, given the evidence supplied.",
+    "does_not_license": "A numerical confidence score. The framework refuses to compress evidentiary status into a number that could be used in disciplinary, accusatory, or legal contexts. The label is qualitative; the rationale enumerates which evidence supports the level. Even the highest posture (forensic_adjacent_nondispositive) REFUSES dispositive authorship claims; forensic-grade use requires human review, due process, and out-of-framework corroborating evidence.",
+    "comparison_set": {
+      "posture": "research_grade_validation",
+      "n_findings": 1,
+      "inputs_used": "variance, voice_distance, paragraph, discourse, agency, confounder, target_text"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Posture rules are heuristic. The thresholds (200 / 500 / 2,000 words; 5 / 20 baseline files; 5 impostor writers) are calibration-pending; treat the label as a discipline cue, not a calibrated risk metric.",
+      "User-declared use case caps the posture but does not promote it. A user declaring `forensic_adjacent` can still receive a `revision_only` label if the evidence doesn't support the higher level.",
+      "The gate degrades gracefully — fewer inputs lower the posture toward `revision_only` rather than committing to a higher level on insufficient evidence."
+    ],
+    "references": []
+  }
+}

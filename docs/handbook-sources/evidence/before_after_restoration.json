@@ -1,0 +1,62 @@
+{
+  "arguments": "--before-variance-json variance_essay.json --after-variance-json variance_split.json --original-text essay.txt --revised-text split.txt --diff-only --out restoration.md --json-out restoration.json",
+  "tool": "before_after_restoration",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Public-domain Federalist No. 70 (Hamilton, 1788) as the draft, and a copy with sentences split at semicolons and colons as the revision. The tool read a variance report on each",
+  "reading": "Three signals moved past the noise threshold: sentence_length_sd, fkgl_sd and mdd_sd, all downward. The run had no packet naming targets, so every verdict count is zero. That means nothing was judged, not that nothing changed.",
+  "task_surface": "craft_restoration",
+  "available": true,
+  "results_excerpt": {
+    "verdict_summary": {
+      "improved": 0,
+      "no_change": 0,
+      "degraded": 0,
+      "gamed": 0,
+      "not_measurable": 0
+    },
+    "diff_only.variance.sentence_length_sd": {
+      "before": 19.25365250704895,
+      "after": 15.198964945969303,
+      "delta": -4.054687561079648,
+      "noise_threshold": 0.5
+    },
+    "diff_only.variance.fkgl_sd": {
+      "before": 7.894957917639113,
+      "after": 6.315758967159879,
+      "delta": -1.5791989504792339,
+      "noise_threshold": 0.2
+    },
+    "diff_only.variance.mdd_sd": {
+      "before": 1.1049891728550316,
+      "after": 0.981260826748593,
+      "delta": -0.12372834610643857,
+      "noise_threshold": 0.05
+    },
+    "diff_only.variance.pos_bigram_kl_total": {
+      "before": 0.0643,
+      "after": 0.0647,
+      "delta": 0.0003999999999999976,
+      "noise_threshold": 0.02
+    },
+    "diff_only.variance.band": {
+      "before": "Lightly smoothed",
+      "after": "Lightly smoothed"
+    },
+    "preservation_check": null
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "craft_restoration",
+    "licenses": "Per-target verdict reporting whether each restoration packet's targeted signal moved in the intended direction by more than the per-signal noise threshold, plus side-effect deltas on non-target signals and preservation-list survival when the original and revised text are supplied.",
+    "does_not_license": "AI provenance, authorship attribution, or proof the revision is 'better.' A verdict of 'improved' means the metric moved; the writer's local read decides whether the prose itself improved. The 'gamed' verdict is a soft heuristic, not a proof of metric gaming -- the writer still has to inspect the actual prose to judge.",
+    "comparison_set": {},
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [],
+    "references": []
+  }
+}

@@ -31,7 +31,7 @@ There are 147 capability entries. The rule follows each entry's documented dispo
   - `acquire_imessage_sent_atomic`, which is WIP and hidden pending its owner-authorized smoke.
 
   These are scaffolds, libraries or maintainer tools, not future public tools, and get no entry.
-- **In, marked "blocked":** the 5 user-facing `todo` entries whose `todo_reason` names a fix still owed: `adversarial_robustness_card`, `before_after_restoration`, `confounder_audit`, `evidentiary_conditions_gate` and `voice_validation_harness`. Each entry shows what the tool would answer and that it doesn't run yet.
+- **In, marked "blocked":** the user-facing `todo` entries whose `todo_reason` names a fix still owed. At this spec's base commit there were five: `adversarial_robustness_card`, `before_after_restoration`, `confounder_audit`, `evidentiary_conditions_gate` and `voice_validation_harness`. On 2026-12-24 `adversarial_robustness_card`, `before_after_restoration` and `evidentiary_conditions_gate` were promoted. `confounder_audit` stays blocked, with a new reason, alongside `voice_validation_harness`. Each blocked entry shows what the tool would answer and that it doesn't run yet.
 - **In:** every other entry. Acquisition, setup and corpus-hygiene tools get a shorter operator form: question, inputs, setup and limits.
 - **Count:** the builder lists the in-set from the cards at build time. The handbook doesn't hard-code a number that can drift. The figures above are as of this spec's base commit.
 - **Calibration status and availability are separate.** Status (`heuristic`, `literature_anchored` and so on) says how well-grounded a tool's output is. Availability says whether it runs in the app. An entry shows both, and never uses one for the other.
