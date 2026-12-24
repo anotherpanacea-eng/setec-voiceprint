@@ -478,6 +478,25 @@ def test_cli_reads_enveloped_audit_json(tmp_path):
     assert run(wrap=True) == bare
 
 
+def test_cli_does_not_read_an_unavailable_audit(tmp_path, capsys):
+    """A failed audit's partial results must not count as a reading."""
+    distance = tmp_path / "distance.json"
+    distance.write_text(json.dumps({
+        "schema_version": "1.0", "available": False,
+        "warnings": ["baseline too small"],
+        "results": {"overall": {"weighted_delta": 0.1}},
+    }))
+    argv = ["--voice-distance-json", str(distance)]
+    assert sdr.main(argv + ["--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["results"]["readings"]["voice_drift"] == "unknown"
+    assert payload["results"]["inputs_used"]["voice_distance"] is False
+    assert "baseline too small" in payload["warnings"][0]
+
+    assert sdr.main(argv) == 0
+    assert "baseline too small" in capsys.readouterr().out
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")

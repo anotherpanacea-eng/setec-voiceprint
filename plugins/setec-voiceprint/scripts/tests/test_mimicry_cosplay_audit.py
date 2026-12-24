@@ -514,6 +514,28 @@ def test_cli_reads_enveloped_audit_json(tmp_path, capsys):
     assert run(wrap=True) == bare
 
 
+@pytest.mark.parametrize("as_json", [True, False])
+def test_cli_does_not_read_an_unavailable_audit(tmp_path, capsys, as_json):
+    """A failed audit's partial results must not clear a text of cosplay."""
+    target = tmp_path / "target.md"
+    target.write_text("The long way round is the short way home. " * 30)
+    distance = tmp_path / "distance.json"
+    distance.write_text(json.dumps({
+        "schema_version": "1.0", "available": False,
+        "warnings": ["baseline too small"],
+        "results": {"overall": {"weighted_delta": 0.1}},
+    }))
+    argv = ["--target", str(target), "--voice-distance-json", str(distance)]
+    assert mca.main(argv + ["--json"] * as_json) == 0
+    out = capsys.readouterr().out
+    assert "baseline too small" in out
+    assert "not_cosplay" not in out
+    if as_json:
+        payload = json.loads(out)
+        assert payload["results"]["verdict"] == "unknown"
+        assert "baseline too small" in payload["warnings"][0]
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")

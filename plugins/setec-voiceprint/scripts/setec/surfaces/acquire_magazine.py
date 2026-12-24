@@ -42,7 +42,6 @@ Usage:
         --persona-from-author \\
         --register literary_horror \\
         --consent-status fair_use_research \\
-        --era pre_chatgpt \\
         --filter-author "Brian Evenson" "Kelly Link" \\
         --since 2014-01-01 --until 2022-11-01 \\
         --impostor-for fiction
@@ -370,7 +369,7 @@ def parse_story_page(
 
     raw_date = _select_first_attr(soup, config.date_selector, "datetime") \
         or _select_text(soup, config.date_selector)
-    date = ac.parse_iso_date(raw_date) if raw_date else None
+    date = el.parse_item_date(raw_date) if raw_date else None
 
     # Body container: prefer the configured selector; fall back to
     # html_to_text's defaults if the magazine ever drops the class.

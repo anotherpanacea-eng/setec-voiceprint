@@ -10,7 +10,9 @@ import importlib
 
 import pytest
 
-from setec.core.era_labels import resolve_ai_status, resolve_era
+from setec.core.era_labels import (
+    parse_item_date, resolve_ai_status, resolve_era,
+)
 
 ACQUIRERS = (
     "acquire_blog", "acquire_blogger_takeout", "acquire_corpus_template",
@@ -28,6 +30,23 @@ ACQUIRERS = (
 def test_labels_follow_the_date(date, era, status):
     assert resolve_era(date, None) == era
     assert resolve_ai_status(era) == status
+
+
+@pytest.mark.parametrize("text, era", [
+    ("2021", "pre_chatgpt"),
+    (2022, "undated"),
+    ("2023", "pre_ai_widespread"),
+    ("2024", "undated"),
+    ("2025", "post_ai_widespread"),
+    ("2022-01", "pre_chatgpt"),
+    ("2022-11", "pre_ai_widespread"),
+    ("2022-01-01", "pre_chatgpt"),
+])
+def test_a_bare_year_must_fit_one_era(text, era):
+    """A work dated 2022 may have appeared after ChatGPT did."""
+    date = parse_item_date(text)
+    assert resolve_era(date, None) == era
+    assert resolve_era(date, "pre_chatgpt") == "pre_chatgpt"
 
 
 def test_operator_choices_win():

@@ -35,7 +35,6 @@ Usage:
         --impostor-for argscope_grant_proposal \\
         --register grant_proposal_academic \\
         --consent-status cc_licensed \\
-        --era pre_chatgpt \\
         --min-words 1500 --max-items 300
 
 See ``internal/SPEC_acquire_pdf_urls.md`` for design context and
@@ -159,7 +158,7 @@ def discover_items(
         url = str(obj.get("url") or "").strip()
         if not url:
             continue
-        date = ac.parse_iso_date(obj.get("date")) if obj.get("date") else None
+        date = el.parse_item_date(obj.get("date")) if obj.get("date") else None
         if options.since and date and date < options.since:
             continue
         if options.until and date and date > options.until:

@@ -54,7 +54,6 @@ Usage:
         --impostor-for argscope_legal_brief \\
         --register legal_brief \\
         --consent-status public_record \\
-        --era pre_chatgpt \\
         --query "brief" --since 2005-01-01 --until 2021-12-31 \\
         --min-words 3000 --max-items 400
 

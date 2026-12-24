@@ -34,7 +34,6 @@ Usage:
         --impostor-for argscope_scholarly_article \\
         --register scholarly_article \\
         --consent-status cc_licensed \\
-        --era pre_chatgpt \\
         --since 2010-01-01 --until 2021-12-31 \\
         --min-words 3000 --max-items 500
 
@@ -152,9 +151,9 @@ def _first_author(work: dict[str, Any]) -> str:
 
 
 def _work_date(work: dict[str, Any]) -> _dt.date | None:
-    d = ac.parse_iso_date(work.get("publication_date"))
+    d = el.parse_item_date(work.get("publication_date"))
     if d is None and work.get("publication_year"):
-        d = ac.parse_iso_date(str(work.get("publication_year")))
+        d = el.parse_item_date(work.get("publication_year"))
     return d
 
 

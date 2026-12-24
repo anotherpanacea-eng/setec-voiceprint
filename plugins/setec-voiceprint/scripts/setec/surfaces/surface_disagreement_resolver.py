@@ -647,7 +647,7 @@ def build_audit_payload(
     schema_version 1.0 envelope per
     ``internal/SPEC_output_schema_unification.md``.
     """
-    metadata_keys = {"task_surface", "tool", "version"}
+    metadata_keys = {"task_surface", "tool", "version", "input_warnings"}
     results_payload = {
         k: v for k, v in report.items() if k not in metadata_keys
     }
@@ -659,9 +659,17 @@ def build_audit_payload(
         target_words=0,
         baseline=None,
         results=results_payload,
+        warnings=report.get("input_warnings"),
         claim_license=_claim_license(report),
         ai_status=report.get("ai_status"),
     )
+
+
+def _input_warning_lines(report: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for warning in report.get("input_warnings") or []:
+        lines += [f"**Input warning:** {warning}", ""]
+    return lines
 
 
 def render_report(report: dict[str, Any]) -> str:
@@ -684,6 +692,7 @@ def render_report(report: dict[str, Any]) -> str:
     if inputs_list:
         lines.append(f"**Inputs:** {', '.join(inputs_list)}")
     lines.append("")
+    lines.extend(_input_warning_lines(report))
 
     lines.append("## Surface readings")
     lines.append("")
@@ -756,6 +765,25 @@ def _read_json_or_none(path: str | None) -> dict[str, Any] | None:
         ) from exc
 
 
+def _drop_unavailable(
+    name: str, doc: dict[str, Any] | None, warnings: list[str],
+) -> dict[str, Any] | None:
+    """Flatten an audit's ``--json`` envelope, or discard it.
+
+    An envelope marked ``available: false`` may still hold partial results,
+    and reading them would turn a failed audit into evidence."""
+    doc = unwrap_envelope(doc)
+    if not isinstance(doc, dict) or doc.get("available") is not False:
+        return doc
+    message = f"{name} input is marked unavailable and was not read"
+    reasons = doc.get("warnings")
+    if isinstance(reasons, list) and reasons:
+        message += ": " + "; ".join(str(r) for r in reasons)
+    warnings.append(message)
+    sys.stderr.write(f"Warning: {message}\n")
+    return None
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="surface_disagreement_resolver.py",
@@ -818,8 +846,6 @@ def main(argv: list[str] | None = None) -> int:
             "aic": _read_json_or_none(args.aic_json),
             "idiolect": _read_json_or_none(args.idiolect_json),
         }
-        # Audit --json output nests its report under "results".
-        inputs = {k: unwrap_envelope(v) for k, v in inputs.items()}
     except (FileNotFoundError, ValueError) as exc:
         sys.stderr.write(f"Input error: {exc}\n")
         return 2
@@ -834,7 +860,14 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         target_text = tp.read_text(encoding="utf-8", errors="ignore")
 
+    warnings: list[str] = []
+    inputs = {
+        name: _drop_unavailable(name, doc, warnings)
+        for name, doc in inputs.items()
+    }
     report = resolve(target_text=target_text, **inputs)
+    if warnings:
+        report["input_warnings"] = warnings
     # B.3: surface --ai-status into the report dict so
     # _claim_license_block can route per state.
     if args.ai_status:

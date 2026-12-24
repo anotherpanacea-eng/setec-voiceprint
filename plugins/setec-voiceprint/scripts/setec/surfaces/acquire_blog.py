@@ -53,7 +53,6 @@ Usage:
         --impostor-for blog \\
         --register blog_essay \\
         --consent-status fair_use_research \\
-        --era pre_chatgpt \\
         --since 2018-01-01 --until 2022-11-01 \\
         --max-posts 25 \\
         --output-dir ../ai-prose-baselines-private/impostors/blog_essay/smith_jeh
@@ -284,7 +283,7 @@ def _entry_date(entry: Any) -> _dt.date | None:
     for key in ("published", "updated", "date"):
         s = entry.get(key)
         if s:
-            d = ac.parse_iso_date(str(s))
+            d = el.parse_item_date(str(s))
             if d:
                 return d
     return None
@@ -359,7 +358,7 @@ def parse_sitemap_urls(
                 lastmod = (child.text or "").strip()
         if not loc:
             continue
-        date = ac.parse_iso_date(lastmod) if lastmod else None
+        date = el.parse_item_date(lastmod) if lastmod else None
         # An index entry's lastmod says when the daughter sitemap last
         # changed, not when its posts were written. The window applies to
         # the posts inside it, which the caller filters after fetching.

@@ -1227,6 +1227,50 @@ def test_tier2_value_drift_is_detected(tmp_path, monkeypatch):
     assert drifted["infrastructure_drift_detected"]
 
 
+@pytest.mark.parametrize("flags, code", [(["--tier3"], 3), ([], 0)])
+def test_cli_tier3_drift(tmp_path, monkeypatch, flags, code):
+    """``--tier3`` on both commands catches a change only Tier 3 shows."""
+    bench = _write_benchmarks(tmp_path)
+    snapshot = tmp_path / "snapshot.json"
+    cosine = {"mean": 0.40}
+
+    def audit(text, *, do_tier3, **_kw):
+        out = {
+            "summary": {"n_words": 500, "n_sentences": 30},
+            "tier1": {"mtld": 80.0},
+        }
+        if do_tier3:
+            out["tier3"] = {"available": True, "adjacent_cosine": dict(cosine)}
+        return out
+
+    monkeypatch.setattr(cdm, "audit_text", audit)
+    monkeypatch.setattr(cdm, "classify_compression", lambda audit: {})
+    base = ["--benchmark-dir", str(bench), *flags]
+    assert cdm.main(["snapshot", *base, "--out", str(snapshot)]) == 0
+    check = [
+        "check", *base, "--snapshot", str(snapshot),
+        "--out", str(tmp_path / "report.md"), "--exit-nonzero-on-drift",
+    ]
+    assert cdm.main(check) == 0
+    cosine["mean"] = 0.80
+    assert cdm.main(check) == code
+
+
+def test_cli_tier3_says_when_nothing_was_measured(tmp_path, monkeypatch, capsys):
+    bench = _write_benchmarks(tmp_path)
+    monkeypatch.setattr(cdm, "audit_text", lambda text, **_kw: {
+        "summary": {"n_words": 500, "n_sentences": 30},
+        "tier1": {"mtld": 80.0},
+        "tier3": {"available": False, "adjacent_cosine": None},
+    })
+    monkeypatch.setattr(cdm, "classify_compression", lambda audit: {})
+    assert cdm.main([
+        "snapshot", "--benchmark-dir", str(bench), "--tier3",
+        "--out", str(tmp_path / "snapshot.json"),
+    ]) == 0
+    assert "--tier3 measured nothing" in capsys.readouterr().err
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")

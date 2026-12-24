@@ -48,7 +48,6 @@ Usage:
         --impostor-for argscope_testimony_policy \\
         --register testimony_policy \\
         --consent-status public_record \\
-        --era pre_chatgpt \\
         --since 2005-01-01 --until 2021-12-31 \\
         --min-words 1500 --max-items 400
 
