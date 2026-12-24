@@ -768,7 +768,8 @@ _PRESS_RELEASE_RE = re.compile(
     r"|^\s*(?:Press|News) Release\s*$|^\s*For Immediate Release\b"
 )
 _REVIEW_DATES_RE = re.compile(
-    r"\breceived for review\b"
+    # The date has to follow: a letter may ask that comments "received for review" be posted.
+    r"\b[Rr]eceived for review:?\s+(?:[A-Z][a-z]+\.?\s+\d{1,2}|\d{1,2}\s+[A-Z][a-z]+\.?),?\s+\d{4}\b"
     r"|\bReceived:?\s[^\n]{0,30}\d{4}\s*[;,.|/]?\s*(?:Revised|Accepted)\b"
 )
 _NEWSLETTER_SIGNALS = (

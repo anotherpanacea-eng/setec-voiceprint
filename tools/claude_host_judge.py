@@ -205,6 +205,9 @@ def read_reply(stream: str, *, model: str, receipt: dict[str, Any]) -> dict[str,
         raise JudgeStop("billing", "Claude Code used an API key, not the subscription")
     if init.get("tools") or init.get("mcp_servers"):
         raise JudgeStop("not_isolated", "Claude Code started with tools or MCP servers")
+    # Silence is not isolation. A failed call has no labels to keep, so its own error is reported below.
+    if not failed and (init.get("apiKeySource"), init.get("tools"), init.get("mcp_servers")) != ("none", [], []):
+        raise JudgeStop("not_isolated", "Claude Code did not report its sign-in, tools and MCP servers")
     if cut_off or len(messages) > 1 or result.get("stop_reason") == "max_tokens":
         raise JudgeStop("cut_off", "the reply hit the output limit")
     if failed:

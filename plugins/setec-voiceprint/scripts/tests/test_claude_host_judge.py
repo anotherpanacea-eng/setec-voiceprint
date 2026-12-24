@@ -26,8 +26,14 @@ STAND_IN = """\
 import json, os, pathlib, sys, time
 here = pathlib.Path(__file__).parent
 argv = sys.argv[1:]
+# Only what the tests ask about: the real environment may hold real credentials.
+env = {name: os.environ.get(name) for name in (
+    "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_MAX_OUTPUT_TOKENS")}
 (here / "seen.json").write_text(json.dumps({
-    "argv": argv, "env": dict(os.environ), "cwd": os.getcwd(),
+    "argv": argv,
+    "env": {name: value if value in (None, "sign-in", "9000") else "other" for name, value in env.items()},
+    "billing_names": [name for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK")
+                      if name in os.environ],
     "stdin": sys.stdin.buffer.read().decode("utf-8"),
     "system": open(argv[argv.index("--system-prompt-file") + 1], encoding="utf-8").read()}))
 script = json.loads((here / "script.json").read_text())
@@ -102,7 +108,7 @@ def test_the_call_has_no_tools_no_api_key_and_the_requested_limit(ask):
     assert argv[argv.index("--tools") + 1] == ""
     assert argv[argv.index("--model") + 1] == MODEL
     assert {"--safe-mode", "--strict-mcp-config", "--no-session-persistence"} <= set(argv)
-    assert not {"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK"} & set(seen["env"])
+    assert seen["billing_names"] == []
     assert seen["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "sign-in"
     assert seen["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "9000"
     assert seen["stdin"] == REQUEST["content"]
@@ -128,6 +134,10 @@ REFUSED = {
     "server error": ("api_error", [init(), result("Overloaded", is_error=True, api_error_status=529)]),
     "API key": ("billing", [init(apiKeySource="ANTHROPIC_API_KEY"), message(REPLY), result()]),
     "tools on": ("not_isolated", [init(tools=["Bash"]), message(REPLY), result()]),
+    "no start event": ("not_isolated", [message(REPLY), result()]),
+    **{f"start event without {field}": ("not_isolated", [
+        {k: v for k, v in init().items() if k != field}, message(REPLY), result()])
+       for field in ("apiKeySource", "tools", "mcp_servers")},
     "no result": ("bad_stream", [init(), message(REPLY)]),
 }
 

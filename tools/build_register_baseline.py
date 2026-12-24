@@ -104,9 +104,17 @@ def load_split(path: Path, *, status_field: str | None = None, require: Iterable
         seen.add(row["id"])
         if sides.setdefault((row["genre"], row["group"]), row["split"]) != row["split"]:
             raise BuildError("a group is on both sides of the split")
+    genres = {row["genre"] for row in rows}
+    if len({output_genre(genre) for genre in genres}) != len(genres):
+        raise BuildError("two genres differ only by '_' and '-', so one result would replace the other")
     if not rows:
         raise BuildError("the split has no admitted documents")
     return rows
+
+
+def output_genre(genre: str) -> str:
+    """The spelling a genre has in the written table."""
+    return genre.replace("_", "-")
 
 
 def document_file(root: Path, row: dict[str, Any], suffix: str = ".json") -> Path:
@@ -121,7 +129,11 @@ def read_text(text_root: Path, row: dict[str, Any], path_field: str) -> str:
     value = row.get(path_field)
     if not isinstance(value, str) or not value:
         raise BuildError(f"a split row has no {path_field!r}")
-    return (text_root / value).read_text(encoding="utf-8")
+    root = text_root.resolve()
+    path = (root / value).resolve()
+    if not path.is_relative_to(root):
+        raise BuildError(f"a split row's {path_field!r} leads outside the text root")
+    return path.read_text(encoding="utf-8")
 
 
 def read_labels(path: Path, text: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -193,6 +205,14 @@ def _per_signal(values: dict[str, float | None], digits: int = 3) -> str:
         f"{key} {'n/a' if value is None else format(value, f'.{digits}f')}" for key, value in values.items())
 
 
+def document_signals(labels: list[dict[str, Any]] | None) -> dict[str, float | None]:
+    """One reading's three signals; all None when it has too few paragraphs."""
+    if labels is None or len(labels) < MIN_PARAGRAPHS:
+        return dict.fromkeys(SIGNALS)
+    observed = compute_arc_signals(labels)
+    return {key: observed[key] for key in SIGNALS}
+
+
 def evaluate_genre(
     rows: list[dict[str, Any]], texts: dict[str, str],
     first: dict[str, list[dict[str, Any]]], second: dict[str, list[dict[str, Any]]],
@@ -203,14 +223,7 @@ def evaluate_genre(
     ``first`` and ``second`` map a document id to its labels from the main pass and
     from the re-judged sample. A document without labels counts against coverage.
     """
-    signals: dict[str, dict[str, float | None]] = {}
-    for row in rows:
-        labels = first.get(row["id"])
-        if labels is None or len(labels) < MIN_PARAGRAPHS:
-            signals[row["id"]] = dict.fromkeys(SIGNALS)
-        else:
-            observed = compute_arc_signals(labels)
-            signals[row["id"]] = {key: observed[key] for key in SIGNALS}
+    signals = {row["id"]: document_signals(first.get(row["id"])) for row in rows}
     side_of = {row["id"]: row["split"] for row in rows}
 
     def values(side: str, key: str, only: set[str] | None = None) -> list[float]:
@@ -261,13 +274,14 @@ def evaluate_genre(
     kappa = cohen_kappa([(a["role"], b["role"]) for doc in twice for a, b in zip(first[doc], second[doc])])
     changes: dict[str, float | None] = {}
     lost_signal = False
-    again = {doc: compute_arc_signals(second[doc]) for doc in twice}
+    again = {doc: document_signals(second[doc]) for doc in twice}
     for key in SIGNALS:
         moved = [abs(signals[doc][key] - again[doc][key]) for doc in twice
                  if signals[doc][key] is not None and again[doc][key] is not None]
         lost_signal |= any((signals[doc][key] is None) != (again[doc][key] is None) for doc in twice)
         changes[key] = statistics.median(moved) if moved else None
     reliable = (len(twice) >= needed and kappa is not None and kappa >= 0.6 - _EPS
+                and not lost_signal
                 and all(change is not None and change <= 0.05 + _EPS for change in changes.values()))
     checks.append(_check(
         "5 judge reliability", reliable,
@@ -282,12 +296,13 @@ def evaluate_genre(
     checks.append(_check("6 hygiene", across == 0 and len(repeated) < 0.05 * n_build,
                          f"{len(repeated)} of {n_build} build documents have a near-duplicate; {across} pairs across"))
 
-    dated = 0
+    dates = []
     for row in rows:
         try:
-            dated += dt.date.fromisoformat(str(row.get("date"))) <= cutoff
+            dates.append(dt.date.fromisoformat(str(row.get("date"))))
         except ValueError:
             pass
+    dated = sum(date <= cutoff for date in dates)
     checks.append(_check("7 human basis", dated == len(rows),
                          f"{dated} of {len(rows)} dated on or before {cutoff}"))
 
@@ -310,21 +325,22 @@ def evaluate_genre(
                           for labels in first.values() for label in labels),
                       sum(map(len, first.values()))),
         "misread": (misread, len(readable)), "by_source": by_source,
-        "dates": (min(str(r.get("date")) for r in rows), max(str(r.get("date")) for r in rows)),
+        "dates": f"{min(dates)} to {max(dates)}" if dates else "undated",
+        "human_basis": (f"human by source date on or before {cutoff}" if dated == len(rows) else
+                        f"human origin unverified: {dated} of {len(rows)} dated on or before {cutoff}"),
     }
 
 
 # ---- output -----------------------------------------------------------
 
 
-def yaml_document(results: dict[str, dict[str, Any]], judge: dict[str, Any], *, slug: str, cutoff: dt.date) -> str:
+def yaml_document(results: dict[str, dict[str, Any]], judge: dict[str, Any], *, slug: str) -> str:
     import yaml
 
     table: dict[str, Any] = {}
     for genre, result in results.items():
         sources = ", ".join(result["by_source"])
-        provenance = (f"{slug} ({sources}) · {result['dates'][0]} to {result['dates'][1]} · "
-                      f"human by source date on or before {cutoff}")
+        provenance = f"{slug} ({sources}) · {result['dates']} · {result['human_basis']}"
         table[genre] = {
             key: {
                 "human": {"mean": round(s["mean"], 4), "sd": round(s["sd"], 4),
@@ -338,7 +354,8 @@ def yaml_document(results: dict[str, dict[str, Any]], judge: dict[str, Any], *, 
         }
     return (
         "# Operator-local. Written by tools/build_register_baseline.py; do not edit.\n"
-        "# Human-only rows: they support a typicality reading, never a claim about who\n"
+        "# Each row's provenance says whether source dates support a human origin. Rows\n"
+        "# support a typicality reading, never a claim about who\n"
         "# or what wrote a text. The band is uncalibrated.\n"
         + yaml.safe_dump({"argument_register_baselines": table}, sort_keys=False, allow_unicode=True, width=100)
     )
@@ -370,7 +387,7 @@ def result_page(results: dict[str, dict[str, Any]], judge: dict[str, Any], *, sp
         lines += [f"| {c['name']} | {'pass' if c['passed'] else 'FAIL'} | {c['measured']} |" for c in result["checks"]]
         misread, of = result["misread"]
         share = f" ({misread / of:.0%})" if of else ""
-        lines += ["", f"The op-ed means call {misread} of {of} held-out human documents{share} LLM-leaning "
+        lines += ["", f"The op-ed means call {misread} of {of} held-out documents{share} LLM-leaning "
                       "on at least two of the three signals. Not a check."]
         if len(result["by_source"]) > 1:
             lines += ["", "Build means by source: " + "; ".join(
@@ -438,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
                         identities.append(identity)
                 passes.append(found)
             try:
-                results[genre.replace("_", "-")] = evaluate_genre(
+                results[output_genre(genre)] = evaluate_genre(
                     mine, texts, *passes, cutoff=args.cutoff, seed=args.seed)
             except BuildError as exc:
                 raise BuildError(f"{genre}: {exc}") from None
@@ -448,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     args.out_dir.mkdir(parents=True, exist_ok=True)
     yaml_path.write_text(
-        yaml_document(results, judge, slug=args.corpus_slug, cutoff=args.cutoff), encoding="utf-8", newline="\n")
+        yaml_document(results, judge, slug=args.corpus_slug), encoding="utf-8", newline="\n")
     page_path.write_text(
         result_page(results, judge, split_sha256=hashlib.sha256(args.split.read_bytes()).hexdigest()),
         encoding="utf-8", newline="\n")

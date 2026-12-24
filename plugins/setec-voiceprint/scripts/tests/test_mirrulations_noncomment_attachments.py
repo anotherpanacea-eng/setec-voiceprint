@@ -51,6 +51,9 @@ NOT_COMMENTS = {
     "web page": (WEB_PAGE, "likely-prior-publication", "signals=printed_web_page"),
     "press release": (PRESS_RELEASE, "likely-prior-publication", "signals=press_release"),
     "journal": (JOURNAL, "likely-prior-publication", "signals=journal_review_dates"),
+    "journal, one date": (JOURNAL.replace("Received: 3 March 2016; Accepted: 9 June 2016",
+                                          "(received for review March 3, 2016)"),
+                          "likely-prior-publication", "signals=journal_review_dates"),
     "newsletter": (NEWSLETTER, "likely-prior-publication", "signals=newsletter"),
     "fact sheet": (FACT_SHEET, "likely-prior-publication", "signals=fact_sheet"),
     "memo": (OTHER_MEMO, "likely-prior-publication", "signals=memo_to_another_docket"),
@@ -72,6 +75,8 @@ COMMENTS = {
     "letter about a press release": (
         "Dear Docket Clerk:\n\nThe agency's press release of May 3 announced the proposed rule.\n\n" + BODY),
     "letter with a received stamp": "Received May 3, 2018\n\nDear Docket Clerk:\n\n" + BODY,
+    "letter about comments received for review": (
+        "Dear Docket Clerk:\n\nWe ask that every comment received for review be made public.\n\n" + BODY),
     "letter from an editor": "Pat Example\nEditor: The Lamplighter\n\nDear Docket Clerk:\n\n" + BODY,
     "letter about a fact sheet": (
         "Dear Docket Clerk:\n\nYour fact sheet lists the lamps the proposed rule covers.\n\n" + BODY

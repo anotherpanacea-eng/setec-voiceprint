@@ -143,7 +143,8 @@ def judge_one(judge: Any, paragraphs: list[str], receipt_path: Path) -> tuple[di
         return None, receipt
     entries = values.get("paragraphs")
     numbers = [e.get("index") if isinstance(e, dict) else None for e in entries] if isinstance(entries, list) else None
-    if numbers != list(range(len(paragraphs))) or any(isinstance(n, bool) for n in numbers):
+    # The type matters: 0.0 and False both equal 0, and validation reads neither as an index.
+    if numbers != list(range(len(paragraphs))) or any(type(n) is not int for n in numbers):
         receipt.update(outcome="incomplete", detail=(
             f"{'no list' if numbers is None else len(numbers)} entries for {len(paragraphs)} paragraphs, "
             "or not numbered in order"))
@@ -152,9 +153,22 @@ def judge_one(judge: Any, paragraphs: list[str], receipt_path: Path) -> tuple[di
 
 
 def pending(documents: list[dict[str, Any]], folder: Path) -> Iterator[dict[str, Any]]:
+    """Documents without labels in ``folder``. Refuses labels made for another text or document."""
     for document in documents:
-        if not brb.document_file(folder, document["row"]).is_file():
+        path = brb.document_file(folder, document["row"])
+        if not path.is_file():
             yield document
+            continue
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))["document"]
+            current = (stored["id"], stored["text_sha256"]) == (
+                document["row"]["id"], compute_content_hash(document["text"]))
+        except (ValueError, KeyError, TypeError):
+            current = False
+        if not current:
+            raise brb.BuildError(
+                f"{path} does not hold labels for this document's present text; "
+                "move that file out of the labels folder and run again to judge it afresh")
 
 
 def run(args: argparse.Namespace) -> int:

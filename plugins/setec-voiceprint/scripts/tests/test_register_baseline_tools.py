@@ -105,6 +105,11 @@ def test_reliability_needs_enough_documents_agreement_and_stable_signals(genre):
     for labels in genre["second"].values():
         random.Random(0).shuffle(labels)
     assert failed(genre) == ["5 judge reliability"]
+    # One reading of one document lost every mode, so its argumentation share is gone.
+    genre["second"] = copy.deepcopy(whole)
+    for label in genre["second"]["heldout-1"]:
+        label["mode"] = None
+    assert failed(genre) == ["5 judge reliability"]
     # Same roles, other modes: kappa is perfect, but the argumentation share moves.
     genre["second"] = copy.deepcopy(whole)
     for labels in genre["second"].values():
@@ -127,6 +132,19 @@ def test_near_duplicates_within_the_build_side_fail_at_five_percent(genre):
 def test_a_late_or_missing_date_fails_the_human_basis(genre, date):
     genre["rows"][0]["date"] = date
     assert failed(genre) == ["7 human basis"]
+
+
+@pytest.mark.parametrize("date", ["2022-12-01", None])
+def test_the_table_claims_a_human_origin_only_when_every_date_supports_it(genre, date):
+    def written():
+        result = brb.evaluate_genre(**genre, cutoff=CUTOFF, seed=1, draws=50)
+        table = yaml.safe_load(brb.yaml_document({"g": result}, {"model": MODEL}, slug="invented"))
+        return table["argument_register_baselines"]["g"]["argumentation_share"]["provenance"]
+
+    assert "human by source date" in written()
+    genre["rows"][0]["date"] = date
+    assert "human by source date" not in written()
+    assert "human origin unverified: 19 of 20" in written()
 
 
 def test_the_rows_come_from_the_build_side_only(genre):
@@ -163,6 +181,7 @@ def row(doc, **extra):
     ([row("a"), row("a")], "share an id"),
     ([row("a", split="train")], "build or heldout"),
     ([row("a", genre="")], "lacks genre"),
+    ([row("a", genre="new_york"), row("b", genre="new-york")], "differ only by"),
 ])
 def test_a_split_that_cannot_be_trusted_is_refused(tmp_path, rows, said):
     with pytest.raises(brb.BuildError, match=said):
@@ -209,6 +228,8 @@ if mode == "short":
     numbers = numbers[:-1]
 if mode == "disordered":
     numbers = numbers[::-1]
+if mode == "decimals":
+    numbers = [float(n) for n in numbers]
 reply = json.dumps({"paragraphs": [
     {"index": n, "role": "support" if n % 3 else "proposal", "mode": "argumentation"} for n in numbers]})
 model = "claude-other-2-0" if mode == "other model" else "claude-invented-1-0"
@@ -284,7 +305,7 @@ def test_a_sample_is_kept_and_the_main_run_does_the_rest(bench):
     assert "Invented document" not in json.dumps(manifest)
 
 
-@pytest.mark.parametrize("mode", ["short", "disordered"])
+@pytest.mark.parametrize("mode", ["short", "disordered", "decimals"])
 def test_an_incomplete_reply_is_never_saved_and_is_tried_again(bench, mode):
     bench.mode(mode)
     assert bench.judge("--sample", "1") == 1
@@ -294,6 +315,34 @@ def test_an_incomplete_reply_is_never_saved_and_is_tried_again(bench, mode):
     bench.mode()
     assert bench.judge("--sample", "1") == 0
     assert bench.saved() == [failure.stem] and not failure.exists()
+
+
+@pytest.mark.parametrize("path", ["../outside.txt", "absolute", "link.txt"])
+def test_a_path_that_leaves_the_text_root_is_refused_before_any_call(bench, capsys, path):
+    outside = bench.root.parent / "outside.txt"
+    outside.write_text("Invented private words.", encoding="utf-8")
+    if path == "link.txt":
+        try:
+            (bench.root / path).symlink_to(outside)
+        except OSError:
+            pytest.skip("this system does not allow symlinks")
+    bench.rows[3]["path"] = str(outside) if path == "absolute" else path
+    write_split(bench.split, bench.rows)
+    assert bench.judge() == 1
+    assert "outside the text root" in capsys.readouterr().err
+    assert bench.calls() == []
+
+
+@pytest.mark.parametrize("args", [[], ["--rejudge"]])
+def test_labels_for_an_earlier_text_are_not_taken_as_done(bench, capsys, args):
+    assert bench.judge() == 0
+    text = bench.root / "d1.txt"
+    text.write_text(text.read_text(encoding="utf-8") + " Changed.", encoding="utf-8")
+    assert bench.judge(*args) == 1
+    assert "move that file out" in capsys.readouterr().err
+    (bench.labels / "labels" / "g" / "d1.json").unlink()
+    assert bench.judge() == 0
+    assert bench.calls().count("d1") == 2 and len(bench.calls()) == 11
 
 
 def test_three_failures_in_a_row_stop_the_run(bench):
