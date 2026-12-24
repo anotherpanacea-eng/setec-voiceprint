@@ -159,6 +159,12 @@ def test_stage_two_refuses_populations_that_do_not_line_up_with_stage_one(graph)
     lambda r: r["works"][0]["final_measures"].pop("argumentation_share"),
     lambda r: r["works"][0]["candidate_diagnostics"][0].pop("measures"),
     lambda r: r["works"][0]["final_measures"]["argumentation_share"].update(value="0.5"),
+    lambda r: r["works"][0]["final_measures"]["argumentation_share"].update(value=2),
+    lambda r: r["works"][0]["final_measures"]["argumentation_share"].update(value=10 ** 400),
+    lambda r: r["populations"][0]["measures"].pop("argumentation_share"),
+    lambda r: r["populations"][0]["measures"].update(invented={}),
+    lambda r: r.update(works=iter(r["works"])),
+    lambda r: r.update(populations=iter(r["populations"])),
     lambda r: r.pop("manifest_sha256"),
 ])
 def test_stage_two_refuses_a_malformed_report_with_a_code(graph, change):

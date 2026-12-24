@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import random
 import statistics
 from typing import Any, Mapping
 
 from setec.core.argument_annotation_contract import ValidationError, validate_candidate_bundle
+from setec.core.argument_descriptive_report import MEASURES
 from argument_feature_schema import MODE_OPTIONS, ROLE_OPTIONS
 
 
@@ -379,7 +379,8 @@ def compare_labels(cohort_bytes: bytes, protocol_bytes: bytes, adjudications: li
 
 def _value(measures: Any, measure: str) -> int | float | None:
     value = measures[measure]["value"]
-    if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+    # Every measure is a share. NaN fails the comparison too.
+    if value is not None and (type(value) not in (int, float) or not 0 <= value <= 1):
         raise ValueError
     return value
 
@@ -411,6 +412,9 @@ def complete_report(stage1_bytes: bytes, private_report: Mapping[str, Any]) -> b
     if (not isinstance(private_report, Mapping)
             or private_report.get("schema") != "setec.argument_descriptive_report.v1"):
         raise LabelQCError("unsupported_schema")
+    # An iterator would pass the checks below and then be empty for the calculation.
+    if any(type(private_report.get(key, [])) is not list for key in ("works", "populations")):
+        raise LabelQCError("descriptive_report_malformed")
     try:
         bindings = [{"work_id": work["work_id"], "population_id": work["population_id"],
                      "candidate_sha256": [c["candidate_sha256"] for c in work["candidate_diagnostics"]],
@@ -439,15 +443,15 @@ def _with_sensitivity(stage1: dict[str, Any], stage1_sha256: str,
     for row, described in zip(stage1["populations"], private_report["populations"]):
         works = [w for w in private_report["works"] if w["population_id"] == row["population_id"]]
         disposition = described["applicability_disposition"]
-        if type(described["measures"]) is not dict:
+        if type(described["measures"]) is not dict or set(described["measures"]) != set(MEASURES):
             raise TypeError
-        permitted = {"applicable_for_B1_B2": tuple(described["measures"]),
+        permitted = {"applicable_for_B1_B2": MEASURES,
                      "B2_only": ("argumentation_share",),
                      "insufficiently_specified": (),
                      "requires_separately_versioned_instrument": ()}[disposition]
         populations.append({**row, "applicability_disposition": disposition, "measure_sensitivity": {
             measure: _sensitivity(works, measure) if measure in permitted
-            else {"suppressed_by_disposition": True} for measure in described["measures"]}})
+            else {"suppressed_by_disposition": True} for measure in MEASURES}})
     return _canonical({**stage1, "schema": REPORT_SCHEMA, "stage1_sha256": stage1_sha256,
                        "descriptive_manifest_sha256": private_report["manifest_sha256"],
                        "populations": populations})
