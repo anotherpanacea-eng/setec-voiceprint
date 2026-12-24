@@ -98,7 +98,7 @@ def stub_loader(monkeypatch: pytest.MonkeyPatch):
     and records the device. Returns the list of (model, device) calls."""
     calls: list[tuple[str, object]] = []
 
-    def _fake_load(model, device=None):
+    def _fake_load(model, device=None, **kwargs):
         calls.append((model, device))
         resolved = vf.MODEL_ALIASES.get(model, model)
         return _StubEncoder(model_id=resolved, device=device)

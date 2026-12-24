@@ -1,0 +1,26 @@
+{
+  "arguments": "--manifest pool16.jsonl --json",
+  "tool": "distinct_diversity_audit",
+  "version": "1.0",
+  "task_surface": "set_level_diversity",
+  "available": true,
+  "results_excerpt": {
+    "n_clusters": 16,
+    "n_texts": 16,
+    "distinct_ratio": 1.0
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human determination — distinctness is a property of a partition, not a provenance call. Low distinctness is NOT a model defect: a tight topical prompt, a shared genre/register, or a single source collapses clusters with no model involvement; high distinctness is NOT 'human'. No 'this model is mode-collapsed / lacks diversity' determination, no plagiarism or derivative-work claim. The representative is POSITIONAL (earliest by input order), NOT a 'best' / ranked / selected output — the surface picks no winner and ranks no output. No absolute band is emitted; thresholds are operator-side. The lexical-near-dup number is NOT comparable to the paper's learned-deduper figures. The surface emits no verdict.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The equivalence-cluster partition of the supplied pool under the named lexical near-dup lens: the number of distinct clusters, the cluster-size distribution, one POSITIONAL representative per cluster (the earliest member by input order), and a utility-weighted distinctness at the operator-supplied discount. A descriptive measurement of a PARTITION over a set, oriented distinct_ratio gt = more distinct.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "set_level_diversity"
+  }
+}

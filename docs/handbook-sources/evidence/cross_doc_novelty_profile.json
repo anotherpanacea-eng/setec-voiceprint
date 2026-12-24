@@ -1,0 +1,26 @@
+{
+  "arguments": "--target essay.txt --reference-dir baseline --json",
+  "tool": "cross_doc_novelty_profile",
+  "version": "1.0",
+  "task_surface": "set_level_diversity",
+  "available": true,
+  "results_excerpt": {
+    "n_pool": 8,
+    "per_family_summary.0.abs_z_distribution.p50": 0.9325518490171562,
+    "per_family_summary.0.family": "char_ngrams_3"
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human/authorship determination — a per-feature z-position is a property of the target relative to THIS pool, not a provenance call. Low novelty is not an AI/human/derivative determination: a tight or single-source pool, a shared genre/register, a templated form, or a house style all lower apparent novelty legitimately; high novelty is NOT 'human'. No plagiarism, derivative-work, or copyright claim — this is a stylometric position, not a legal claim. No selection / ranking-as-decision of features or documents (the table is read by a human, never an automated filter; rows are a complete per-axis list, not a pick). No band and no single 'novelty score' is emitted; thresholds are operator-side / PROVISIONAL. The stylometric-lens position is NOT comparable to GENIE's learned task-feature figures, and an LLM-judge novelty tier is refused. The surface emits no verdict.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "the per-feature position of ONE target within a supplied reference pool's distribution, over the fixed reused stdlib stylometry feature families: per named feature a pool mean/SD and a z-position, plus a per-family |z| distribution and the un-pooled target-only features. A descriptive measurement of where the target sits relative to THIS pool.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "set_level_diversity"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "dialogue_voice_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "n_characters": 0
+  },
+  "warnings": [
+    "No named speakers met the turn floor; the divergence matrix is empty. Dialogue may be untagged (see the unattributed bucket) or the manuscript may have too little tagged dialogue."
+  ],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Per-character dialogue-voice profiles (contraction rate, mean turn length + variance, dialogue-tag verb diversity, vocative rate, interruption / trailing-punctuation rate, top function words + discourse markers) and their cross-character divergence within this manuscript, plus a descriptive list of the lowest-divergence character pairs.",
+    "does_not_license": "Author identity, AI provenance, or any writing-quality judgment. The cross-character divergence and the converged-pairs list are DESCRIPTIVE, not a verdict: low divergence between two characters may be intentional (shared milieu, register, or a deliberate chorus) or symptomatic (voice collapse) — the writer's local read decides. No threshold is applied and no flag is raised.",
+    "comparison_set": {
+      "mode": "manuscript_internal",
+      "n_characters_profiled": 0,
+      "n_unattributed_turns": 1,
+      "target_words": 3072
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Speaker attribution is a TAG HEURISTIC only — it matches \"said X\" / \"X asked\" dialogue tags adjacent to a quote. There is no coreference engine. Dialogue with no resolvable tag is bucketed under `<unattributed>` and is NEVER force-attributed to a named character; the unattributed bucket is profiled separately and excluded from the cross-character divergence matrix.",
+      "Divergence is an uncalibrated descriptive distance (mean absolute z-score difference over a shared feature space). No corpus-wide convergence band has shipped — interpret pairwise values in relative terms within this manuscript.",
+      "Dialogue-voice signals are most reliable when each character has many turns; characters below the turn floor are reported but kept out of the divergence matrix."
+    ],
+    "references": [
+      "specs/11-dialogue-voice-audit.md"
+    ]
+  }
+}

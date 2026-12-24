@@ -1,0 +1,15 @@
+{
+  "values": {
+    "claims": [
+      {
+        "claim_span": "We should keep the west branch open on Wednesday nights.",
+        "paragraph_index": 0,
+        "critical_questions": {
+          "warrant": "partial",
+          "backing": "partial",
+          "rebuttal": "absent"
+        }
+      }
+    ]
+  }
+}

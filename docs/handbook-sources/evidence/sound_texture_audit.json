@@ -1,0 +1,33 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "sound_texture_audit",
+  "version": "1.0",
+  "task_surface": "sound_texture",
+  "available": true,
+  "results_excerpt": {
+    "alliteration_pairs_per_1k": 38.086,
+    "assonance_pairs_per_1k": 160.156
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "sound_texture",
+    "licenses": "descriptive sound-texture measurements — alliteration / assonance / consonance adjacency density and a consonant-class (plosive / fricative / sibilant / nasal / liquid / glide) profile — computed via an orthographic-onset proxy.",
+    "does_not_license": "any inference about AI provenance, authorial voice/identity, or writing quality. Sound texture is a craft choice, not an AI signal and not a quality judgment.",
+    "comparison_set": {
+      "mode": "single_document_descriptive"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Orthographic-onset PROXY — it reads sound off spelling, NOT a phonetic transcription; English spelling is an imperfect sound map ('knight', 'psalm').",
+      "Tuned to English orthography; other languages' spelling-to-sound mappings differ.",
+      "Density is heavily register-dependent; descriptive only — no band, no verdict, no threshold."
+    ],
+    "references": [
+      "specs/17-sound-texture-audit.md"
+    ]
+  }
+}

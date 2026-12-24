@@ -37,6 +37,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -130,17 +131,20 @@ def validate_inputs(baseline: Path, draft: Path, out_dir: Path) -> list[Path]:
     return files
 
 
-def prepare(baseline: Path, draft: Path, out_dir: Path) -> list[Path]:
-    """Validate inputs and reserve a NEW output folder. Raises InputError,
-    including for filesystem errors, so nothing runs on bad input."""
+def prepare(baseline: Path, draft: Path, out_dir: Path) -> tuple[Path, Path, Path, int]:
+    """Resolve paths before reserving a new output folder or launching tools."""
     try:
+        baseline = baseline.expanduser().resolve()
+        draft = draft.expanduser().resolve()
+        out_dir = out_dir.expanduser()
         files = validate_inputs(baseline, draft, out_dir)
+        resolved_out = out_dir.resolve()
         # exist_ok=False makes the folder this run's own: a second run
         # racing for the same folder fails here instead of mixing outputs.
         out_dir.mkdir(parents=True, exist_ok=False)
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise InputError(f"cannot use these paths: {exc}") from exc
-    return files
+    return baseline, draft, resolved_out, len(files)
 
 
 # ------------------------------------------------------------ running
@@ -232,6 +236,13 @@ def comparison_status(tool: str, env: dict[str, Any]) -> tuple[bool, str]:
     if env.get("available") is not True:
         return False, str(env.get("reason") or env.get("error")
                            or "the tool did not report the run as available")
+    license_block = _d(env.get("claim_license"))
+    if license_block.get("task_surface", want_surface) != want_surface:
+        return False, "claim_license.task_surface does not match the measure"
+    for field in ("licenses", "does_not_license"):
+        value = license_block.get(field)
+        if not isinstance(value, str) or not value.strip():
+            return False, f"missing or invalid claim_license.{field}"
     res = env.get("results")
     if not isinstance(res, dict):
         return False, "the envelope's results are malformed"
@@ -245,7 +256,10 @@ def comparison_status(tool: str, env: dict[str, Any]) -> tuple[bool, str]:
             return False, "no cosine distribution against the baseline"
         return True, ""
     if tool == DISTANCE:
-        if not _is_number(_d(res.get("overall")).get("weighted_delta")):
+        overall = _d(res.get("overall"))
+        if not _is_number(overall.get("weighted_delta")):
+            if overall.get("band") == "Unavailable" and overall.get("interpretation"):
+                return False, str(overall["interpretation"])
             return False, "no weighted distance against the baseline"
         return True, ""
     if tool == CADENCE:
@@ -300,7 +314,8 @@ def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
                    "average of the per-family Burrows deltas below; larger "
                    f"is farther). Each family counts at most {cap} toward "
                    "this average (families above it are marked \"capped\" "
-                   "below), and families with a delta of 0 are left out of it.")
+                   "below). Measured zeros count. Families without baseline "
+                   "variation are excluded from the average.")
         band, note = ov.get("band"), ov.get("threshold_note")
         if band:
             label = f"- The tool's own provisional label: \"{band}\""
@@ -315,6 +330,11 @@ def _measurements(tool: str, env: dict[str, Any]) -> list[str]:
             for name in sorted(fams):
                 f = _d(fams[name])
                 delta = _fmt(f.get("burrows_delta"))
+                deviations = f.get("top_deviations")
+                if isinstance(deviations, list) and not any(
+                    _d(row).get("z") is not None for row in deviations
+                ):
+                    delta = "n/a (no baseline variation)"
                 if f.get("capped_in_overall") is True:
                     delta += (" (capped at "
                               f"{_fmt(f.get('overall_delta_contribution_cap'))} "
@@ -405,19 +425,23 @@ def render_report(baseline: Path, draft: Path, n_baseline: int,
         L.append("")
         L.append("### What this measure can and cannot say")
         L.append("")
-        L.append(f"- **It reports:** {cl.get('licenses', '(no claim license)')}")
+        if r["available"]:
+            L.append(f"- **It reports:** {cl['licenses']}")
+        else:
+            L.append("- No baseline comparison is licensed for this measure.")
         L.append(f"- **It does not report:** {cl.get('does_not_license', '(no claim license)')}")
         caveats = cl.get("additional_caveats") or []
         for c in caveats if isinstance(caveats, list) else [caveats]:
             L.append(f"- Caveat: {c}")
-        if r.get("explain_problem"):
-            L.append("")
-            L.append(f"The plain-language explanation is missing: {r['explain_problem']}.")
-        elif r.get("explain_text"):
-            L.append("")
-            L.append("### Plain-language explanation (explain.py)")
-            L.append("")
-            L.append(r["explain_text"].strip())
+        if r["available"]:
+            if r.get("explain_problem"):
+                L.append("")
+                L.append(f"The plain-language explanation is missing: {r['explain_problem']}.")
+            elif r.get("explain_text"):
+                L.append("")
+                L.append("### Plain-language explanation (explain.py)")
+                L.append("")
+                L.append(re.sub(r"^(#{1,4}) ", r"##\1 ", r["explain_text"].strip(), flags=re.MULTILINE))
     L.append("")
     L.append("## Limits of this prototype")
     L.append("")
@@ -443,7 +467,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("draft", help="the draft to check (.txt/.md)")
     p.add_argument("--out-dir", required=True, help="output folder; must not exist yet")
     p.add_argument("--device", default=None,
-                   help="device for the LuAR encoder, e.g. cuda:0 (default: backend picks)")
+                   help="device for LuAR, e.g. cuda:0. Use cpu on Apple silicon (MPS unsupported).")
     p.add_argument("--skip-fingerprint", action="store_true",
                    help="run only the two core tools (no LuAR model)")
     return p
@@ -452,16 +476,14 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
-        try:
-            # expanduser raises RuntimeError for an unknown ~user
-            baseline = Path(args.baseline_dir).expanduser()
-            draft = Path(args.draft).expanduser()
-            out_dir = Path(args.out_dir).expanduser()
-        except (RuntimeError, OSError) as exc:
-            raise InputError(f"cannot use these paths: {exc}") from exc
-        files = prepare(baseline, draft, out_dir)
-        # absolute paths, so no path can be read as a child option
-        baseline, draft, out_dir = baseline.resolve(), draft.resolve(), out_dir.resolve()
+        if not args.skip_fingerprint and (args.device or "").strip().lower().split(":")[0] == "mps":
+            raise InputError(
+                "LuAR fails during inference on Apple silicon with MPS. "
+                "Use --device cpu or --skip-fingerprint."
+            )
+        baseline, draft, out_dir, n_files = prepare(
+            Path(args.baseline_dir), Path(args.draft), Path(args.out_dir),
+        )
     except InputError as exc:
         sys.stderr.write(f"vp_offline_prototype: {exc}\n")
         return 2
@@ -497,7 +519,7 @@ def main(argv: list[str] | None = None) -> int:
                     rec["explain_problem"] = "explain.py wrote no text"
         records[tool] = rec
 
-    report = render_report(baseline, draft, len(files), records, skipped)
+    report = render_report(baseline, draft, n_files, records, skipped)
     (out_dir / "report.md").write_text(report, encoding="utf-8")
     run_record = {
         "prototype": "vp_offline_prototype",
@@ -505,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
         "python_version": sys.version.split()[0],
         "offline_env": {k: env.get(k) for k in OFFLINE_ENV},
         "baseline_dir": str(baseline),
-        "n_baseline_files": len(files),
+        "n_baseline_files": n_files,
         "draft": str(draft),
         "skipped": skipped,
         "tools": {

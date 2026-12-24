@@ -1,0 +1,40 @@
+{
+  "arguments": "--target essay.txt --json",
+  "tool": "tocsin_audit",
+  "version": "1.0",
+  "task_surface": "token_cohesiveness",
+  "available": true,
+  "results_excerpt": {
+    "token_cohesiveness": 0.9324665944384254,
+    "cohesiveness_sd": 0.005962658957765386,
+    "n_perturbations": 30
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "token_cohesiveness",
+    "licenses": "the token cohesiveness of the text — how stable its token set is under repeated random token deletion (TOCSIN, arXiv:2409.16914). It reports the scalar token_cohesiveness in [0,1] (1 - mean semantic difference under deletion), its dispersion, and a DESCRIPTIVE band over that value's own axis. In the literature LLM text tends to HIGHER cohesiveness than human text, so the scalar is discrimination evidence on an axis the paper reports as orthogonal to surprisal / curvature. It is a measurement, not a verdict. NOTE the M1 stdlib proxy saturates: at the default deletion_fraction the set-level Jaccard distance is bounded by ~deletion_fraction and is far smaller on real prose (TTR < 1), so the M1 token_cohesiveness sits near 1.0 for most inputs and its default band reaches only 'high_cohesiveness' — the M1 per-input signal is carried mostly by the dispersion (cohesiveness_sd); the lower band arms and a wider-moving scalar require a larger deletion_fraction or the M2 embedding backend.",
+    "does_not_license": "any AI/human authorship verdict, label, or thresholded decision. The surface ships uncalibrated: the band is PROVISIONAL (calibration_status heuristic, calibration_anchor user-baseline-required) and names the MEASURED property (cohesiveness), never the inference target (authorship). There is no is_ai / is_human / classification / prediction / verdict key. The M1 value uses a stdlib token-overlap PROXY for the paper's embedding semantic difference, so values are NOT comparable across semantic-diff backends (M1 proxy != M2 embedding) — semantic_diff_backend and deletion_unit record the regime. Cohesiveness is register- and length-dependent (short / formulaic text inflates apparent stability), so below the length floor the surface warns. It is one axis among many for the multi-signal evidence pack, with the human in the loop; promotion of the band past heuristic goes only through scripts/calibration/ against a labeled corpus, never by tuning on a held-out set.",
+    "comparison_set": {
+      "mode": "single_document_uncalibrated",
+      "semantic_diff_backend": "lexical_overlap_stdlib",
+      "deletion_unit": "word_token"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Uncalibrated — provisional band, no verdict, no shipped operating point (calibration_status heuristic).",
+      "M1 uses a stdlib token-set Jaccard PROXY for the paper's embedding semantic difference; values are comparable only within one semantic_diff backend, not across M1 proxy and M2 embedding.",
+      "M1 deletes word tokens; the paper deletes model sub-word tokens (deletion_unit records which). Direction is preserved; magnitudes differ.",
+      "Cohesiveness is register- and length-dependent; below the length floor (200 words) the surface warns rather than over-claims.",
+      "M1 SATURATION: on the stdlib set-level Jaccard proxy at the default deletion_fraction, token_cohesiveness saturates near 1.0 for real prose (set-distance <= ~deletion_fraction, and TTR < 1 drives it far lower), so the M1 default band reaches only 'high_cohesiveness' — the 'low_cohesiveness'/'indeterminate' arms are reachable only under a larger deletion_fraction or the M2 embedding backend. The M1 scalar's discrimination signal on this axis is carried mostly by its dispersion (cohesiveness_sd), not the near-ceiling point value. Treat the M1 band as a saturation note, not a 3-way classifier.",
+      "When floor(deletion_fraction * target_tokens) == 0 no tokens are deleted; the band reports 'indeterminate' with flag 'no_deletion_degenerate' rather than a vacuous 'high_cohesiveness' (effective_deletions records the count actually deleted)."
+    ],
+    "references": [
+      "Wang, Cheng, et al. 2024, 'Zero-Shot Detection of LLM-Generated Text using Token Cohesiveness' (TOCSIN, arXiv:2409.16914)",
+      "specs/31-tocsin-token-cohesiveness.md"
+    ]
+  }
+}

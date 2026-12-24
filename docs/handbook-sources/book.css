@@ -1,0 +1,31 @@
+:root { color-scheme: light; color: #1b3036; background: #fffdf7; font: 112.5%/1.6 Georgia, serif; }
+body { margin: 0; overflow-wrap: anywhere; }
+main, nav, footer { max-width: 50rem; margin: auto; padding: 1.5rem clamp(1rem, 5vw, 4rem); }
+header { background: #153c42; color: white; }
+nav, footer, label, summary, dt, h2, h3, input { font-family: system-ui, sans-serif; }
+nav { display: flex; gap: .6rem 1.4rem; flex-wrap: wrap; align-items: center; font-size: .9rem; }
+nav a { color: white; }
+nav span { margin-right: auto; color: #b9dad0; }
+a { color: #006259; text-underline-offset: .18em; }
+a:hover, a:focus-visible { color: #ac411c; background: #ffefca; }
+h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; letter-spacing: -.035em; margin: .75em 0 .4em; }
+h2 { font-size: 1.25rem; border-top: 1px solid #bccbc4; padding-top: 1rem; margin: 2rem 0 .6rem; }
+h3 { font-size: 1.05rem; }
+p, li { max-width: 74ch; }
+ul { padding-left: 1.2em; }
+li { margin: .5em 0; }
+code, pre { font-size: .88em; font-family: ui-monospace, monospace; }
+pre, blockquote, .notice { padding: 1rem; background: #eff4ef; margin: 1rem 0; white-space: pre-wrap; }
+blockquote { white-space: normal; }
+.notice, :target:is(section) { background: #fff0d6; border-left: .2em solid #9a5125; padding-left: 1rem; }
+details { margin: .75rem 0; }
+summary { cursor: pointer; color: #006259; }
+dt { font-weight: 600; }
+dd { margin: .25em 0 .5em 1em; }
+table { border-collapse: collapse; display: block; overflow-x: auto; font-size: .9rem; }
+td, th { padding: .45em; border: 1px solid #bccbc4; text-align: left; }
+footer { border-top: 1px solid #bccbc4; font-size: .85rem; }
+input { display: block; padding: .75rem; width: 100%; margin-top: .4em; border: 1px solid #527b77; border-radius: .25em; font-size: 1rem; }
+.directory { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap: .8rem 2rem; }
+.directory span { display: block; font-size: .95rem; }
+.directory a { font: 600 .95rem system-ui, sans-serif; }

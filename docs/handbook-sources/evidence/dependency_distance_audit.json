@@ -1,0 +1,26 @@
+{
+  "arguments": "essay.txt --json",
+  "tool": "dependency_distance_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "adjacent_share": 0.423342,
+    "long_range_share": 0.141014,
+    "long_threshold": 7
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human or authorship verdict; any writing-quality or readability judgment; cross-language comparison (MDD norms are language-specific); a length-controlled reading — MDD and the long-range share covary mechanically with sentence length and genre (mean_sentence_length is co-reported so the confound is visible). The shape moments are descriptive: skewness/excess_kurtosis are NOT a complexity *score* and NOT an AI signal — they are the observed geometry of this document's distance distribution, with no band and no baseline. No verdict; thresholds operator-side / PROVISIONAL.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The distribution of dependency distances of the target — the histogram, the adjacent (d=1) and long-range (d>=threshold) shares, and the SHAPE descriptors of the pooled per-link distribution (variance/sd, Fisher-Pearson skewness g1, excess kurtosis g2, and the p50/p90/p99/max tail quantiles) — plus the per-sentence MDD mean/SD reused from mdd_stats. A descriptive syntactic-complexity profile, reported as values with no band.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}

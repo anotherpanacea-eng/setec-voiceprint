@@ -1,0 +1,26 @@
+{
+  "arguments": "--manifest pool16.jsonl --json",
+  "tool": "homogeneity_audit",
+  "version": "1.0",
+  "task_surface": "set_level_diversity",
+  "available": true,
+  "results_excerpt": {
+    "n_texts": 16,
+    "mean_pairwise_cosine": 0.968575,
+    "effective_modes": 6.819878
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any AI/human determination — homogeneity is a property of a distribution, not a provenance call. High homogeneity is NOT 'AI': a tight topical prompt, a shared genre/register, or a single source forces a tight pool with no AI involvement; low homogeneity is NOT 'human'. The single-doc proximity is NOT an identity or authenticity claim. No absolute band is emitted; thresholds are operator-side. The local-stylometric number is NOT comparable to the paper's semantic-lens (text-embedding-3-small) number — it is a different lens answering a style, not a content, question. The surface emits no verdict.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "The pairwise-cosine distribution + the effective number of modes of the supplied POOL under the named lens (pool mode), or the cosine of the target to the operator-supplied centroid under the named lens (single-doc proximity mode). A descriptive measurement of a DISTRIBUTION over a set, oriented mean_pairwise_cosine gt = more homogeneous.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "set_level_diversity"
+  }
+}

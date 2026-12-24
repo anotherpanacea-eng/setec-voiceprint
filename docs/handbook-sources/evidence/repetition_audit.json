@@ -1,0 +1,33 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "repetition_audit",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "candidates.0.word": "executive",
+    "candidates.0.count": 29,
+    "candidates.0.ratio": 81.0
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Vocabulary over-representation report against an external baseline corpus. Names words whose density in the target exceeds the baseline by the configured ratio, filtered for minimum count and cluster-window evidence.",
+    "does_not_license": "An authorship verdict. Habit-vocabulary and over-representation can come from topic, register, genre convention, character names, setting props, or deliberate craft choice. The audit makes habit-words visible; the writer decides whether each is earned.",
+    "comparison_set": {
+      "target_words": 3072,
+      "baseline_tokens": 17167,
+      "n_candidates": 89
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Baseline coverage matters. A small or topic-mismatched baseline inflates the target's ratios; a register-matched baseline is the right comparison set.",
+      "Skipped baseline files mean their tokens are absent — inflates ratios. The script logs skipped files to stderr; the warnings field carries the count."
+    ],
+    "references": []
+  }
+}

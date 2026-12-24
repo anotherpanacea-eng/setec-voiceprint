@@ -85,16 +85,18 @@
 # Transformers — HuggingFace's causal-LM loading + tokenizer +
 # inference primitives. Pin range bounds breaking-change windows:
 # the 4.40 floor catches the `AutoModelForCausalLM` API shape the
-# backend relies on; the <5 ceiling avoids the major-bump that
-# Transformers maintainers have signaled (no firm timeline as of
-# 2026-05).
-transformers>=4.40,<5
+# backend relies on. 5.x is allowed since 2026-12-15: native-Windows
+# ROCm torch lacks torch.distributed, which 4.x imports and 5.x does
+# not, and on Apple silicon 5.27.1 reproduced 4.55.4's LuAR, surprisal
+# and LAPD outputs exactly (CPU LAPD on Code-PC was bit-identical too).
+transformers>=4.40,<6
 
 # Tokenizers — fast tokenizer backend transformers depends on but
 # does not always pin. Listed explicitly so a stale transformers
 # build doesn't pull a tokenizers version that no longer carries
 # the SentencePiece / BPE tokenizers the §6.4 candidates use.
-tokenizers>=0.20,<0.22
+# transformers 5.x needs tokenizers 0.22 or later.
+tokenizers>=0.20,<0.24
 
 # PyTorch — the inference engine itself. Wheel must be installed
 # BEFORE this file via the platform-specific index above. Pin range

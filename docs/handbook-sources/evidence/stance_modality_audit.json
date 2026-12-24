@@ -1,0 +1,40 @@
+{
+  "arguments": "essay.txt --baseline-dir baseline --json",
+  "tool": "stance_modality_audit",
+  "version": "1.0",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "category_counts": {
+      "deontic_modality": 23,
+      "epistemic_modality": 30,
+      "hedge": 0,
+      "booster": 3,
+      "evidential": 1,
+      "first_person_stance": 0,
+      "refusal": 0
+    },
+    "total_marker_density_per_1k": 18.537
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "voice_coherence",
+    "licenses": "Stance / modality / epistemic-posture profile of the input: per-category marker densities (deontic, epistemic, hedge, booster, evidential, first-person, refusal), stance entropy, hedge-booster equilibrium. Surfaces *what kind* of epistemic stance the writer takes, including patterns characteristic of institutional rewriting and AI editing.",
+    "does_not_license": "An AI-provenance verdict. Heavy boosting / low refusal is characteristic of marketing / persuasive prose; high deontic / refusal density is characteristic of legal / policy writing; AI editing has no monopoly on any of these patterns. The differential diagnosis of cause is the confounder audit's job.",
+    "comparison_set": {
+      "n_words": 3075,
+      "band": "Heavily stance-shifted"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Marker patterns are case-insensitive English regexes. Idiomatic expressions of stance (irony, contextual modality) won't be caught. The audit measures explicit stance vocabulary, not stance.",
+      "Heuristic thresholds (band call) are calibration-pending; treat the band as a cue, not a verdict.",
+      "Modality is genre-bound: legal prose has high deontic density by convention; academic prose has high evidential density by convention. Read alongside register match."
+    ],
+    "references": []
+  }
+}

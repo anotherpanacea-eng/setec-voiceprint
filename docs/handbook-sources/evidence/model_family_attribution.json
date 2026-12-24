@@ -1,0 +1,48 @@
+{
+  "arguments": "--target essay.txt --reference-dir collections --json",
+  "tool": "model_family_attribution",
+  "version": "1.0",
+  "task_surface": "model_family_attribution",
+  "available": true,
+  "results_excerpt": {
+    "attribution_available": true,
+    "family_ranking": [
+      {
+        "distance": 0.714915,
+        "family": "background",
+        "n_docs": 8,
+        "similarity": 0.583119,
+        "within_scatter": 1.674926
+      },
+      {
+        "distance": 1.873565,
+        "family": "baseline",
+        "n_docs": 8,
+        "similarity": 0.348,
+        "within_scatter": 1.301951
+      }
+    ]
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [
+      "Abstention-first: attribution_available is False by default — it is True only when every gate (>=2 families, min docs/family, relative-OOD, top-2 margin, human-not-top) passes.",
+      "The relative-OOD gate uses each family's OWN within-scatter, not a fixed floor, so it can tell 'true source absent' from 'register mismatch' rather than always picking a nearest centroid."
+    ],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any 'produced by <family>' attribution verdict — this is a similarity ranking, not a source determination. Any AI-vs-human ruling — a high `human` similarity is not a human certificate, and `human` may never be the reported top. Any calibrated probability or normalized posterior — the similarities are raw and un-normalized; nothing sums to 1 over families. Naming a family ABSENT from the supplied references — the surface names only supplied families and never invents one. This is weak, low-dimensional evidence (~5 features over operator corpora); thresholds are PROVISIONAL and the surface ships uncalibrated, emitting no verdict.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "A raw, abstention-gated per-family similarity RANKING of the target against operator-supplied reference corpora, over standardized named stylometric features — weak, low-dimensional advisory evidence about which supplied family the target reads most like.",
+    "references": [
+      "arXiv:2410.16107 (Biber-feature separation of LLM families)",
+      "arXiv:2309.13322 (From Text to Source — the attribution task)",
+      "arXiv:2504.11369 (OpenTuringBench — open-set / OOD framing)"
+    ],
+    "register_match": [],
+    "task_surface": "model_family_attribution"
+  },
+  "demonstration": "Two essay collections stand in for model families. The ranking says nothing about models."
+}

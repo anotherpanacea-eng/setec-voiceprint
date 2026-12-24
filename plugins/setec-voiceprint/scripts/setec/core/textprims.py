@@ -148,6 +148,66 @@ def number_paragraphs(paragraphs: list[str]) -> str:
     return "\n\n".join(f"[{i}] {p}" for i, p in enumerate(paragraphs))
 
 
+# Paragraph windows of semantic_trajectory_audit's `paragraph` strategy, shared
+# with the book-scale paragraph lens. A paragraph shorter than MIN_PARA_TOKENS
+# is glued onto its neighbor (avoids noisy embeddings from single-line dialogue
+# tags or chapter headings). MAX_PARA_TOKENS caps a long paragraph by splitting
+# at sentence boundaries so window-to-window embedding-mass stays comparable.
+MIN_PARA_TOKENS = 25
+MAX_PARA_TOKENS = 600
+
+
+def _approx_token_count(text: str) -> int:
+    """Whitespace-token approximation; the paragraph sizing thresholds are
+    heuristic, so no tokenizer is needed on the windowing path."""
+    return len(text.split())
+
+
+def split_paragraphs_trajectory(text: str) -> list[str]:
+    """Split on blank lines, then coalesce short paragraphs into
+    their neighbors and split overly long ones at sentence
+    boundaries."""
+    raw = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    if not raw:
+        return []
+    # Coalesce short paragraphs forward.
+    coalesced: list[str] = []
+    buf = ""
+    for p in raw:
+        candidate = (buf + "\n\n" + p).strip() if buf else p
+        if _approx_token_count(candidate) < MIN_PARA_TOKENS:
+            buf = candidate
+            continue
+        coalesced.append(candidate)
+        buf = ""
+    if buf:
+        if coalesced:
+            coalesced[-1] = (coalesced[-1] + "\n\n" + buf).strip()
+        else:
+            coalesced.append(buf)
+    # Split overly long paragraphs at sentence boundaries.
+    final: list[str] = []
+    for p in coalesced:
+        if _approx_token_count(p) <= MAX_PARA_TOKENS:
+            final.append(p)
+            continue
+        # Sentence-split and accumulate up to MAX_PARA_TOKENS.
+        sents = re.split(r"(?<=[.!?])\s+", p)
+        cur = ""
+        for s in sents:
+            if not s.strip():
+                continue
+            candidate = (cur + " " + s).strip() if cur else s
+            if _approx_token_count(candidate) > MAX_PARA_TOKENS and cur:
+                final.append(cur)
+                cur = s
+            else:
+                cur = candidate
+        if cur:
+            final.append(cur)
+    return final
+
+
 # The one owner module of each shared text primitive. Each is importable from
 # here; those owned elsewhere load lazily on first use, so importing this
 # module stays light. Behavior is pinned by
@@ -175,6 +235,7 @@ PRIMITIVES = _MappingProxyType({
     "_tokens": "setec.core.verbatim_cover",
     "_content_fingerprint": "setec.core.verbatim_cover",
     "split_paragraphs_blanklines": "setec.core.textprims",
+    "split_paragraphs_trajectory": "setec.core.textprims",
     "split_paragraphs": "setec.core.paragraph_parser",
     "split_sentences": "setec.core.paragraph_parser",
     "_analysis": "setec.preflight.common",

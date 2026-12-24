@@ -179,7 +179,7 @@ def audit_punctuation_cadence(text: str) -> dict[str, Any]:
         }
     else:
         sentence_final_distribution = {
-            "period": 1.0, "question": 0.0, "exclamation": 0.0,
+            "period": 0.0, "question": 0.0, "exclamation": 0.0,
         }
 
     # Interruption grammar.
@@ -231,8 +231,8 @@ def audit_punctuation_cadence(text: str) -> dict[str, Any]:
             raw_counts["comma"] + n_period
         ) / internal_marks
     else:
-        comma_period_share = 1.0
-    if comma_period_share >= 0.95:
+        comma_period_share = None
+    if comma_period_share is not None and comma_period_share >= 0.95:
         flagged_signals.append("comma_period_dominance")
 
     # Semicolon suppression: < 0.3 / 1k is low for prose-of-record
@@ -299,7 +299,7 @@ def audit_punctuation_cadence(text: str) -> dict[str, Any]:
         "sentence_final_distribution": sentence_final_distribution,
         "interruption_grammar": interruption_grammar,
         "punctuation_bigrams": dict(bigram_counts.most_common(20)),
-        "comma_period_share": round(comma_period_share, 3),
+        "comma_period_share": round(comma_period_share, 3) if comma_period_share is not None else None,
         "compression": {
             "band": band,
             "compression_fraction": round(compression_fraction, 3),
@@ -413,8 +413,9 @@ def audit_baseline_punctuation(
             pooled_densities.setdefault(k, []).append(v)
         for k, v in a["interruption_grammar"].items():
             pooled_interruption.setdefault(k, []).append(v)
-        for k, v in a["sentence_final_distribution"].items():
-            pooled_finals.setdefault(k, []).append(v)
+        if a["n_sentence_final"]:
+            for k, v in a["sentence_final_distribution"].items():
+                pooled_finals.setdefault(k, []).append(v)
 
     def _mean_sd(vs: list[float]) -> dict[str, float]:
         if not vs:
@@ -473,12 +474,17 @@ def compare_to_baseline(
 
     # Manhattan distance between target and baseline mean punctuation
     # distributions (densities-per-1k normalized by total).
-    target_total = sum(target["densities_per_1k"].values()) or 1.0
+    target_total = sum(target["densities_per_1k"].values())
     base_means = {
         k: bucket.get("mean", 0.0)
         for k, bucket in baseline_block["aggregate_densities"].items()
     }
-    base_total = sum(base_means.values()) or 1.0
+    base_total = sum(base_means.values())
+    if not target_total or not base_total:
+        return {
+            "available": False,
+            "reason": "The target or baseline has no marks counted by the punctuation distribution.",
+        }
     keys = set(target["densities_per_1k"]) | set(base_means)
     distance = sum(
         abs(
@@ -626,6 +632,7 @@ def render_report(
     densities = audit["densities_per_1k"]
     interruption = audit["interruption_grammar"]
     finals = audit["sentence_final_distribution"]
+    share = audit["comma_period_share"]
     lines: list[str] = [
         "# Punctuation cadence audit",
         "",
@@ -638,7 +645,7 @@ def render_report(
         f"{c['n_flagged']}/{c['n_signals']} signals fired)",
         "",
         f"**Comma + period share of internal marks:** "
-        f"{audit['comma_period_share']:.1%}",
+        + (f"{share:.1%}" if share is not None else "n/a (no internal marks)"),
         "",
         "## Per-mark densities (per 1,000 words)",
         "",
@@ -670,11 +677,14 @@ def render_report(
 
     lines.append("## Sentence-final distribution")
     lines.append("")
-    lines.append(
-        f"- Period: {finals['period']:.1%}  "
-        f"Question: {finals['question']:.1%}  "
-        f"Exclamation: {finals['exclamation']:.1%}"
-    )
+    if audit["n_sentence_final"]:
+        lines.append(
+            f"- Period: {finals['period']:.1%}  "
+            f"Question: {finals['question']:.1%}  "
+            f"Exclamation: {finals['exclamation']:.1%}"
+        )
+    else:
+        lines.append("No sentence-final marks observed.")
     lines.append("")
 
     lines.append("## Interruption grammar")
@@ -714,7 +724,10 @@ def render_report(
             lines.append(f"| `{bg}` | {cnt} |")
         lines.append("")
 
-    if baseline_comparison and baseline_comparison.get("available"):
+    if baseline_comparison and not baseline_comparison.get("available"):
+        lines.append(f"Baseline comparison unavailable. {baseline_comparison['reason']}")
+        lines.append("")
+    elif baseline_comparison:
         lines.append("## Baseline comparison")
         lines.append("")
         lines.append(

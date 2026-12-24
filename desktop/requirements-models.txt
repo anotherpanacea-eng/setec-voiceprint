@@ -1,0 +1,5 @@
+# Model checks embedded in the desktop runtime (owner decision 2026-12-13):
+# surprisal_audit and lapd_audit need the surprisal tier, and the LuAR-MUD
+# remote code imports einops.
+-r ../plugins/setec-voiceprint/requirements-surprisal.txt
+einops>=0.7

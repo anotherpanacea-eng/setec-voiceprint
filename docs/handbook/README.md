@@ -1,8 +1,8 @@
 # Voiceprint offline handbook (draft sources)
 
-The Markdown sources for the stylometry handbook planned in `specs/vp-offline-handbook.md` (card VP-HBK-1). Each tool gets one entry on that spec's nine-section template. A later build step renders the entries into offline HTML for the app.
+This folder holds the two pilot entries, their worked examples and five concept chapters for the [offline handbook](../../specs/vp-offline-handbook.md) (VP-HBK-1).
 
-**Status:** draft. Two alpha entries and five concepts pages exist; the generator, search index and coverage check don't yet. `BUILD-PLAN.md` explains what was built, the gaps still open and the discrepancies found.
+The handbook is a draft. `tools/build_handbook.py` combines these pages with the [additional sources](../handbook-sources/README.md) to generate offline HTML and a local search index. `tools/check_docs_freshness.py` checks entry coverage and validates supplied run records. See the [build instructions](../handbook-sources/README.md#read-it) and the [original pilot plan](BUILD-PLAN.md).
 
 | Entry | Capability | Worked example |
 |---|---|---|

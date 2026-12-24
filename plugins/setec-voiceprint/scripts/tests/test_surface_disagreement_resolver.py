@@ -91,6 +91,10 @@ class TestVoiceDriftReader:
             r = sdr._read_voice_drift_level({"overall": {"band": band}})
             assert r == expected, f"{band!r} → {r!r}, want {expected}"
 
+    def test_no_estimable_baseline_variance_is_unknown(self):
+        result = {"overall": {"band": "Unavailable", "weighted_delta": None}}
+        assert sdr._read_voice_drift_level(result) == "unknown"
+
     def test_weighted_delta_fallback_when_band_missing(self):
         # Band absent but weighted_delta present → fall back to
         # the same thresholds voice_distance_band uses.

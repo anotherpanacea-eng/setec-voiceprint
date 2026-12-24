@@ -1,0 +1,12 @@
+{
+  "values": {
+    "flags": [
+      {
+        "candidate_type": "faulty_generalization",
+        "paragraph_index": 1,
+        "span_text": "One reader stopped by last Wednesday, so everyone in town will use the extra hours.",
+        "reconstruction": "One visit is offered as evidence of universal demand."
+      }
+    ]
+  }
+}

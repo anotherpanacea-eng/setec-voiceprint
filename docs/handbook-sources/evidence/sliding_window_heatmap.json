@@ -1,0 +1,41 @@
+{
+  "arguments": "--in windows.json --json-out sliding_window_heatmap.json --out heat.md --allow-public-output",
+  "tool": "sliding_window_heatmap",
+  "version": "1.0",
+  "task_surface": "smoothing_diagnosis",
+  "available": true,
+  "results_excerpt": {
+    "n_windows": 6,
+    "window_size": 600,
+    "stride": 600,
+    "compression_fractions": [
+      0.19,
+      0.095,
+      0.19,
+      0.095,
+      0.19,
+      0.095
+    ]
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "smoothing_diagnosis",
+    "licenses": "Sliding-window heatmap representation of variance_audit output. Reports per-window compression-band labels, fraction series, hot-zone boundaries with dominant signals, and a signal-grid matrix (which signals fired in which windows).",
+    "does_not_license": "An authorship verdict. The heatmap reports where compression signals fire across a document; it does not license claims about who wrote the document or whether AI was involved. Hot-zone localization is evidence for further investigation, not a per-zone AI-vs-human determination.",
+    "comparison_set": {
+      "n_windows": 6,
+      "window_size": 600,
+      "stride": 600,
+      "n_hot_zones": 3
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Heatmap is a visualization of variance_audit sliding-window output; it inherits variance_audit's heuristic-tier calibration. Treat band labels as operator cues, not load-bearing verdicts."
+    ],
+    "references": []
+  }
+}
