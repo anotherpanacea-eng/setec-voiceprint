@@ -20,7 +20,7 @@ The builder validates a graph of nine record kinds plus opaque supporting artifa
 ## What changed from the reviewed draft
 
 1. **The failure record is typed.** The draft's `{"provider_failure": code}` could also be a model's own reply. The record now carries `schema: setec.argument_pilot_transport_failure.v1`, and `parse_labeler_response` takes a required `transport_failure` argument that says who wrote the bytes. This is the change the pilot protocol's §17 asks for; its §8 still shows the draft's shape.
-2. **Context evidence is a record, not free bytes.** `make_context_evidence` writes every field the protocol's §8 lists and computes the fit result. `make_label_run` refuses evidence that does not fit or was made for another labeler, template, settings or block map.
+2. **Context evidence is a record, not free bytes.** `make_context_evidence` writes every field the protocol's §8 lists and computes the fit result. `make_label_run` computes the fit again from the four counts and refuses evidence that does not fit, says otherwise, or was made for another labeler, template, settings or block map.
 3. **The parser identity is not an argument.** `make_protocol` always binds this module's identity, from `make_parser_identity`.
 4. **Repeated JSON keys are malformed.** The draft's table did not say. Neither value is picked.
 5. **A label run is parsed twice.** `make_label_run` takes the block map, parses the raw response again, and refuses a candidate or diagnostics that response does not produce. Pieces of two attempts cannot be bound as one run. One case rests on the operator's word: if a model's reply were byte for byte a failure record, the bytes alone could not say whether a reply arrived, so the diagnostics decide.
@@ -49,7 +49,7 @@ Keys and types: #438 and the builder's `_record` strings at `cc8371a6`. Argument
 | `make_source_review(source_bytes, block_map_bytes, *, work_id, reviewer_id, reviewed_at, evidence_bytes) -> bytes` | `setec.argument_source_review.v1` with the two fixed dispositions | `source_sha256`, `block_map_sha256` |
 | `make_cohort(*, cohort_id, frozen_at, populations: list[str], works: list[dict], source_reviews: list[bytes]) -> bytes` | `setec.argument_report_cohort.v1` | per work: `source_sha256`, `block_map_sha256`, `source_review_sha256` from its review |
 | `make_protocol(*, protocol_id, frozen_at, rubric_bytes, adjudication_rule_bytes, applicability_form_bytes, adjudicator_id, applicability_reviewer_id, labelers: list[dict], independence_basis, independence_note) -> bytes` | `setec.argument_report_protocol.v1` | artifact hashes; `parser_identity_sha256` is this module's |
-| `make_label_run(cohort_bytes, protocol_bytes, candidate_bytes, *, run_id, work_id, labeler_id, context_checked_at, started_at, completed_at, block_map_bytes, rendered_prompt_bytes, raw_response_bytes, parse_diagnostics_bytes, context_evidence_bytes) -> bytes` | `setec.argument_label_run.v1` | `cohort_sha256`, `protocol_sha256`, the work's `source_sha256` and `block_map_sha256` from the cohort, `parser_identity_sha256` from the protocol's labeler entry |
+| `make_label_run(cohort_bytes, protocol_bytes, candidate_bytes, *, run_id, work_id, labeler_id, context_checked_at, started_at, completed_at, source_bytes, block_map_bytes, prompt_template_bytes, rendered_prompt_bytes, raw_response_bytes, parse_diagnostics_bytes, context_evidence_bytes) -> bytes` | `setec.argument_label_run.v1` | `cohort_sha256`, `protocol_sha256`, the work's `source_sha256` and `block_map_sha256` from the cohort, `parser_identity_sha256` from the protocol's labeler entry |
 | `make_adjudication(cohort_bytes, protocol_bytes, label_runs: list[bytes], *, adjudication_id, work_id, completed_at, entries: list[dict]) -> tuple[bytes, bytes]` | (adjudication, final annotation candidate) | `adjudicator_id` from the protocol; run hashes ordered by the protocol's `labelers` |
 | `make_applicability(cohort_bytes, protocol_bytes, adjudications: list[bytes], *, population_id, completed_at, disposition, reasons: str) -> bytes` | `setec.argument_applicability.v1` | `reviewer_id` from the protocol's `applicability_reviewer_id` |
 | `make_report_input(cohort_bytes, protocol_bytes, adjudications: list[bytes], applicabilities: list[bytes]) -> bytes` | `setec.argument_descriptive_report_input.v1` | everything, in cohort order |
@@ -104,7 +104,7 @@ The adjudicator may not carry `missing_or_malformed` or `provider_failure` into 
 
 ### Supporting artifacts
 
-The builder checks these only for presence, non-empty bytes and hash; it cannot judge their content. `make_label_run` also checks that the diagnostics and candidate are what the raw response parses to, and that the context evidence belongs to this run and fits.
+The builder checks these only for presence, non-empty bytes and hash; it cannot judge their content. `make_label_run` also checks that the diagnostics and candidate are what the raw response parses to, that the rendered prompt is byte for byte what the frozen template gives for this work, and that the context evidence belongs to this run and fits.
 
 | Artifact | Pilot content (#438 lists) |
 |---|---|
@@ -134,7 +134,7 @@ File `plugins/setec-voiceprint/scripts/tests/test_argument_pilot_producers.py`, 
 5. **Transport failure.** Every field `provider_failure`; the graph still builds. A model reply that copies the record is not a provider failure, and a label reply passed as a failure record is refused.
 6. **Adjudication.** A pending entry stays `adjudication_pending` in the final annotation. An abstained role with an assigned mode passes the builder and counts toward mode coverage only (#438 acceptance 3). An entry carrying `missing_or_malformed` is refused by the producer. `annotator_run_id` equals `adjudication_id`.
 7. **Copied fields.** `adjudicator_id` and the applicability `reviewer_id` come from the protocol; `parser_identity_sha256` in a label run comes from the protocol's labeler entry; `make_cohort` refuses duplicate `duplicate_family_id`s and source-plus-version pairs before the builder sees them.
-8. **Timestamps.** A `+00:00` timestamp is refused by the producer.
+8. **Timestamps.** A `+00:00` timestamp, or a lowercase `t` or `z`, is refused by the producer.
 9. **Determinism.** Same inputs give byte-identical output.
 10. **Run binding.** A label run is refused when its raw response comes from another attempt than its labels, when the check does not fit, at each limit's edge, or was made for another template or settings.
 11. **No regression and packaging.** `test_argument_annotation_contract.py`, `test_argument_descriptive_report.py` and `test_argument_judge.py` pass unchanged; `tools/check_layering.py` passes (the module is L1 and imports only L0 and L1); no flat launcher is added under `scripts/`; the module imports with only the standard library present (#438's packaging acceptance).

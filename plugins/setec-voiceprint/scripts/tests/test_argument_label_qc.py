@@ -136,6 +136,37 @@ def test_stage_two_refuses_a_report_built_from_other_annotations(graph):
     refuses("unsupported_schema", qc.complete_report, graph["stage1"], None)
 
 
+def test_stage_two_refuses_populations_that_do_not_line_up_with_stage_one(graph):
+    def edited(change):
+        report = copy.deepcopy(graph["private_report"])
+        change(report["populations"], report["works"])
+        return report
+
+    def move(_populations, works):
+        works[0]["population_id"], works[-1]["population_id"] = (
+            works[-1]["population_id"], works[0]["population_id"])
+
+    for change in (lambda p, _: p.insert(0, p.pop()), lambda p, _: p.pop(),
+                   lambda p, _: p.append(p[0]), move):
+        refuses("descriptive_report_mismatch", qc.complete_report, graph["stage1"], edited(change))
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r["populations"][0].pop("applicability_disposition"),
+    lambda r: r["populations"][0].update(applicability_disposition="unheard_of"),
+    lambda r: r["populations"][0].pop("measures"),
+    lambda r: r["populations"][0].update(measures=None),
+    lambda r: r["works"][0]["final_measures"].pop("argumentation_share"),
+    lambda r: r["works"][0]["candidate_diagnostics"][0].pop("measures"),
+    lambda r: r["works"][0]["final_measures"]["argumentation_share"].update(value="0.5"),
+    lambda r: r.pop("manifest_sha256"),
+])
+def test_stage_two_refuses_a_malformed_report_with_a_code(graph, change):
+    report = copy.deepcopy(graph["private_report"])
+    change(report)
+    refuses("descriptive_report_malformed", qc.complete_report, graph["stage1"], report)
+
+
 def test_stage_two_spread_is_the_gap_between_the_two_labelers(graph):
     # In the first scripted work, A calls 8 of 14 units argumentation and B calls 9.
     row = json.loads(graph["report"])["populations"][0]["measure_sensitivity"]["argumentation_share"]

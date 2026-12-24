@@ -54,8 +54,9 @@ hold counts only and never repeat what a model wrote.
 - `ProducerError` carries a reason code and at most an ordinal, never input text.
 - Timestamps must look like `2026-01-31T09:00:00Z`. The builder, not this module, checks that
   records happened in the right order.
-- `make_label_run` parses the raw response again and refuses labels it does not produce. It also
-  refuses a context check that does not fit, or that was made for another
+- `make_label_run` parses the raw response again and refuses labels it does not produce. It
+  renders the prompt again from the source, block map and frozen template, and refuses any other
+  prompt. It also refuses a context check whose counts do not fit, or that was made for another
   labeler, template, settings or work. The token counts themselves are the operator's.
 - `make_adjudication` cannot see the block map, so the builder is what refuses entries that skip a
   paragraph.

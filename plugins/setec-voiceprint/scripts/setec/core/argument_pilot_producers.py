@@ -100,8 +100,8 @@ def _enum(value: Any, allowed: tuple[str, ...]) -> str:
 
 
 def _time(value: Any) -> str:
-    # strptime alone accepts unpadded fields, so the length is checked too.
-    if type(value) is not str or len(value) != 20:
+    # strptime alone accepts unpadded fields and a lowercase t or z, which the builder refuses.
+    if type(value) is not str or len(value) != 20 or value[10] != "T" or value[19] != "Z":
         raise ProducerError("invalid_timestamp")
     try:
         datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
@@ -211,6 +211,15 @@ def render_prompt(source_bytes: bytes, block_map_bytes: bytes, template_bytes: b
     return (before + "\n\n".join(parts) + after).encode("utf-8")
 
 
+def _fits(context_limit_tokens: Any, prompt_tokens: Any, max_output_tokens: Any,
+          answer_estimate_tokens: Any) -> bool:
+    counts = (context_limit_tokens, prompt_tokens, max_output_tokens, answer_estimate_tokens)
+    if any(type(count) is not int or count <= 0 for count in counts):
+        raise ProducerError("invalid_token_count")
+    return (prompt_tokens + max_output_tokens <= context_limit_tokens
+            and max_output_tokens >= 2 * answer_estimate_tokens)
+
+
 def make_context_evidence(*, labeler_id: str, template_bytes: bytes, settings_bytes: bytes,
                           block_map_bytes: bytes, context_limit_tokens: int, prompt_tokens: int,
                           max_output_tokens: int, answer_estimate_tokens: int) -> bytes:
@@ -220,11 +229,7 @@ def make_context_evidence(*, labeler_id: str, template_bytes: bytes, settings_by
     the allowance is at least twice the estimated size of a complete answer.
     """
     _record(block_map_bytes, BLOCK_MAP_SCHEMA)
-    counts = (context_limit_tokens, prompt_tokens, max_output_tokens, answer_estimate_tokens)
-    if any(type(count) is not int or count <= 0 for count in counts):
-        raise ProducerError("invalid_token_count")
-    fits = (prompt_tokens + max_output_tokens <= context_limit_tokens
-            and max_output_tokens >= 2 * answer_estimate_tokens)
+    fits = _fits(context_limit_tokens, prompt_tokens, max_output_tokens, answer_estimate_tokens)
     return _canonical({"schema": CONTEXT_SCHEMA, "labeler_id": _text(labeler_id),
                        "prompt_template_sha256": _opaque(template_bytes),
                        "settings_sha256": _opaque(settings_bytes),
@@ -457,11 +462,13 @@ def _bound(record: dict[str, Any], hashes: dict[str, str]) -> dict[str, Any]:
 
 def make_label_run(cohort_bytes: bytes, protocol_bytes: bytes, candidate_bytes: bytes, *,
                    run_id: str, work_id: str, labeler_id: str, context_checked_at: str,
-                   started_at: str, completed_at: str, block_map_bytes: bytes,
+                   started_at: str, completed_at: str, source_bytes: bytes,
+                   block_map_bytes: bytes, prompt_template_bytes: bytes,
                    rendered_prompt_bytes: bytes, raw_response_bytes: bytes,
                    parse_diagnostics_bytes: bytes, context_evidence_bytes: bytes) -> bytes:
-    """Bind one run. The raw response is parsed again, so the candidate and
-    diagnostics must be exactly what that response produces.
+    """Bind one run. The prompt is rendered and the raw response parsed again, so
+    the prompt, candidate and diagnostics must be exactly what this work, the
+    frozen template and that response produce. The context fit is computed again too.
     """
     cohort, protocol, hashes = _frozen(cohort_bytes, protocol_bytes)
     work = _work(cohort, work_id)
@@ -470,6 +477,12 @@ def make_label_run(cohort_bytes: bytes, protocol_bytes: bytes, candidate_bytes: 
         raise ProducerError("unknown_labeler")
     if _sha(_bytes(block_map_bytes)) != work["block_map_sha256"]:
         raise ProducerError("block_map_mismatch")
+    if _sha(_bytes(source_bytes)) != work["source_sha256"]:
+        raise ProducerError("source_mismatch")
+    if _sha(_bytes(prompt_template_bytes)) != labeler["prompt_template_sha256"]:
+        raise ProducerError("prompt_template_mismatch")
+    if render_prompt(source_bytes, block_map_bytes, prompt_template_bytes) != rendered_prompt_bytes:
+        raise ProducerError("rendered_prompt_mismatch")
     diagnostics = _record(parse_diagnostics_bytes, DIAGNOSTICS_SCHEMA)
     parsed = parse_labeler_response(
         block_map_bytes, raw_response_bytes, run_id,
@@ -482,7 +495,11 @@ def make_label_run(cohort_bytes: bytes, protocol_bytes: bytes, candidate_bytes: 
             or any(context[key] != labeler[key]
                    for key in ("prompt_template_sha256", "settings_sha256"))):
         raise ProducerError("context_evidence_mismatch")
-    if context["fits"] is not True:
+    fits = _fits(*(context.get(key) for key in ("context_limit_tokens", "prompt_tokens",
+                                                "max_output_tokens", "answer_estimate_tokens")))
+    if context.get("fits") is not fits:
+        raise ProducerError("context_evidence_mismatch")
+    if not fits:
         raise ProducerError("context_does_not_fit")
     return _canonical({"schema": _RUN_SCHEMA, "run_id": run_id, "work_id": work_id, **hashes,
                        "labeler_id": labeler_id, "context_checked_at": _time(context_checked_at),

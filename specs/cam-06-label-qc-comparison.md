@@ -56,7 +56,7 @@ A labeler annotation with a pending field, or a final annotation that carries a 
 
 ### Stage 2
 
-Stage 2 copies stage 1 and adds each population's disposition and, for each measure the disposition permits, the per-work values from labeler A, labeler B and the final annotation, the gap between the labelers, its median and maximum, and the range of the final values across works. Suppressed measures say `suppressed_by_disposition`. It refuses a descriptive report built from other annotations or another freeze.
+Stage 2 copies stage 1 and adds each population's disposition and, for each measure the disposition permits, the per-work values from labeler A, labeler B and the final annotation, the gap between the labelers, its median and maximum, and the range of the final values across works. Suppressed measures say `suppressed_by_disposition`. It refuses a descriptive report built from other annotations or another freeze, one whose populations are missing, repeated, reordered or hold other works (`descriptive_report_mismatch`), and one that lacks a field used here (`descriptive_report_malformed`).
 
 ### Claim license
 

@@ -91,7 +91,8 @@ BRIEF_2 = """
 """
 
 # A labeler's whole response, where it is not the scripted JSON answer.
-TIMEOUT, ZERO_BYTES, PROSE = "timeout", "empty_response", b"I would rather not label this document."
+# A string is the failure code of a run that got no reply. Bytes are the reply itself.
+TIMEOUT, ZERO_BYTES, PROSE = "timeout", b"", b"I would rather not label this document."
 WORKS = (
     ("statement-1", "statements", STATEMENT_1, (None, None)),
     ("statement-2", "statements", STATEMENT_2, (None, None)),
@@ -197,10 +198,10 @@ def run() -> dict[str, Any]:
         prompt = keep(pp.render_prompt(source, block_map, TEMPLATE))
         runs[work_id] = []
         for side, name in enumerate(LABELERS):
-            scripted = responses[side]
-            failed = isinstance(scripted, str)
-            raw = keep(pp.make_failure_response(scripted) if failed
-                       else scripted or answer(script(text), side))
+            reply = answer(script(text), side) if responses[side] is None else responses[side]
+            code = "empty_response" if reply == b"" else reply if isinstance(reply, str) else None
+            failed = code is not None
+            raw = keep(pp.make_failure_response(code) if failed else reply)
             run_id = f"run-{work_id}-{name}"
             candidate, diagnostics = pp.parse_labeler_response(block_map, raw, run_id,
                                                                transport_failure=failed)
@@ -211,7 +212,8 @@ def run() -> dict[str, Any]:
             runs[work_id].append(keep(pp.make_label_run(
                 cohort, protocol, keep(candidate), run_id=run_id, work_id=work_id, labeler_id=name,
                 context_checked_at="2026-01-04T00:00:00Z", started_at="2026-01-04T01:00:00Z",
-                completed_at="2026-01-04T02:00:00Z", block_map_bytes=block_map, rendered_prompt_bytes=prompt,
+                completed_at="2026-01-04T02:00:00Z", source_bytes=source, block_map_bytes=block_map,
+                prompt_template_bytes=TEMPLATE, rendered_prompt_bytes=prompt,
                 raw_response_bytes=raw, parse_diagnostics_bytes=keep(diagnostics),
                 context_evidence_bytes=context)))
 

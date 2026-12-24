@@ -114,7 +114,8 @@ class Graph:
         self.artifacts[sha(data)] = data
         return data
 
-    def label_run(self, name, source, block_map, labeler, failure=None, bind=None, **changes):
+    def label_run(self, name, source, block_map, labeler, failure=None, bind=None, prompt=None,
+                  edit=None, **changes):
         raw = self.keep(pp.make_failure_response(failure) if failure else reply(items(AGREED)))
         run_id = f"{name} {labeler}"
         candidate, diagnostics = pp.parse_labeler_response(block_map, raw, run_id,
@@ -124,13 +125,18 @@ class Graph:
                         settings_bytes=b"set " + labeler.encode("utf-8"), block_map_bytes=block_map,
                         context_limit_tokens=300, prompt_tokens=100, max_output_tokens=200,
                         answer_estimate_tokens=100)
+        context = pp.make_context_evidence(**{**evidence, **changes})
+        if edit:
+            context = json.dumps({**json.loads(context), **edit}).encode("utf-8")
+        prompt = prompt or pp.render_prompt(source, block_map, TEMPLATE)
         return self.keep(pp.make_label_run(
             self.cohort, self.protocol, self.keep(candidate), run_id=run_id, work_id=name,
             labeler_id=labeler, context_checked_at="2026-01-03T00:00:00Z",
             started_at="2026-01-03T00:00:00Z", completed_at="2026-01-03T00:00:00Z",
-            block_map_bytes=block_map, rendered_prompt_bytes=self.keep(pp.render_prompt(source, block_map, TEMPLATE)),
+            source_bytes=source, block_map_bytes=block_map, prompt_template_bytes=TEMPLATE,
+            rendered_prompt_bytes=self.keep(prompt),
             raw_response_bytes=raw, parse_diagnostics_bytes=self.keep(diagnostics),
-            context_evidence_bytes=self.keep(pp.make_context_evidence(**{**evidence, **changes}))))
+            context_evidence_bytes=self.keep(context)))
 
     def build(self):
         return build_descriptive_report(self.manifest, self.artifacts)
@@ -325,11 +331,24 @@ def test_cohort_refuses_repeated_identities():
     ({"answer_estimate_tokens": 101}, "context_does_not_fit"),
     ({"template_bytes": b"another template"}, "context_evidence_mismatch"),
     ({"settings_bytes": b"other settings"}, "context_evidence_mismatch"),
+    ({"edit": {"context_limit_tokens": 1}}, "context_evidence_mismatch"),  # still says it fits
+    ({"edit": {"prompt_tokens": None}}, "invalid_token_count"),
 ])
 def test_label_run_refuses_a_failed_or_foreign_context_check(change, reason):
     graph = Graph()
     source, spans = document("w1")
     refuses(reason, graph.label_run, "w1", source, pp.make_block_map(source, spans), "A", **change)
+
+
+def test_label_run_refuses_a_prompt_this_work_does_not_render():
+    graph = Graph()
+    source, spans = document("w1")
+    block_map = pp.make_block_map(source, spans)
+    other, other_spans = document("w2")
+    swapped = pp.render_prompt(other, pp.make_block_map(other, other_spans), TEMPLATE)
+    truncated = pp.render_prompt(source, block_map, TEMPLATE)[:-1]
+    for prompt in (swapped, truncated):
+        refuses("rendered_prompt_mismatch", graph.label_run, "w1", source, block_map, "A", prompt=prompt)
 
 
 def test_label_run_refuses_a_reply_bound_to_another_attempts_labels():
@@ -344,7 +363,8 @@ def test_label_run_refuses_a_reply_bound_to_another_attempts_labels():
 
 
 @pytest.mark.parametrize("stamp", ["2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00",
-                                   "2026-13-01T00:00:00Z", None])
+                                   "2026-13-01T00:00:00Z", "2026-01-01t00:00:00Z",
+                                   "2026-01-01T00:00:00z", None])
 def test_only_the_builders_timestamp_form_is_accepted(stamp):
     source, spans = document()
     refuses("invalid_timestamp", pp.make_source_review, source, pp.make_block_map(source, spans),

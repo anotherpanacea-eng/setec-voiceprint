@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import random
 import statistics
 from typing import Any, Mapping
@@ -352,7 +353,8 @@ def compare_labels(cohort_bytes: bytes, protocol_bytes: bytes, adjudications: li
             raise LabelQCError("final_carries_failure")
         compared[work_id] = {field: [tuple(_answer(unit, field) for unit in row)
                                      for row in zip(*item["units"], final)] for field, _ in FIELDS}
-        bindings.append({"work_id": work_id, "candidate_sha256": item["candidate_sha256"],
+        bindings.append({"work_id": work_id, "population_id": work["population_id"],
+                         "candidate_sha256": item["candidate_sha256"],
                          "final_annotation_sha256": record["final_annotation_sha256"]})
 
     populations = []
@@ -375,12 +377,19 @@ def compare_labels(cohort_bytes: bytes, protocol_bytes: bytes, adjudications: li
 
 # --- stage 2 -----------------------------------------------------------------
 
+def _value(measures: Any, measure: str) -> int | float | None:
+    value = measures[measure]["value"]
+    if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+        raise ValueError
+    return value
+
+
 def _sensitivity(works: list[dict[str, Any]], measure: str) -> dict[str, Any]:
     rows = []
     for work in works:
-        a, b = (item["measures"][measure]["value"] for item in work["candidate_diagnostics"])
+        a, b = (_value(item["measures"], measure) for item in work["candidate_diagnostics"])
         rows.append({"work_id": work["work_id"], "labeler_a": a, "labeler_b": b,
-                     "final": work["final_measures"][measure]["value"],
+                     "final": _value(work["final_measures"], measure),
                      "labeler_spread": abs(a - b) if a is not None and b is not None else None})
     spreads = [row["labeler_spread"] for row in rows if row["labeler_spread"] is not None]
     finals = [row["final"] for row in rows if row["final"] is not None]
@@ -393,31 +402,52 @@ def _sensitivity(works: list[dict[str, Any]], measure: str) -> dict[str, Any]:
 
 
 def complete_report(stage1_bytes: bytes, private_report: Mapping[str, Any]) -> bytes:
-    """Stage 2: add measure sensitivity from the builder's private report."""
+    """Stage 2: add measure sensitivity from the builder's private report.
+
+    The report must describe the same works, in the same populations and order, as
+    stage 1. A report that does but lacks a field used here is refused as malformed.
+    """
     stage1 = _record(stage1_bytes, STAGE1_SCHEMA)
     if (not isinstance(private_report, Mapping)
             or private_report.get("schema") != "setec.argument_descriptive_report.v1"):
         raise LabelQCError("unsupported_schema")
     try:
-        bindings = [{"work_id": work["work_id"],
+        bindings = [{"work_id": work["work_id"], "population_id": work["population_id"],
                      "candidate_sha256": [c["candidate_sha256"] for c in work["candidate_diagnostics"]],
                      "final_annotation_sha256": work["final_annotation_sha256"]}
                     for work in private_report["works"]]
-        matches = bindings == stage1["works"] and all(
-            private_report[key] == stage1[key] for key in ("cohort_sha256", "protocol_sha256"))
+        matches = (bindings == stage1["works"]
+                   and [row["population_id"] for row in private_report["populations"]]
+                   == [row["population_id"] for row in stage1["populations"]]
+                   and all(private_report[key] == stage1[key]
+                           for key in ("cohort_sha256", "protocol_sha256")))
     except (KeyError, TypeError):
         matches = False
     if not matches:
         raise LabelQCError("descriptive_report_mismatch")
+    try:
+        return _with_sensitivity(stage1, _sha(stage1_bytes), private_report)
+    except (KeyError, TypeError, ValueError):
+        raise LabelQCError("descriptive_report_malformed") from None
+
+
+def _with_sensitivity(stage1: dict[str, Any], stage1_sha256: str,
+                      private_report: Mapping[str, Any]) -> bytes:
+    if type(private_report["manifest_sha256"]) is not str:
+        raise TypeError
     populations = []
     for row, described in zip(stage1["populations"], private_report["populations"]):
         works = [w for w in private_report["works"] if w["population_id"] == row["population_id"]]
         disposition = described["applicability_disposition"]
+        if type(described["measures"]) is not dict:
+            raise TypeError
         permitted = {"applicable_for_B1_B2": tuple(described["measures"]),
-                     "B2_only": ("argumentation_share",)}.get(disposition, ())
+                     "B2_only": ("argumentation_share",),
+                     "insufficiently_specified": (),
+                     "requires_separately_versioned_instrument": ()}[disposition]
         populations.append({**row, "applicability_disposition": disposition, "measure_sensitivity": {
             measure: _sensitivity(works, measure) if measure in permitted
             else {"suppressed_by_disposition": True} for measure in described["measures"]}})
-    return _canonical({**stage1, "schema": REPORT_SCHEMA, "stage1_sha256": _sha(stage1_bytes),
+    return _canonical({**stage1, "schema": REPORT_SCHEMA, "stage1_sha256": stage1_sha256,
                        "descriptive_manifest_sha256": private_report["manifest_sha256"],
                        "populations": populations})
