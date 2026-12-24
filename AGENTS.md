@@ -384,14 +384,16 @@ spec→review→write→review→fix structure durable on GitHub and gives
   release" practice (see `## [1.111.0]`), now scripted and conflict-free.
 - **Auto-merge only the train or an authorized standalone on dual agreement.**
   When both reviewing agents agree, CI is green and review threads are resolved,
-  land it without a further prompt, if the owner called that train or approved it
-  leaving early, or it is a Monday train (below). Agreement on a constituent admits it to a
-  train; it does not authorize merging that constituent separately.
-- **Monday train.** Small changes may land on a weekly train without a further ask
-  once cleared by a Claude session that did not write them and by a model from a
-  different company than the author. Fleet-coordination `PATTERNS.md` §5 "The Monday
-  train" says what may ride and what goes to the owner. If you cannot read it, do not
-  land one. Every other train needs the owner's ask or yes.
+  land it without a further prompt, if the owner called that train, approved it
+  leaving early or authorized that standalone, or it is a Monday train (below).
+  Agreement on a constituent admits it to a train; it does not authorize merging
+  that constituent separately.
+- **Monday train (trial through 2027-01-18).** While the owner's approval is active,
+  small changes may land on a weekly train without a further ask if they meet every
+  condition in fleet-coordination `PATTERNS.md` §5 "The Monday train", including two
+  independent reviews and a posted rider list. That section also says what goes to the
+  owner and when the train is paused. If you cannot read it, or the trial has ended
+  without renewal, do not land one. Every other train needs the owner's ask or yes.
 - **`gh` OAuth workflow-scope merge block (public repo).** A PR that touches
   `.github/workflows/` can't be merged with the `gh` OAuth token (403 "refusing to
   allow an OAuth App to create or update workflow"). Merge it in the GitHub web UI.
