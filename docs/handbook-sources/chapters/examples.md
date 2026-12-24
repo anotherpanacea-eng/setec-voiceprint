@@ -1,6 +1,6 @@
 # How to reproduce the examples
 
-Most measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. Eighteen later runs name their own release; see "Runs recorded on Voiceprint 2.1.0" and "Runs with local models" below. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
+Most measurements use Voiceprint 1.133.0, source revision `cc8371a6`, on Linux x86-64 with Python 3.12.14. Later runs name their own release and are described from "Runs recorded on Voiceprint 2.1.0" onward. The two earlier worked entries identify their own source revision and hardware. Each example retains its script version. The JSON excerpts select fields from `results` by dotted path, using zero-based list positions. Claim licenses are complete, including comparison context and caveats. Examples illustrate these particular inputs only.
 
 ## Prepare a scratch directory
 
