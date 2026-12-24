@@ -29,14 +29,23 @@ paper's 0.5 cut is NOT applied. A reader from the same lab as a model that wrote
 target is refused when the operator declares ``--generator-lab`` (self-assessment). Naming a human
 author (the paper's RQ3) is deliberately not wired.
 
-Reading the cited evidence: the answer format uses the same quotation marks and field names for
-quoted text and for structure, so the parser does not guess where a quotation ends. An observation
-is read only when its fields follow the prompt's order and every QUOTE is one quotation whose
-inner marks pair up; any other observation is refused whole, named in a warning, and left out of
-the quote check. On 59 answers from three readers (Opus 5.5, Gemini Neon, GPT-6.3 Astra) on
-non-fiction texts, this refused 7 of 1,190 observations, every one a sound quote that begins or
-ends with dialogue (the reader dropped or merged the outer marks, or cut through the dialogue). Fiction, interviews
-and other dialogue-heavy targets may lose more.
+Reading the cited evidence: field names (QUOTE:, WHY: and the rest), the line that starts each
+observation, and the REASONING and PART 2 lines are the answer's structure. If the target itself
+contains any of them, a quote could hold one, so the quote check is skipped for that read, with a
+warning; the reader's stated answer still stands. Otherwise every field name in the answer is
+structure, and an observation is read only when its fields follow the prompt's order, each but
+QUOTE once, so a field name invented inside a quote cannot change LEANS, STRENGTH or WHY; any other
+observation is refused whole, with a warning. A quote counts as found when its words occur in the
+target as an unbroken run, in order (fragments split at an ellipsis must also come in order).
+Quotation marks, apostrophes, backslashes and punctuation are not compared. Known limits, in plain
+words:
+
+* A reader that invents "QUOTE:" inside a quotation splits it in two, and each piece is checked on
+  its own, so two real pieces of an unreal citation both count as found.
+* "its" and "it's", or "No, I won't" and "No I won't", count as the same.
+* A one-word quote of a common word is found easily.
+* A quote cut in the middle of a word is not found.
+* A quote left with no words (an ellipsis alone) is not checked and not counted.
 """
 
 from __future__ import annotations
@@ -142,28 +151,25 @@ def lab_of(model_name: str | None) -> str | None:
     return None
 
 
-_ESCAPED_MARK = re.compile(r"""\\(?=["'“”‘’])""")
+_NO_WORD = re.compile(r"""["'“”‘’\\`]""")
 
 
 def _norm(s: str) -> str:
-    # Readers swap quotation-mark styles (a "court." cited as a 'court.') and some escape them
-    # (\"), so every mark compares equal and an escaping backslash is dropped.
-    s = unicodedata.normalize("NFKC", _ESCAPED_MARK.sub("", s))
-    s = s.translate(str.maketrans({"‘": '"', "’": '"', "'": '"', "“": '"', "”": '"',
-                                   "—": "-", "–": "-", " ": " "}))
-    return re.sub(r"\s+", " ", s).strip().lower()
+    """The text's words in order, joined by single spaces and padded with one at each end.
+
+    Quotation marks, apostrophes and backslashes are dropped before splitting into words, so a
+    reader's choice of mark style, its escapes, and 'tis versus ’tis do not matter, and only
+    whole words can match ('tis cannot match inside "artist"). Punctuation is not compared, and
+    "its" and "it's" count as the same word."""
+    words = re.findall(r"[^\W_]+", _NO_WORD.sub("", unicodedata.normalize("NFKC", s)).lower())
+    return " " + " ".join(words) + " " if words else ""
 
 
 def quote_in_text(quote: str, norm_text: str) -> bool:
-    """True when the fragments of ``quote`` (split at ellipses) occur in the target in order.
-
-    Each fragment must start after the end of the one before, so reversed or repeated fragments
-    do not pass."""
-    quote = _ESCAPED_MARK.sub("", quote)
-    # Only double marks are trimmed at fragment edges: a single mark there may be an apostrophe
-    # that belongs to the word ('tis), and dropping it could match inside another word.
-    parts = [p.strip(' ."“”') for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
-    parts = [n for n in (_norm(p) for p in parts) if n]
+    """True when the fragments of ``quote`` (split at ellipses) occur in the target in order,
+    each as a run of whole words. Each fragment must start after the end of the one before, so
+    reversed or repeated fragments do not pass."""
+    parts = [n for n in (_norm(p) for p in re.split(r"\.\.\.|…", quote)) if n]
     if not parts:
         return False
     pos = 0
@@ -171,52 +177,47 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
         found = norm_text.find(part, pos)
         if found < 0:
             return False
-        pos = found + len(part)
+        pos = found + len(part) - 1
     return True
 
 
+def _as_shown(value: str) -> str:
+    """A QUOTE value without its outer marks, for display; the quote check ignores marks."""
+    value = value.strip().strip('"“”').strip()
+    if len(value) > 1 and value[0] + value[-1] in ("‘’", "''"):
+        value = value[1:-1].strip()
+    return value
+
+
 _FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
-_QUOTE_MARK = re.compile(r'["“”]')
-# Marks that can close a quotation opened by each mark (readers often mix the two styles).
-_CLOSERS = {'"': '"”', "“": '”"', "”": "”"}
+# Everything else the parser reads as structure. check_quotes looks for the same patterns in the
+# target, so the two cannot drift apart.
+_REASONING_RE = re.compile(r"(?m)^\s*REASONING\b")
+_PART2_RE = re.compile(r"(?mi)^\s*PART 2\b")
+_ITEM_HEADS = ("IDEA", "OBSERVATION")
+
+
+def _item_head_re(head: str) -> re.Pattern[str]:
+    return re.compile(rf"(?m)^\s*(?:\d+[.)]\s*)?{head}:")
+
+
+def _structure_in(text: str) -> str | None:
+    """The first piece of answer structure that also occurs in ``text``, if any."""
+    patterns = [_FIELD_RE, _REASONING_RE, _PART2_RE, *map(_item_head_re, _ITEM_HEADS)]
+    hits = [m for m in (p.search(text) for p in patterns) if m]
+    return min(hits, key=lambda m: m.start()).group().strip() if hits else None
 # The order the prompt asks for; QUOTE may repeat, the others appear at most once.
 _RANK = {"LEANS": 1, "POINTS TO": 1, "STRENGTH": 2, "QUOTE": 3, "WHY": 4}
-_QUOTED = re.compile(r'\s*(["“”])(.*)(["“”])[\s.,;:!?]*', re.DOTALL)
-
-
-def _quote_value(raw: str) -> str | None:
-    """The passage in one QUOTE value, or ``None`` when it is not one clean quotation.
-
-    A value with no quotation marks is taken as it stands. Otherwise it must be a single
-    quotation: an opening mark, the passage, a matching closing mark, then only punctuation.
-    Marks inside the passage must pair up (an even number of straight marks, as many “ as ”);
-    an unpaired inner mark can mean the value is a cut-off quote with a field name inside it,
-    which no rule can tell apart from two quotes, so it is refused.
-    """
-    edge = raw.strip()[:1]
-    if edge in "‘'":   # a single-quoted value must close with a single mark too
-        m = re.fullmatch(r"\s*[‘'](.*\S)[’'][\s.,;:!?]*", raw, re.DOTALL)
-        return m.group(1).strip() if m and not _QUOTE_MARK.search(m.group(1)) else None
-    if not _QUOTE_MARK.search(raw):
-        return raw.strip()
-    m = _QUOTED.fullmatch(raw)
-    if not m or m.group(3) not in _CLOSERS[m.group(1)]:
-        return None
-    body = m.group(2)
-    if body.count('"') % 2 or body.count("“") != body.count("”"):
-        return None
-    return body.strip()
 
 
 def _split_fields(chunk: str) -> tuple[dict[str, list[str]] | None, str | None]:
     """Split one observation into its fields, or refuse it; return ``(fields, reason)``.
 
-    The answer format uses the same marks and field names for quoted text and for structure,
-    so where a quotation holding a field name ends cannot be read reliably. Instead of guessing,
-    an observation is accepted only when its fields come in the prompt's order (LEANS or
-    POINTS TO, STRENGTH, one or more QUOTEs, WHY), each but QUOTE at most once, and every QUOTE
-    is one clean quotation. A field name inside a quote then shows up as a repeated or
-    out-of-order field, and the whole observation, metadata included, is refused.
+    Every field name is structure here (check_quotes skips targets that contain one), so an
+    observation is accepted only when its fields come in the prompt's order (LEANS or POINTS TO,
+    STRENGTH, one or more QUOTEs, WHY), each but QUOTE at most once. A field name invented
+    inside a quote then shows up as a repeated or out-of-order field, and the whole observation,
+    metadata included, is refused.
     """
     found = list(_FIELD_RE.finditer(chunk))
     fields: dict[str, list[str]] = {"CLAIM": [chunk[:found[0].start() if found else None].strip()]}
@@ -227,21 +228,15 @@ def _split_fields(chunk: str) -> tuple[dict[str, list[str]] | None, str | None]:
             return None, f"{key}: is repeated or out of order"
         last = rank
         value = chunk[m.end():found[j + 1].start() if j + 1 < len(found) else None]
-        if key == "QUOTE":
-            quote = _quote_value(value)
-            if quote is None:
-                return None, ("a QUOTE's edges are unclear (it may cut through dialogue, or hold "
-                              "more than one quotation)")
-            value = quote
         fields.setdefault(key, []).append(value.strip())
     return fields, None
 
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
     # Items end where the reasoning section begins, so the last item's WHY stays its own.
-    end = re.search(r"(?m)^\s*REASONING\b", block)
+    end = _REASONING_RE.search(block)
     block = block[: end.start()] if end else block
-    starts = list(re.finditer(rf"(?m)^\s*(?:\d+[.)]\s*)?{head}:", block))
+    starts = list(_item_head_re(head).finditer(block))
     items = []
     for i, m in enumerate(starts):
         chunk = block[m.end(): starts[i + 1].start() if i + 1 < len(starts) else len(block)]
@@ -254,7 +249,7 @@ def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
         item: dict[str, Any] = {
             "claim": " ".join(fields["CLAIM"]).strip(),
             "strength": (fields.get("STRENGTH", [""])[0].split() or [None])[0],
-            "quotes": [q for q in fields.get("QUOTE", []) if q],
+            "quotes": [q for q in map(_as_shown, fields.get("QUOTE", [])) if q],
             "why": " ".join(fields.get("WHY", [])).strip() or None,
         }
         if "LEANS" in fields:
@@ -298,7 +293,7 @@ def _label(block: str, key: str) -> str:
 
 
 def parse_ideas_prose(answer: str) -> dict[str, Any]:
-    split = re.search(r"(?mi)^\s*PART 2\b", answer)
+    split = _PART2_RE.search(answer)
     if not split:
         raise ReadError("reader answer has no 'PART 2' section (refusal or format drift)")
     ideas_block, prose_block = answer[: split.start()], answer[split.start():]
@@ -336,12 +331,30 @@ def check_quotes(parsed: dict[str, Any], text: str) -> tuple[dict[str, Any], lis
     blocks = [(k, parsed[k]) for k in ("ideas", "prose") if k in parsed] or [(None, parsed)]
     n = found = 0
     notes = []
+    label = _structure_in(text)
+    if label:
+        # A quote of this target could hold a field name, so the answer's field names cannot
+        # all be taken as structure; no quote is checked.
+        for _, b in blocks:
+            for item in b.get("evidence", []):
+                item["quotes_found"] = None
+                item.pop("quote_notes", None)
+        note = (f"quote check skipped: the target itself contains {label!r}, which the answer "
+                "format uses as structure, so quotes from it cannot be told apart from the "
+                "answer's fields; the reader's overall answer still stands")
+        return {"n_quotes": 0, "n_found": 0, "found_rate": None}, [note]
     for name, b in blocks:
         for i, item in enumerate(b.get("evidence", []), 1):
-            item["quotes_found"] = [quote_in_text(q, norm_text) for q in item["quotes"]]
-            n += len(item["quotes"])
-            found += sum(item["quotes_found"])
             where = f"{name} item {i}" if name else f"item {i}"
+            # A quote with no words left (an ellipsis alone) is not checked, never found.
+            item["quotes_found"] = [quote_in_text(q, norm_text) if _norm(q) else None
+                                    for q in item["quotes"]]
+            checked = [f for f in item["quotes_found"] if f is not None]
+            if len(checked) < len(item["quotes"]):
+                notes.append(f"{where}: {len(item['quotes']) - len(checked)} quote(s) with no "
+                             "words were not checked")
+            n += len(checked)
+            found += sum(checked)
             notes += [f"{where}: {note}" for note in item.pop("quote_notes", [])]
     return {"n_quotes": n, "n_found": found, "found_rate": (found / n) if n else None}, notes
 
