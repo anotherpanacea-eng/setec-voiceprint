@@ -114,7 +114,6 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/acquire_<source>.py" \
     --impostor-for fiction \
     --register blog_essay \
     --consent-status fair_use_research \
-    --era pre_chatgpt \
     --max-items 5 \
     --dry-run
 ```

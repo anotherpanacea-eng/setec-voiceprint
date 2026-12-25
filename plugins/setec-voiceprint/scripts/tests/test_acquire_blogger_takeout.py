@@ -163,3 +163,20 @@ def test_argparse_requires_impostor_for():
         assert False, "argparse should reject missing --impostor-for"
     except SystemExit:
         pass
+
+
+def test_era_and_ai_status_follow_each_posts_date(tmp_path):
+    """With no --era, a 2024 post must not be labeled pre-ChatGPT human."""
+    output_dir = tmp_path / "ai-prose-baselines-private" / "mixed_eras"
+    manifest_path = output_dir / "draft_manifest.jsonl"
+    rc = bt.run(make_args(
+        era=None, until=None, min_words=1,
+        output_dir=str(output_dir), emit_manifest=str(manifest_path),
+    ))
+    assert rc == 0
+    labels = {
+        e["date_written"][:4]: (e["era"], e["ai_status"])
+        for e in read_manifest(manifest_path)
+    }
+    assert labels["2019"] == ("pre_chatgpt", "pre_ai_human")
+    assert labels["2024"] == ("pre_ai_widespread", "unknown")

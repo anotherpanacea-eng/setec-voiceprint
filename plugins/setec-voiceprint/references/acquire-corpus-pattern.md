@@ -145,7 +145,7 @@ These flags are common across the five existing scripts. New scripts should keep
 | `--register-match {high,medium,low}` | `high` | Closeness of register match. |
 | `--topic-match {high,medium,low}` | `medium` | Closeness of topic overlap. |
 | `--consent-status` | **required** | One of `public_record`, `cc_licensed`, `fair_use_research`, `author_consent`, `undocumented`. |
-| `--era` | `pre_chatgpt` | One of `pre_chatgpt`, `pre_ai_widespread`, `post_ai_widespread`, `undated`. |
+| `--era` | derived from each item's date | One of `pre_chatgpt`, `pre_ai_widespread`, `post_ai_widespread`, `undated`. Leave the default to `era_labels.resolve_era`; a fixed default labels new writing as pre-ChatGPT. |
 | `--since` / `--until` | none | Date-window filter (ISO `YYYY-MM-DD`). |
 | `--max-items` (or `--max-stories` etc.) | varies | Cap per run. |
 | `--output-dir` | `<baselines>/impostors/<register>/<slug>/` | Where `.txt` + `.meta.json` go. |
@@ -196,7 +196,7 @@ class ProcessOptions:
     register_match: str
     topic_match: str
     consent_status: str
-    era: str
+    era: str | None  # None = derive from each item's date
     since: datetime.date | None
     until: datetime.date | None
     output_dir: Path
@@ -276,7 +276,7 @@ def run(args, fetcher=None):
             preprocessing_meta=prep_meta,
             acquired_via=options.acquired_via,
             consent_status=options.consent_status,
-            era=options.era,
+            era=era_labels.resolve_era(date, options.era),
             register_match=options.register_match,
             topic_match=options.topic_match,
             impostor_for=list(options.impostor_for),
@@ -302,6 +302,7 @@ def run(args, fetcher=None):
         entry = ac.compose_manifest_entry(
             piece, text_path=text_path,
             manifest_relative_to=options.manifest_path.parent,
+            ai_status=era_labels.resolve_ai_status(piece.era),
         )
         ac.append_manifest_entry(options.manifest_path, entry)
         summary.acquired += 1

@@ -488,6 +488,54 @@ class TestCli:
         assert rc == 2
 
 
+def test_cli_reads_enveloped_audit_json(tmp_path, capsys):
+    """Every producer's --json nests its report under ``results``."""
+    target = tmp_path / "target.md"
+    target.write_text("The long way round is the short way home. " * 30)
+    reports = {
+        "idiolect": {"preservation_list": [{"phrase": "the long way round"}]},
+        "voice_distance": {"overall": {"weighted_delta": 1.9}},
+    }
+
+    def run(wrap):
+        argv = ["--target", str(target), "--json"]
+        for name, report in reports.items():
+            path = tmp_path / f"{name}.json"
+            path.write_text(json.dumps(
+                {"schema_version": "1.0", "available": True, "results": report}
+                if wrap else report
+            ))
+            argv += [f"--{name.replace('_', '-')}-json", str(path)]
+        assert mca.main(argv) == 0
+        return json.loads(capsys.readouterr().out)["results"]
+
+    bare = run(wrap=False)
+    assert "1.9" in json.dumps(bare)
+    assert run(wrap=True) == bare
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_cli_does_not_read_an_unavailable_audit(tmp_path, capsys, as_json):
+    """A failed audit's partial results must not clear a text of cosplay."""
+    target = tmp_path / "target.md"
+    target.write_text("The long way round is the short way home. " * 30)
+    distance = tmp_path / "distance.json"
+    distance.write_text(json.dumps({
+        "schema_version": "1.0", "available": False,
+        "warnings": ["baseline too small"],
+        "results": {"overall": {"weighted_delta": 0.1}},
+    }))
+    argv = ["--target", str(target), "--voice-distance-json", str(distance)]
+    assert mca.main(argv + ["--json"] * as_json) == 0
+    out = capsys.readouterr().out
+    assert "baseline too small" in out
+    assert "not_cosplay" not in out
+    if as_json:
+        payload = json.loads(out)
+        assert payload["results"]["verdict"] == "unknown"
+        assert "baseline too small" in payload["warnings"][0]
+
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")
