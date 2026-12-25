@@ -397,6 +397,14 @@ def test_many_quote_fields_parse_in_linear_time():
     ("laughed the keeper", "The keeper laughed.", False),
     ("keep", "The keeper laughed.", False),
     ("ing the door", "Closing the door.", False),  # a cut word is a known false miss
+    # Review 6: a combining mark stays in its word, so different words stay different.
+    ("I ran", "İran", False),
+    ("दिन", "दीन", False),
+    ("दीन", "वह दीन था", True),
+    # Underscores are removed like marks, in both directions.
+    ("the team", "the_team", False),
+    ("something", "some_thing", True),
+    ("some_thing", "something", True),
 ])
 def test_quote_check_compares_words_in_order(quote, text, found):
     assert zsp.quote_in_text(quote, zsp._norm(text)) is found
@@ -410,6 +418,49 @@ def test_invented_quote_label_splits_the_quotation():
     assert summary["n_found"] == 2
     # The joined citation was never verbatim, and is not found as one quote.
     assert not zsp.quote_in_text("He wrote ‘yes’ no", zsp._norm("He wrote yes. Then no."))
+
+
+@pytest.mark.parametrize("value", [
+    # Review 6: a heading invented inside a quote ends the observation before its WHY.
+    '"The road was closed\nREASONING about the bridge collapsing." WHY: actual reason.',
+    '"The road was closed\nOBSERVATION: the bridge collapsed." WHY: actual reason.',
+    # Any observation missing a field the prompt asks for.
+    '"The road was closed"',
+])
+def test_incomplete_observation_is_refused(value):
+    first = zsp._parse_items(f"OBSERVATION: x. LEANS: human STRENGTH: low QUOTE: {value}",
+                             "OBSERVATION")[0]
+    assert first["refused"] and "no WHY: field" in first["refused"]
+    assert first["quotes"] == []
+
+
+def test_observation_without_leans_or_points_to_is_refused():
+    item = _one('"the road" WHY: y.', head="OBSERVATION: x. STRENGTH: low ")
+    assert item["refused"] and "LEANS or POINTS TO" in item["refused"]
+
+
+def test_invented_why_replacing_a_missing_why_is_a_known_limit():
+    # Review 6 repro, documented: with no real WHY, an invented one inside the quote is read
+    # as the WHY. It never happened in 60 real answers.
+    item = _one('"The road was closed WHY: the bridge fell."')
+    assert item["quotes"] == ["The road was closed"] and item["why"] == 'the bridge fell."'
+
+
+def test_label_scan_is_fast_on_many_blank_lines():
+    import time
+    start = time.perf_counter()
+    assert zsp._structure_in("text" + "\n" * 20000 + "end") is None
+    assert time.perf_counter() - start < 0.5
+
+
+def test_skipped_quote_check_keeps_refusal_warnings():
+    block = ('OBSERVATION: a. LEANS: ai STRENGTH: high QUOTE: "x WHY: no" WHY: real.\n'
+             'OBSERVATION: b. LEANS: human STRENGTH: low QUOTE: "We saw" WHY: ok.')
+    first, second = zsp._parse_items(block, "OBSERVATION")
+    summary, notes = zsp.check_quotes({"evidence": [first, second]}, "We saw it. WHY: none.")
+    assert summary["found_rate"] is None
+    assert notes[0].startswith("quote check skipped")
+    assert any(n.startswith("item 1: observation refused") for n in notes)
 
 
 @pytest.mark.parametrize("quote", ["...", "“”", "\\'", "…"])

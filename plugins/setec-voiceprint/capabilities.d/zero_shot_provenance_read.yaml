@@ -12,7 +12,10 @@ entries:
     (MIT). `--task ideas-prose` asks who originated the ideas and who wrote the prose and
     returns the reader''s stated AI share (0-1) and label for each, with the evidence it
     cites; `--task which-model` returns the model and lab it names with its stated confidence.
-    Every cited quote is checked against the target. The answer can be produced outside
+    Each cited quote is checked word by word against the target (marks and punctuation
+    are not compared); an observation that is incomplete or out of order is refused with a
+    warning, and a target that itself contains the answer''s field names skips the quote
+    check with a warning. The answer can be produced outside
     SETEC (`--emit-prompt`, then `--response`) or sent to an Anthropic reader through the
     shared judge backend (the OpenAI and Gemini backends force JSON replies, which would
     change the prompt).
