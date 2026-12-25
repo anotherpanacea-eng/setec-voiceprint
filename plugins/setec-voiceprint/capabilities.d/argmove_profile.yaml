@@ -29,8 +29,8 @@ entries:
   outputs:
     schema_version: '1.0'
     artifacts:
-    - argmove profile JSON (per-signal mean/sd/cv/median/p10-p90 bands)
-    - compare JSON (per-signal Cliff's delta + Cohen's d, sorted by |delta|)
+    - argmove profile JSON (per-signal mean/sd/cv/median/p10-p90 bands, plus claim_license)
+    - compare JSON (per-signal Cliff's delta + Cohen's d, sorted by |delta|, plus claim_license)
   compute:
     tier: core
     cost_note: CPU-bound; two reused stdlib audits (stance B4, agency B3) plus

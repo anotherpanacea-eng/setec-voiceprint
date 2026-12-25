@@ -23,7 +23,7 @@ Three report shapes are supported, chosen by which inputs are present:
 
   * **Profile-only.** ``--voice-profile`` only. Sections: Header,
     Durable voiceprint, Idiolectic vocabulary, Three observations,
-    What this cannot say.
+    What this cannot say, What this result licenses.
   * **Profile + drift.** Adds a drift section if ``--voice-drift`` is
     supplied.
   * **Profile + drift + comparison.** Adds a comparison-to-control
@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from setec.paths import scripts_dir
+from setec.contract.claim_license import ClaimLicense
 from setec.contract.output_schema import unwrap_envelope
 
 SCRIPT_DIR = scripts_dir()
@@ -74,7 +75,7 @@ from setec.core import acquisition_primitives as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence"
 TOOL_NAME = "generate_voice_report"
-SCRIPT_VERSION = "1.0"
+SCRIPT_VERSION = "1.1"
 
 
 # Default location for the canonical template that ships with the
@@ -299,12 +300,11 @@ def render_durable_voiceprint(inputs: ReportInputs) -> list[str]:
         "## What the profile pins down as durable",
         "",
         (
-            f"Some features are extremely stable across the entire span. These are "
-            f"the markers that make any given piece unmistakably the writer's — the "
-            f"prose breathing pattern that doesn't shift even as topics, paragraph "
-            f"length, and rhetorical mode evolve. Below: features with cross-"
-            f"document coefficient of variation at or below {inputs.cv_ceiling:.2f}, "
-            f"grouped by feature family."
+            f"These features varied little from document to document in this corpus: "
+            f"their cross-document coefficient of variation is at or below "
+            f"{inputs.cv_ceiling:.2f}. That is stability within the corpus. No other "
+            f"writer was measured here, so it does not show that a feature is "
+            f"particular to this one. Grouped by feature family."
         ),
         "",
     ]
@@ -698,6 +698,17 @@ def render_drift(inputs: ReportInputs) -> list[str]:
 # --------------- Comparison to control --------------------------
 
 
+def _max_bd(d: dict[str, Any]) -> float | None:
+    """The largest period-pair Burrows-Delta, or None when no pair has one."""
+    rows = d.get("cross_period_distances_weighted") or []
+    bds = [
+        float(r.get("burrows_delta") or 0)
+        for r in rows
+        if r.get("burrows_delta") is not None
+    ]
+    return max(bds) if bds else None
+
+
 def render_comparison(inputs: ReportInputs) -> list[str]:
     """The "Comparison to {control writer}" section.
 
@@ -711,15 +722,6 @@ def render_comparison(inputs: ReportInputs) -> list[str]:
     control = inputs.comparison_drift
     if not drift or not control:
         return []
-
-    def _max_bd(d: dict[str, Any]) -> float | None:
-        rows = d.get("cross_period_distances_weighted") or []
-        bds = [
-            float(r.get("burrows_delta") or 0)
-            for r in rows
-            if r.get("burrows_delta") is not None
-        ]
-        return max(bds) if bds else None
 
     subj_bd = _max_bd(drift)
     ctrl_bd = _max_bd(control)
@@ -861,6 +863,60 @@ def render_whats_distinctive(inputs: ReportInputs) -> list[str]:
     return lines
 
 
+# --------------- Claim license -----------------------------------
+
+
+def render_claim_license(inputs: ReportInputs) -> list[str]:
+    """What the tables entitle a reader to claim. The input reports carry
+    their own licenses; this one covers only their arrangement here."""
+    used = ["voice_profile"] + [
+        name for name in ("idiolect_n1", "idiolect_n2", "idiolect_n3")
+        if _collect_idiolect_rows(getattr(inputs, name))
+    ]
+    choices = ["the variation cutoff for durable features"]
+    # Single words go to the topic table without the rule.
+    if any(row["n"] > 1 for row in _collect_idiolect_rows(
+            inputs.idiolect_n1, inputs.idiolect_n2, inputs.idiolect_n3)):
+        choices.append("a stopword rule that sorts phrases into topic and rhetorical")
+    if inputs.voice_drift:
+        used.append("voice_drift")
+        # The comparison section needs both drift reports, so a lone control feeds nothing.
+        if inputs.comparison_drift:
+            used.append("comparison_drift")
+            found = [_max_bd(d) is not None for d in (inputs.voice_drift, inputs.comparison_drift)]
+            if any(found):
+                choices.append("the largest period pair as "
+                               + ("each writer's headline drift" if all(found) else "the headline drift"))
+    caveats = ["This script chose what to show: " + "; ".join(choices) + "."]
+    if len(used) > 1:
+        caveats.append(
+            "The inputs can share source texts, so agreement between sections is "
+            "not independent confirmation."
+        )
+    caveats.append("Each input report's own claim license still applies.")
+    baseline = _baseline_summary(inputs.voice_profile)
+    block = ClaimLicense(
+        task_surface=TASK_SURFACE,
+        licenses=(
+            "A rearrangement of measurements already made by the input reports "
+            "listed below. Nothing was measured for this report."
+        ),
+        does_not_license=(
+            "Any verdict about authorship, identity, AI use or quality. The "
+            "readings written in place of the TODO markers are the editor's, and "
+            "this statement does not support them."
+        ),
+        comparison_set={
+            "inputs": ", ".join(used),
+            "n_files": baseline["n_files"],
+            "total_words": baseline["total_words"],
+            "cv_ceiling": inputs.cv_ceiling,
+        },
+        additional_caveats=caveats,
+    )
+    return [block.render_block()]
+
+
 # --------------- Footer ------------------------------------------
 
 
@@ -896,6 +952,7 @@ def render_report(inputs: ReportInputs) -> str:
         render_three_observations(inputs),
         render_what_cannot_say(inputs),
         render_whats_distinctive(inputs),
+        render_claim_license(inputs),
         render_footer(inputs),
     ]
     body = "\n".join("\n".join(s) for s in sections if s)
