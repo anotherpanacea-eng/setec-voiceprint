@@ -21,11 +21,11 @@
 - **GPU required:** no. **Model required:** no (M1). An M2 lazy-import seam is
   drawn cleanly in §5 but is **out of M1 scope**.
 - **Upstream / prior art:**
-  - *Authorship Attribution Using Word Network Features* / function-word
-    adjacency networks (Segarra, Eisen, Ribeiro), **[arXiv:1406.4469](https://arxiv.org/abs/1406.4469)** —
+  - *Authorship Attribution through Function Word Adjacency Networks* (Segarra, Eisen, Ribeiro), **[arXiv:1406.4469](https://arxiv.org/abs/1406.4469)** —
     the root method: build a Markov-style word adjacency network over function
-    words and use its structure for attribution. SETEC clean-rooms the
-    *feature construction* (adjacency graph + descriptors), **not** the paper's
+    words and use its structure for attribution. SETEC adapts the
+    *feature construction* (adjacent transitions, where the paper links words
+    within a distance-discounted window), **not** the paper's
     attribution classifier (which would be a verdict — out of bounds).
   - Classical function-word stylometry (Mosteller & Wallace; Burrows Delta) —
     already in SETEC via `function_word_features` (frequency) and

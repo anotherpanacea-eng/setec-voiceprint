@@ -43,7 +43,7 @@
   },
   "references": [
     "specs/wave-4/cross-doc-novelty.md",
-    "GENIE: Generative Note Information Extraction (arXiv:2606.12790): https://arxiv.org/abs/2606.12790",
+    "GENIE: A Fine-Grained Measure for Novelty (arXiv:2606.12790): https://arxiv.org/abs/2606.12790",
     "NoveltyBench: Evaluating Language Models for Humanlike Diversity (arXiv:2504.05228): https://arxiv.org/abs/2504.05228"
   ]
 }

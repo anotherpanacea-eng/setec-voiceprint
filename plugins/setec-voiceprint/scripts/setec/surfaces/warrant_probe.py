@@ -6,7 +6,7 @@ ArgScope M2 (spec ``specs/26-fallacy-warrant-scan.md``). The sibling of
 argument-shaped passage, asks a pluggable judge (``warrant_judge``) to identify
 the major claims, and for each reports the COVERAGE of three Toulmin critical
 questions — warrant, backing, rebuttal — as present / partial / absent
-(Favero et al. 2024, "Critical Questions of Thought", arXiv:2412.15177).
+(Castagna, Sassoon & Parsons 2024, "Critical-Questions-of-Thought", arXiv:2412.15177).
 
 POSTURE — load-bearing, non-negotiable
 --------------------------------------
@@ -61,8 +61,9 @@ DEFAULT_LICENSES = (
     "Reports Toulmin critical-question COVERAGE for an argument-shaped nonfiction "
     "passage: for each major claim a pluggable LLM judge identifies, whether the "
     "warrant (inferential link), the backing for that warrant, and a rebuttal "
-    "(counterargument / exception) are present, partial, or absent (Favero et al. "
-    "2024). Descriptive coverage for a human reviewer — what questions the text "
+    "(counterargument / exception) are present, partial, or absent "
+    "(Castagna, Sassoon & Parsons 2024). Descriptive coverage for a human "
+    "reviewer — what questions the text "
     "answers vs leaves open. Labels come from a pluggable LLM judge; read "
     "judge.judge_identity for provenance."
 )
@@ -188,8 +189,8 @@ def compose_envelope(
         does_not_license=does_not_license_text,
         comparison_set={
             "critical_question_bank": (
-                "Toulmin warrant/backing/rebuttal (Favero et al. 2024, 'Critical "
-                "Questions of Thought', arXiv:2412.15177)"
+                "Toulmin warrant/backing/rebuttal (Castagna, Sassoon & Parsons "
+                "2024, 'Critical-Questions-of-Thought', arXiv:2412.15177)"
             ),
             "judge_kind": judge_kind,
             "judge_model": (
@@ -204,7 +205,8 @@ def compose_envelope(
         register_match=["argument-shaped nonfiction (op-ed / policy / testimony)"],
         additional_caveats=caveats,
         references=[
-            "Favero, Castagna, et al. 2024, 'Critical Questions of Thought' "
+            "Castagna, Sassoon & Parsons 2024, 'Critical-Questions-of-Thought: "
+            "Steering LLM reasoning with Argumentative Querying' "
             "(arXiv:2412.15177)",
         ],
     )

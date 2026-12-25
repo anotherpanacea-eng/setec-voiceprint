@@ -1,0 +1,70 @@
+{
+  "arguments": "essay.txt --revision b33106f585b9ce46904ad7443a3b52b7a63e231c --dtype fp32 --device cuda --json",
+  "tool": "semantic_trajectory_audit",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain Federalist No. 70 (Hamilton, 1788) in 22 paragraph windows, embedded with mxbai-embed-large-v1 (Apache-2.0, revision b33106f585b9), fp32 on a GPU",
+  "reading": "The two lowest similarities fall where the essay turns: between windows 2 and 3 (0.57), where Hamilton moves from why energy matters to what it consists of, and between windows 8 and 9 (0.59), where he writes that he is quitting historical research for reason and good sense. The provisional band name, drifting, only means the average similarity is under 0.85.",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "trajectory.n_windows": 22,
+    "trajectory.adjacent_cosines.values": [
+      0.7030332088470459,
+      0.5732519626617432,
+      0.8577896356582642,
+      0.7115683555603027,
+      0.7077140212059021,
+      0.6411442756652832,
+      0.7763697504997253,
+      0.593034029006958,
+      0.6207323670387268,
+      0.7276430726051331,
+      0.6907240152359009,
+      0.8064743280410767,
+      0.786853015422821,
+      0.6941874623298645,
+      0.7014209032058716,
+      0.7531659603118896,
+      0.6753263473510742,
+      0.8213825821876526,
+      0.7676704525947571,
+      0.858674168586731,
+      0.7613093256950378
+    ],
+    "trajectory.adjacent_cosines.mean": 0.7252128209386554,
+    "trajectory.adjacent_cosines.sd": 0.07946324237170675,
+    "trajectory.drift.first_to_last_cosine": 0.7578160166740417,
+    "trajectory.drift.regression.slope": 0.005168606476350264,
+    "trajectory.autocorrelation.lag_1": -0.04531888732133575,
+    "trajectory.flatness.longest_run_above_0.9": 0,
+    "provisional_banding.band": "drifting",
+    "provisional_banding.provisional": true,
+    "model.id": "mixedbread-ai/mxbai-embed-large-v1",
+    "model.revision": "b33106f585b9ce46904ad7443a3b52b7a63e231c"
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [
+      "Embedding-derived statistics depend on the model. Bands in this output assume mxbai-embed-large-v1; running with a different model produces numbers that should not be directly compared against these bands.",
+      "Sentence-level windowing produces tighter cosines on average than paragraph-level windowing. Compare like to like.",
+      "Long high-cosine runs can be earned content (dense argument, repetitive lyric mode, stable-register essay) OR flattened content (LLM smoothing, mode collapse). The audit reports the shape; the reader decides which story explains it."
+    ],
+    "comparison_set": {
+      "anchor": "PROVISIONAL bands derived from author-baseline heuristics; not calibrated against any labeled corpus.",
+      "calibration_status": "user-baseline-required"
+    },
+    "confidence_interval_95": null,
+    "does_not_license": "Authorship verdicts. Cross-register generalization. Threshold-based 'this is AI prose' classification. Quality judgments about the prose itself.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Reports paragraph-level semantic-trajectory statistics (adjacent-cosine mean, variance, drift, autocorrelation, flatness). Surfaces flatness candidates a reader pass can audit.",
+    "references": [
+      "internal/SPEC_embedding_model_choice.md (gitignored) — co-primary candidates and §6.4 fixture-test protocol.",
+      "scripts/calibration/PROVENANCE.md — Stylometry-to-the-people policy on why this audit does not ship anchored thresholds."
+    ],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}

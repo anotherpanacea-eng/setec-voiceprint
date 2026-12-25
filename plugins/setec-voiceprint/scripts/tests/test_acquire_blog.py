@@ -250,6 +250,25 @@ def test_html_text_is_clean():
 # ------------------- Substack feed parsing -----------------------
 
 
+@pytest.mark.parametrize("raw, era", [
+    ("2021", "pre_chatgpt"),
+    ("2022", "undated"),
+    ("2024", "undated"),
+    ("Sat, 01 Jan 2022 00:00:00 GMT", "pre_chatgpt"),
+    ("Mon, 01 Jan 2024 00:00:00 GMT", "pre_ai_widespread"),
+])
+@pytest.mark.parametrize("tag", ["pubDate", "dc:date"])
+def test_feed_date_known_only_by_year_is_not_january_1(tag, raw, era):
+    """feedparser itself reports January 1 for a bare year."""
+    feed = (
+        '<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        f"<channel><item><title>T</title><{tag}>{raw}</{tag}></item>"
+        "</channel></rss>"
+    )
+    (item,) = ab.parse_feed(feed, source_type=ab.SOURCE_SUBSTACK)
+    assert ab.el.resolve_era(item.date, None) == era
+
+
 def test_substack_feed_parse_full_text():
     """Feed parser pulls full text, attaches dates, flags paid posts."""
     text = (FIXTURE_DIR / "substack_feed.xml").read_text(encoding="utf-8")
@@ -1204,6 +1223,20 @@ def test_argparse_accepts_impostor_for_when_provided():
         "--impostor-for", "blog",
     ])
     assert args.impostor_for == ["blog"]
+
+
+def test_sitemap_index_entries_ignore_the_date_window():
+    """An index entry's lastmod is when the daughter sitemap changed. A
+    window that ends earlier must not drop the daughter and its archive."""
+    text = (
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<sitemap><loc>https://x.substack.com/sitemap_posts.xml</loc>"
+        "<lastmod>2026-01-01</lastmod></sitemap></sitemapindex>"
+    )
+    pairs = ab.parse_sitemap_urls(
+        text, since=None, until=ac.parse_iso_date("2022-11-01"),
+    )
+    assert [u for u, _ in pairs] == ["https://x.substack.com/sitemap_posts.xml"]
 
 
 if __name__ == "__main__":

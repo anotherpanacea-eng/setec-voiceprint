@@ -23,7 +23,7 @@ Method (spec 34 §M1):
 
 Upstream / prior art (advisory; M1 is deliberately weaker than any of them):
   - Biber-feature separation of LLM families — arXiv:2410.16107 (interpretable features separate families,
-    but with ~96 features over large corpora; M1 uses ~5 named signals over operator corpora).
+    but with 66 features over large corpora; M1 uses ~5 named signals over operator corpora).
   - From Text to Source — arXiv:2309.13322 (the attribution task).
   - OpenTuringBench — arXiv:2504.11369 (the open-set / OOD framing the relative gate addresses).
 """
@@ -343,7 +343,7 @@ def rank_families(
         "assumptions": {
             "evidence_strength": (
                 "WEAK, LOW-DIMENSIONAL evidence: ~5 named stylometric features over operator-supplied "
-                "corpora, NOT the Biber paper's ~96 features over large corpora (arXiv:2410.16107). "
+                "corpora, NOT the Biber paper's 66 features over large corpora (arXiv:2410.16107). "
                 "Treat as a candidate-surfacing similarity ranking, not a classifier."
             ),
             "no_normalized_posterior": (

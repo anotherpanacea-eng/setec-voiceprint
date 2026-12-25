@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -451,6 +452,49 @@ class TestCli:
         bad.write_text("{ malformed", encoding="utf-8")
         rc = sdr.main(["--variance-json", str(bad)])
         assert rc == 2
+
+
+def test_cli_reads_enveloped_audit_json(tmp_path):
+    """Every producer's --json nests its report under ``results``."""
+    reports = {
+        "variance": {"compression": {"band": "Heavily smoothed"}},
+        "voice-distance": {"overall": {"band": "near baseline"}},
+    }
+
+    def run(wrap):
+        argv = ["--json", "--out", str(tmp_path / "out.json")]
+        for name, report in reports.items():
+            path = tmp_path / f"{name}.json"
+            path.write_text(json.dumps(
+                {"schema_version": "1.0", "available": True, "results": report}
+                if wrap else report
+            ))
+            argv += [f"--{name}-json", str(path)]
+        assert sdr.main(argv) == 0
+        return json.loads((tmp_path / "out.json").read_text())["results"]
+
+    bare = run(wrap=False)
+    assert '"high"' in json.dumps(bare)
+    assert run(wrap=True) == bare
+
+
+def test_cli_does_not_read_an_unavailable_audit(tmp_path, capsys):
+    """A failed audit's partial results must not count as a reading."""
+    distance = tmp_path / "distance.json"
+    distance.write_text(json.dumps({
+        "schema_version": "1.0", "available": False,
+        "warnings": ["baseline too small"],
+        "results": {"overall": {"weighted_delta": 0.1}},
+    }))
+    argv = ["--voice-distance-json", str(distance)]
+    assert sdr.main(argv + ["--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["results"]["readings"]["voice_drift"] == "unknown"
+    assert payload["results"]["inputs_used"]["voice_distance"] is False
+    assert "baseline too small" in payload["warnings"][0]
+
+    assert sdr.main(argv) == 0
+    assert "baseline too small" in capsys.readouterr().out
 
 
 if __name__ == "__main__":

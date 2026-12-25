@@ -29,7 +29,7 @@
 - **GPU required:** no (M1).
 - **Upstream / prior art:**
   - **Biber-feature separation of LLM families** ([arXiv:2410.16107](https://arxiv.org/abs/2410.16107)):
-    interpretable features separate families — but with ~96 features over large corpora. M1 uses SETEC's
+    interpretable features separate families — but with 66 features over large corpora. M1 uses SETEC's
     ~5 named signals over operator corpora, so it is **deliberately weak, abstention-first evidence**, not
     the paper's classifier (the output says so).
   - **From Text to Source** ([arXiv:2309.13322](https://arxiv.org/abs/2309.13322)) + **OpenTuringBench**
@@ -71,7 +71,7 @@ over-claim-prone axis, so the design refuses the verdict and surfaces raw ranked
   within-scatter (the target is an outlier even relative to the family's members, so the true source is
   plausibly absent); (e) the top-2 margin is below an ambiguity threshold; (f) a `human`-class label would
   be top. Abstention is the default, not the exception.
-- **Weak, low-dimensional evidence.** ~5 features over operator corpora ≠ the Biber paper's ~96 features
+- **Weak, low-dimensional evidence.** ~5 features over operator corpora ≠ the Biber paper's 66 features
   over large corpora; the `assumptions` block and the license say so explicitly.
 - **Corpus/set-dependent, uncalibrated, self-excluding.** Only as good as the references; a missing family
   is never named; thresholds PROVISIONAL; the target is dropped from its own family corpus (the

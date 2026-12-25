@@ -8,7 +8,9 @@ so NO real model is loaded and NO network/LLM call is made.
 from __future__ import annotations
 
 import json
+import random
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -231,3 +233,39 @@ def test_cli_too_short_unavailable(tmp_path, capsys):
     payload = json.loads(capsys.readouterr().out)
     assert payload["available"] is False
     assert payload["warnings"]
+
+
+@pytest.mark.parametrize("blocks", [1, 9])
+def test_light_edits_to_a_long_text_stay_a_short_distance(blocks):
+    """difflib's autojunk heuristic scored a light edit as a heavy one on
+    any text of 200 or more characters (here 74 and 666 words)."""
+    vocabulary = ORIGINAL.split()
+    # Shuffled per block: verbatim repeats would align with each other.
+    words = [
+        word
+        for seed in range(blocks)
+        for word in random.Random(seed).sample(vocabulary, len(vocabulary))
+    ]
+    edited = ["whichever" if i % 12 == 5 else w for i, w in enumerate(words)]
+    distance = ria.edit_distance_ratio(" ".join(words), " ".join(edited))
+    assert 0 < distance < 0.15
+
+
+def test_truncated_api_rewrite_is_refused(monkeypatch):
+    """A rewrite cut off at the output cap measures the cut, not the edit."""
+    class _Client:
+        def __init__(self):
+            self.messages = self
+
+        def create(self, **_kwargs):
+            return types.SimpleNamespace(
+                stop_reason="max_tokens",
+                content=[types.SimpleNamespace(type="text", text="The commi")],
+            )
+
+    monkeypatch.setitem(
+        sys.modules, "anthropic", types.SimpleNamespace(Anthropic=_Client),
+    )
+    rewrite = ria.build_rewrite_fn(STUB_MODEL)
+    with pytest.raises(ria.RewriteError, match="output cap"):
+        rewrite(ORIGINAL, trial=0)

@@ -287,9 +287,8 @@ def write_provenance(
         "metrics": dict(metrics),
         "band_cutpoints": dict(band_cutpoints),
         "ood_caveat": (
-            "Degree estimation works in-distribution and collapses toward a "
-            "binary edited/not-edited signal out-of-distribution; the band is "
-            "interpretable only within this corpus."
+            "Degree estimates are not established outside the calibration "
+            "corpus; the band is interpretable only within this corpus."
         ),
     }
     out_dir.mkdir(parents=True, exist_ok=True)

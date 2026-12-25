@@ -37,6 +37,7 @@ from setec.paths import scripts_dir
 SCRIPT_DIR = scripts_dir()
 
 from setec.core import acquisition_core as ac  # noqa: E402
+from setec.core import era_labels as el  # noqa: E402
 
 
 TASK_SURFACE = "voice_coherence_acquisition"
@@ -73,7 +74,7 @@ class ProcessOptions:
     register_match: str
     topic_match: str
     consent_status: str
-    era: str
+    era: str | None  # None => derive per item from its date
     author: str
     since: _dt.date | None
     until: _dt.date | None
@@ -250,7 +251,7 @@ def _make_piece(
         preprocessing_meta=prep_meta,
         acquired_via=options.acquired_via,
         consent_status=options.consent_status,
-        era=options.era,
+        era=el.resolve_era(entry.published, options.era),
         register_match=options.register_match,
         topic_match=options.topic_match,
         impostor_for=list(options.impostor_for),
@@ -416,6 +417,7 @@ def emit_piece(
         piece,
         text_path=text_path,
         manifest_relative_to=options.manifest_path.parent,
+        ai_status=el.resolve_ai_status(piece.era),
     )
     ac.append_manifest_entry(options.manifest_path, manifest_entry)
     summary.acquired += 1
@@ -471,12 +473,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                        "public_record", "cc_licensed", "fair_use_research",
                        "author_consent", "undocumented",
                    ])
-    p.add_argument("--era",
-                   choices=[
-                       "pre_chatgpt", "pre_ai_widespread",
-                       "post_ai_widespread", "undated",
-                   ],
-                   default="pre_chatgpt")
+    p.add_argument("--era", choices=el.ERA_CHOICES, default=None,
+                   help=el.ERA_HELP)
 
     p.add_argument("--since", help="Inclusive lower-bound date (YYYY-MM-DD).")
     p.add_argument("--until", help="Inclusive upper-bound date (YYYY-MM-DD).")

@@ -26,8 +26,8 @@ entries:
     - --benchmark-dir
     - snapshot needs --out; check needs --snapshot
     optional:
-    - optional flags --snapshot-label, --no-tier2, --include-filenames (snapshot); --relative-threshold,
-      --exit-nonzero-on-drift, --json, --out (check) (see --help)
+    - optional flags --no-tier2, --tier3, --include-filenames (snapshot and check); --snapshot-label
+      (snapshot); --relative-threshold, --exit-nonzero-on-drift, --json, --out (check) (see --help)
   outputs:
     schema_version: '1.0'
     artifacts:
@@ -35,7 +35,7 @@ entries:
     - drift report, Markdown or JSON (check mode)
   compute:
     tier: core
-    cost_note: one variance_audit pass per benchmark text; tier 2 uses spaCy unless --no-tier2
+    cost_note: one variance_audit pass per benchmark text; tier 2 uses spaCy unless --no-tier2; tier 3 runs only with --tier3
     length_floor_words: null
   registers:
   - all_fiction
@@ -46,6 +46,8 @@ entries:
     - spacy
     - nltk
     - scipy
+    - sentence_transformers
+    - sklearn
   examples:
   - description: Snapshot current behavior over a benchmark set
     cmd: python3 plugins/setec-voiceprint/scripts/calibration_drift_monitor.py snapshot --benchmark-dir

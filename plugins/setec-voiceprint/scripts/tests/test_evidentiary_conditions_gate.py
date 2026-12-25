@@ -610,3 +610,18 @@ class TestReviewerReproducerScenario:
         # posture (the variance surface doesn't count + baseline
         # size reads as 0).
         assert report["posture"] != "research_grade_validation"
+
+
+@pytest.mark.parametrize("strength", [None, "unavailable"])
+def test_unknown_register_match_stops_below_research_grade(strength):
+    """Every other condition is met; only the register match is unknown."""
+    kwargs = dict(
+        target_length=3000, baseline_size=25, n_audit_surfaces=5,
+        has_confounder_diagnosis=True, has_known_author=True,
+    )
+    unknown = ecg.evaluate_evidentiary_posture(register_match_strength=strength, **kwargs)
+    assert unknown["posture"] == "internal_triage"
+    assert any(f["indicator"] == "register_match" for f in unknown["findings"])
+    for known in ("strong", "moderate"):
+        report = ecg.evaluate_evidentiary_posture(register_match_strength=known, **kwargs)
+        assert report["posture"] == "forensic_adjacent_nondispositive"

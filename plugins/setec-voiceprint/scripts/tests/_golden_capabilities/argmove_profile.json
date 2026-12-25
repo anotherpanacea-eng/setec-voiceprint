@@ -24,8 +24,8 @@
   },
   "outputs": {
     "artifacts": [
-      "argmove profile JSON (per-signal mean/sd/cv/median/p10-p90 bands)",
-      "compare JSON (per-signal Cliff's delta + Cohen's d, sorted by |delta|)"
+      "argmove profile JSON (per-signal mean/sd/cv/median/p10-p90 bands, plus claim_license)",
+      "compare JSON (per-signal Cliff's delta + Cohen's d, sorted by |delta|, plus claim_license)"
     ],
     "schema_version": "1.0"
   },

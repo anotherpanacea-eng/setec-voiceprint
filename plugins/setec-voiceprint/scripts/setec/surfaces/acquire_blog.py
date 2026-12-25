@@ -53,7 +53,6 @@ Usage:
         --impostor-for blog \\
         --register blog_essay \\
         --consent-status fair_use_research \\
-        --era pre_chatgpt \\
         --since 2018-01-01 --until 2022-11-01 \\
         --max-posts 25 \\
         --output-dir ../ai-prose-baselines-private/impostors/blog_essay/smith_jeh
@@ -85,6 +84,7 @@ from setec.paths import scripts_dir
 SCRIPT_DIR = scripts_dir()
 
 from setec.core import acquisition_core as ac  # noqa: E402
+from setec.core import era_labels as el  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_blog"
@@ -271,10 +271,16 @@ def _entry_date(entry: Any) -> _dt.date | None:
 
     Tries ``published_parsed``, ``updated_parsed``, then falls back
     to parsing ``published`` / ``updated`` strings via
-    `parse_iso_date`. Returns ``None`` if nothing usable is present.
+    `parse_item_date`. Returns ``None`` if nothing usable is present.
+
+    feedparser turns a bare year into January 1, so the raw string is
+    checked for one before the parsed value is used.
     """
-    for key in ("published_parsed", "updated_parsed"):
-        ts = entry.get(key)
+    for key in ("published", "updated"):
+        raw = el.parse_item_date(str(entry.get(key) or ""))
+        if isinstance(raw, el.YearOnlyDate):
+            return raw
+        ts = entry.get(f"{key}_parsed")
         if ts:
             try:
                 return _dt.date(ts.tm_year, ts.tm_mon, ts.tm_mday)
@@ -283,7 +289,7 @@ def _entry_date(entry: Any) -> _dt.date | None:
     for key in ("published", "updated", "date"):
         s = entry.get(key)
         if s:
-            d = ac.parse_iso_date(str(s))
+            d = el.parse_item_date(str(s))
             if d:
                 return d
     return None
@@ -358,7 +364,13 @@ def parse_sitemap_urls(
                 lastmod = (child.text or "").strip()
         if not loc:
             continue
-        date = ac.parse_iso_date(lastmod) if lastmod else None
+        date = el.parse_item_date(lastmod) if lastmod else None
+        # An index entry's lastmod says when the daughter sitemap last
+        # changed, not when its posts were written. The window applies to
+        # the posts inside it, which the caller filters after fetching.
+        if tag == "sitemap":
+            pairs.append((loc, date))
+            continue
         if since and date and date < since:
             continue
         if until and date and date > until:
@@ -447,7 +459,7 @@ class ProcessOptions:
     register_match: str
     topic_match: str
     consent_status: str
-    era: str
+    era: str | None  # None => derive per item from its date
     author: str
     since: _dt.date | None
     until: _dt.date | None
@@ -562,7 +574,7 @@ def process_one_post(
         preprocessing_meta=prep_meta,
         acquired_via=options.acquired_via,
         consent_status=options.consent_status,
-        era=options.era,
+        era=el.resolve_era(date, options.era),
         register_match=options.register_match,
         topic_match=options.topic_match,
         impostor_for=list(options.impostor_for),
@@ -614,11 +626,8 @@ def emit_piece(
         use=options.use,
         split=options.split,
         corpus_role=options.corpus_role,
+        ai_status=el.resolve_ai_status(piece.era, options.ai_status),
     )
-    # Only override the compose defaults when set, so the impostor path
-    # stays byte-identical (ai_status -> "pre_ai_human", no extra notes).
-    if options.ai_status is not None:
-        compose_kwargs["ai_status"] = options.ai_status
     if options.notes_obj is not None:
         compose_kwargs["extra"] = {"notes": options.notes_obj}
     entry = ac.compose_manifest_entry(piece, **compose_kwargs)
@@ -1068,13 +1077,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    ],
                    help=("Consent / legal posture for the impostor entry "
                          "(required for --bucket impostor)."))
-    p.add_argument("--era",
-                   choices=[
-                       "pre_chatgpt", "pre_ai_widespread",
-                       "post_ai_widespread", "undated",
-                   ],
-                   default="pre_chatgpt",
-                   help="Era classification of the acquired prose.")
+    p.add_argument("--era", choices=el.ERA_CHOICES, default=None,
+                   help=el.ERA_HELP)
 
     # ---- Corpus bucket (impostor reference pool vs. validation set) ----
     p.add_argument("--bucket", choices=["impostor", "validation"],
@@ -1094,7 +1098,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                        "ai_generated_from_outline",
                    ],
                    help=("AI-authorship status of the acquired prose. "
-                         "Unset → compose's 'pre_ai_human'. Use 'mixed' for "
+                         "Unset: 'pre_ai_human' for the pre_chatgpt era, "
+                         "'unknown' for any other. Use 'mixed' for "
                          "writing whose AI involvement varies by piece "
                          "(requires --notes-composite)."))
     p.add_argument("--notes-composite",

@@ -121,10 +121,9 @@ MODEL_ALIASES: dict[str, str] = {
 }
 DEFAULT_MODEL = "luar"
 
-# STAR (Huertas-Tato et al., arXiv:2310.11081) is the style scorer the
-# 2026 author-style-transfer papers report (AuthorMix, the steering /
-# hypernetwork study). Its weights card and code repository declare NO
-# license (checked 2026-10-29: no license tag on AIDA-UPM/star, no LICENSE
+# STAR (Huertas-Tato et al., arXiv:2310.11081) is the style scorer that
+# AuthorMix (arXiv:2603.23069), an author-style-transfer paper, reports. Its
+# weights card and code repository declare NO license (checked 2026-10-29: no license tag on AIDA-UPM/star, no LICENSE
 # in github.com/jahuerta92/star). It loads by default for private research use
 # (owner ruling 2026-10-28) and its caveat names the missing license.
 
@@ -890,8 +889,9 @@ _STAR_CONTENT_CAVEAT = (
     "supervised-contrastive authorship encoder trained on social-media "
     "text, so its manifold carries REGISTER SKEW toward short informal "
     "posts and, like every learned manifold, topic leakage. It is the "
-    "style scorer the author-style-transfer literature reports, which "
-    "makes it useful for comparison with published numbers, not more "
+    "style scorer that AuthorMix (arXiv:2603.23069), an author-style-transfer "
+    "paper, reports, which makes it useful for comparison with published "
+    "numbers, not more "
     "content-independent than StyleDistance. Its weights declare no "
     "license: it loads for private research use; check its terms before any "
     "other use."

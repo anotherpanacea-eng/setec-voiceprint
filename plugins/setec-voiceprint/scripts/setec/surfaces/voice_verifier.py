@@ -26,9 +26,9 @@ Roots (cite in the PR body + the changelog fragment):
 
   * Huang et al. 2024, "Can Large Language Models Identify Authorship?"
     (arXiv:2403.08213) — the LLM-as-verifier framing (rationale, not yes/no).
-  * Hung et al. 2024, "InstructAV" (arXiv:2407.12882) — decision-with-
+  * Hu et al. 2024, "InstructAV" (arXiv:2407.12882) — decision-with-
     explanation; the offline/local-weights variant is the M2 seam we mirror.
-  * Hao et al. 2024, "CAVE" (arXiv:2406.16672) — Controllable Authorship
+  * Ramnath et al. 2024, "CAVE" (arXiv:2406.16672) — Controllable Authorship
     Verification Explanations: structured decomposed rationales + a
     rationale<->conclusion consistency check.
 
@@ -673,8 +673,8 @@ def build_claim_license(_result: VerifierResult | None = None) -> ClaimLicense:
         ],
         references=[
             "Huang et al. 2024, Can LLMs Identify Authorship? (arXiv:2403.08213)",
-            "Hung et al. 2024, InstructAV (arXiv:2407.12882)",
-            "Hao et al. 2024, CAVE (arXiv:2406.16672)",
+            "Hu et al. 2024, InstructAV (arXiv:2407.12882)",
+            "Ramnath et al. 2024, CAVE (arXiv:2406.16672)",
         ],
     )
 

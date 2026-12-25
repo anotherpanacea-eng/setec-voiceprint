@@ -9,9 +9,10 @@ surface distribution compares to a baseline, but: **how much does a grammar-erro
 corrector change the text?** AI prose, RLHF-polished to near-zero grammar error, is
 changed little (high similarity → high gecscore); human prose retains residual
 micro-errors (comma splices, subject-verb-distance mismatches, idiomatic fragments)
-and is changed more (lower gecscore). The GECScore lead is arXiv:2405.04286
-(2024 preprint; [VERIFIED from the primary source: the paper claims a 98.62% avg
-AUROC across XSum + WritingPrompts] — but that is the paper's own claim, NOT
+and is changed more (lower gecscore). The GECScore lead is Wu et al.,
+"Who Wrote This? The Key to Zero-Shot LLM-Generated Text Detection Is GECScore"
+(COLING 2025, arXiv:2405.04286; [VERIFIED from the primary source: the paper
+claims a 98.62% avg AUROC across XSum + WritingPrompts] — but that is the paper's own claim, NOT
 independently reproduced on SETEC's corpus, so it is a LEAD, never a target).
 Evidence, not verdict.
 
@@ -548,8 +549,9 @@ def _claim_license(results: dict[str, Any]) -> ClaimLicense:
             "separation-guard source scan).",
         ],
         references=[
-            "GECScore, arXiv:2405.04286 (2024 preprint; the 98.62% avg AUROC claim "
-            "is confirmed from the primary source but is [UNVERIFIED on SETEC's "
+            "Wu et al., 'Who Wrote This? The Key to Zero-Shot LLM-Generated Text "
+            "Detection Is GECScore' (COLING 2025), arXiv:2405.04286 (the 98.62% "
+            "avg AUROC claim is confirmed from the primary source but is [UNVERIFIED on SETEC's "
             "corpus] — not independently reproduced here) — "
             "https://arxiv.org/abs/2405.04286",
             "specs/32-gec-linguistic-error-axis.md",

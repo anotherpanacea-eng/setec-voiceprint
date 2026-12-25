@@ -9,8 +9,9 @@ entries:
   purpose: 'Report Toulmin critical-question COVERAGE for an argument-shaped nonfiction
     passage: for each major claim a pluggable LLM judge identifies, whether the warrant
     (inferential link), the backing for that warrant, and a rebuttal (counterargument
-    / exception) are present, partial, or absent (Favero et al. 2024, "Critical Questions
-    of Thought", arXiv:2412.15177). Descriptive coverage for a human reviewer — what
+    / exception) are present, partial, or absent (Castagna, Sassoon & Parsons
+    2024, "Critical-Questions-of-Thought", arXiv:2412.15177). Descriptive coverage for a
+    human reviewer — what
     questions the text answers vs leaves open. The warrant sibling of fallacy_scan under
     the same argument_pattern_scan surface; emits no soundness / quality / "unsound"
     label, score, or aggregate. An absent warrant/backing/rebuttal is a coverage GAP to

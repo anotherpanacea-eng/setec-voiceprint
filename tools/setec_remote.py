@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -55,20 +56,32 @@ class JobBackend(SurprisalBackend):
     """
     sequential = False
     parked = False
+    ids = None  # Token IDs for parity capture: the preview or the scoring call sets them.
+
+    def placement(self):
+        """The one device the weights are on now, or None if missing or mixed.
+
+        A parked model keeps the device it was last checked on.
+        """
+        if not self.parked:
+            devices = {str(p.device) for p in self._model.parameters()}
+            # Record even a wrong placement, so the run loop can stop on it.
+            self.actual = devices.pop() if len(devices) == 1 else None
+        return self.actual
 
     def _load(self):
         model, tokenizer = super()._load()
         if self.parked:
             model.to(self.device)
             self.parked = False
-        devices = {str(p.device) for p in model.parameters()}
-        rb.require(len(devices) == 1, f"Missing or mixed parameter devices for {self.model_id}")
-        self.actual = devices.pop()
+        rb.require(self.placement(), f"Missing or mixed parameter devices for {self.model_id}")
         rb.check_devices({"model": self.actual}, ["model"], self.device)
         return model, tokenizer
 
     def unload(self):
         if self.sequential and not self.parked and self._model is not None:
+            # Check before parking, since the next load moves the weights back.
+            rb.check_devices({"model": self.placement()}, ["model"], self.device)
             self._model.to("cpu")
             self.parked = True
             cuda = getattr(sys.modules.get("torch"), "cuda", None)
@@ -120,10 +133,15 @@ def prepare(job, texts, device):
         rb.require(identifier["dtype_loaded"] == job["dtype"], "Loaded dtype mismatch")
         execution["models"][role] = dict(identifier_block=identifier, tokenizer_identity=identity)
         for name, text in texts.items():
-            if lapd:
-                ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
-            else:
-                ids = tokenizer(text, return_tensors="pt")["input_ids"][0].tolist()
+            try:
+                if lapd:
+                    ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
+                else:
+                    ids = tokenizer(text, return_tensors="pt")["input_ids"][0].tolist()
+            except Exception as exc:
+                # Only a preview. If scoring meets the same failure, it records it for this input.
+                print(f"  {name}  no token count ({type(exc).__name__}: {exc})", flush=True)
+                continue
             print(f"  {name}  {len(ids)} tokens", flush=True)
             if len(texts) == 1:
                 backend.ids = ids
@@ -204,11 +222,13 @@ def restore(folder, partial, job, commit, execution):
     return manifest
 
 
-def capture(path, job, commit, backends, envelope):
+def capture(path, job, commit, backends, envelope, execution):
     first = next(iter(backends.values()))
+    rb.require(all(b.ids is not None for b in backends.values()), "No token IDs to record for parity")
     rb.require(all(b.ids == first.ids for b in backends.values()), "Different token sequences")
     data = dict(job=job, commit=commit, envelope=envelope, token_ids=first.ids,
-                devices={r: b.actual for r, b in backends.items()})
+                devices={r: b.placement() for r, b in backends.items()},
+                torch=execution["torch"], transformers=execution["transformers"])
     if job["tool"] == "surprisal_audit":
         data.update(series=first.series, max_context=first.inspection["max_position_embeddings"])
     path.write_text(rb.dump(data), encoding="utf-8")
@@ -222,11 +242,11 @@ def run(args, device="cuda"):
     if args.parity_output:
         rb.require(len(texts) == 1 and job["dtype"] == "fp32", "Parity requires one fp32 input")
     if device == "cpu":
-        _, backends = prepare(job, texts, device)
+        execution, backends = prepare(job, texts, device)
         name, text = next(iter(texts.items()))
         envelope = score(job, name, text, backends)
         rb.validate_envelope_for_tool(envelope, job, name)
-        capture(args.parity_output, job, commit, backends, envelope)
+        capture(args.parity_output, job, commit, backends, envelope, execution)
         return args.parity_output
 
     folder = args.work_dir / "results"
@@ -236,6 +256,7 @@ def run(args, device="cuda"):
         rb.require(not args.resume and not folder.exists(), "Parity capture requires a fresh work directory")
     execution, backends = prepare(job, texts, device)
     manifest = restore(folder, args.resume, job, commit, execution)
+    failures = []
     try:
         for n, entry in enumerate(manifest["inputs"], 1):
             name = entry["name"]
@@ -246,22 +267,35 @@ def run(args, device="cuda"):
             try:
                 envelope = score(job, name, texts[name], backends)
                 rb.validate_envelope_for_tool(envelope, job, name)
-                devices = {r: b.actual for r, b in backends.items()}
+                devices = {r: b.placement() for r, b in backends.items()}
                 rb.check_devices(devices, job["models"])
                 if args.parity_output:
-                    capture(args.parity_output, job, commit, backends, envelope)
+                    capture(args.parity_output, job, commit, backends, envelope, execution)
                 filename = rb.envelope_name(name)
                 write_atomic(folder / filename, envelope)
             except Exception as exc:
-                entry.update(status="failed", reason=str(exc))
+                # Record the failure and go on, so one bad input cannot block the rest.
+                entry.update(status="failed", reason=f"{type(exc).__name__}: {exc}")
                 write_atomic(folder / "result.json", manifest)
-                raise RuntimeError(f"{name} failed: {exc}") from exc
+                print(f"{name} failed: {entry['reason']}", flush=True)
+                failures.append(f"{name} ({entry['reason']})")
+                # A model off the GPU fails every input alike, so it stops the run. Check the
+                # weights themselves: surprisal_audit reports a backend ValueError as unavailable.
+                rb.check_devices({r: b.placement() for r, b in backends.items()}, job["models"])
+                continue
             entry.update(status="complete", envelope=filename, devices=devices,
                          gpu=execution["gpu"], torch=execution["torch"], transformers=execution["transformers"])
             write_atomic(folder / "result.json", manifest)
     finally:
         out = download(folder, job)
+    if failures:
+        raise RuntimeError(f"{len(failures)} of {len(texts)} inputs failed: " + "; ".join(failures))
     return out
+
+
+def out_of_memory(message):
+    """True only for a real allocation failure, not for advice text that mentions memory."""
+    return bool(re.search(r"\b(?:MemoryError|OutOfMemoryError)\b|CUDA out of memory", message))
 
 
 def main(argv=None):
@@ -305,20 +339,28 @@ def main(argv=None):
             if out:
                 print(out)
         elif args.command == "import":
-            print(rb.import_results(args.results, bundle=args.bundle, output_dir=args.output_dir))
+            out, imported = rb.import_results(args.results, bundle=args.bundle, output_dir=args.output_dir)
+            print(out)
+            if not imported:
+                print("import failed: no complete envelope was imported. See README.txt there.",
+                      file=sys.stderr)
+                return 1
         elif args.command == "run":
             print(run(args))
         elif args.bundle and args.parity_output and not (args.cpu or args.gpu):
             print(run(args, "cpu"))
         elif args.cpu and args.gpu and not (args.bundle or args.parity_output):
-            rb.compare_parity(rb.parse_json(args.cpu.read_bytes()), rb.parse_json(args.gpu.read_bytes()))
+            cpu, gpu = rb.parse_json(args.cpu.read_bytes()), rb.parse_json(args.gpu.read_bytes())
+            rb.compare_parity(cpu, gpu)
             print("Parity passed for this fixture and configuration only.")
+            for side, data in (("CPU", cpu), ("GPU", gpu)):
+                print(f"{side}: torch {data['torch']}, transformers {data['transformers']}")
         else:
             parser.error("Use --bundle and --parity-output, or --cpu and --gpu")
     except (OSError, BadZipFile, ValueError, RuntimeError, EOFError, ImportError,
             subprocess.CalledProcessError, MemoryError, OverflowError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)
-        if isinstance(exc, MemoryError) or "out of memory" in str(exc).lower() or "OOM" in str(exc):
+        if isinstance(exc, MemoryError) or out_of_memory(str(exc)):
             print("Try a shorter input or smaller model. fp16 has no parity check.", file=sys.stderr)
         return 1
     return 0

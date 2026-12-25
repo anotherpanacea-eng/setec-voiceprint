@@ -254,15 +254,42 @@ def _read_strip_ratio(
     return None
 
 
-def _read_impostor_pool_size(
+# Fewest distinct impostor writers the General Imposters method allows.
+IMPOSTOR_WRITER_FLOOR = 5
+
+
+def _read_impostor_pool(
     gi: dict[str, Any] | None,
-) -> int:
+) -> tuple[int, str]:
+    """Size of the impostor pool in *writers*, and what that size rests on.
+
+    general_imposters counts documents in ``n_impostors`` and lists the
+    writers in ``impostor_personas``. A refused report gives only their
+    number, as ``n_impostor_personas``. The basis is:
+
+    - ``writers``: the report gives its writers or their number. Too few
+      writers is a reason to refuse, so this is read even when the report
+      is unavailable. It can only lower the posture.
+    - ``at_most``: no writer count, but fewer documents than the floor, so
+      there cannot be enough writers.
+    - ``unknown``: no pool, or no way to tell. The size is 0 and the floor
+      is not checked.
+    """
     if not gi:
-        return 0
-    if gi.get("available") is False:
-        return 0
+        return 0, "unknown"
+    n_personas = gi.get("n_impostor_personas")
+    if isinstance(n_personas, int):
+        return n_personas, "writers"
+    personas = gi.get("impostor_personas")
+    if isinstance(personas, list):
+        return len({str(p) for p in personas}), "writers"
     n = gi.get("n_impostors")
-    return int(n) if isinstance(n, int) else 0
+    if (
+        gi.get("available") is not False
+        and isinstance(n, int) and 0 < n < IMPOSTOR_WRITER_FLOOR
+    ):
+        return n, "at_most"
+    return 0, "unknown"
 
 
 def _has_confounder_diagnosis(
@@ -421,6 +448,7 @@ def evaluate_evidentiary_posture(
     register_match_strength: str | None = None,
     strip_ratio: float | None = None,
     impostor_pool_size: int = 0,
+    impostor_pool_basis: str | None = None,
     n_audit_surfaces: int = 0,
     has_confounder_diagnosis: bool = False,
     has_pre_edit_version: bool = False,
@@ -434,6 +462,10 @@ def evaluate_evidentiary_posture(
     *promotes* it (for strong evidence). The final posture is the
     minimum across all caps and the highest-met promotion.
     """
+    if impostor_pool_basis is None:
+        # Direct callers pass a writer count; 0 has always meant "no pool".
+        impostor_pool_basis = "writers" if impostor_pool_size else "unknown"
+
     # Start from the *maximum* posture; rules cap it down.
     posture = "forensic_adjacent_nondispositive"
     findings: list[dict[str, Any]] = []
@@ -539,6 +571,21 @@ def evaluate_evidentiary_posture(
                 "underspecified for any claim beyond exploratory."
             ),
         })
+    elif register_match_strength not in ("strong", "moderate") and baseline_size > 0:
+        # No match was supplied, or the producer could not compute one. The
+        # posture ladder makes a register match a condition of research grade,
+        # so an unknown match stops below it.
+        posture = _cap_posture(posture, "internal_triage")
+        findings.append({
+            "indicator": "register_match",
+            "value": register_match_strength,
+            "effect": "caps at internal_triage",
+            "reason": (
+                "No usable register-match reading. Research-grade posture "
+                "requires a confirmed register match between target and "
+                "baseline; supply a voice-distance report that carries one."
+            ),
+        })
 
     if strip_ratio is not None and strip_ratio > 0.30:
         posture = _cap_posture(posture, "exploratory_comparison")
@@ -554,14 +601,19 @@ def evaluate_evidentiary_posture(
             ),
         })
 
-    if impostor_pool_size > 0 and impostor_pool_size < 5:
+    if (
+        impostor_pool_basis != "unknown"
+        and impostor_pool_size < IMPOSTOR_WRITER_FLOOR
+    ):
+        at_most = "at most " if impostor_pool_basis == "at_most" else ""
+        noun = "writer" if impostor_pool_size == 1 else "writers"
         posture = _cap_posture(posture, "internal_triage")
         findings.append({
             "indicator": "impostor_pool_size",
             "value": impostor_pool_size,
             "effect": "caps at internal_triage",
             "reason": (
-                f"Impostor pool has {impostor_pool_size} writers; "
+                f"Impostor pool has {at_most}{impostor_pool_size} {noun}; "
                 "the General Imposters method's floor is 5 "
                 "writers, below which the bootstrap proportion is "
                 "noisy."
@@ -640,6 +692,7 @@ def evaluate_evidentiary_posture(
             "register_match_strength": register_match_strength,
             "strip_ratio": strip_ratio,
             "impostor_pool_size": impostor_pool_size,
+            "impostor_pool_basis": impostor_pool_basis,
             "n_audit_surfaces": n_audit_surfaces,
             "has_confounder_diagnosis": has_confounder_diagnosis,
             "has_pre_edit_version": has_pre_edit_version,
@@ -697,7 +750,7 @@ def gate(
     )
     register_match_strength = _read_register_match_strength(voice_distance)
     strip_ratio = _read_strip_ratio(variance)
-    impostor_pool_size = _read_impostor_pool_size(gi)
+    impostor_pool_size, impostor_pool_basis = _read_impostor_pool(gi)
     # 1.37.1 — only count a confounder diagnosis as available
     # when the JSON has the recognized shape (ranked_confounders).
     has_conf = _has_usable_confounder_diagnosis(confounder)
@@ -722,6 +775,7 @@ def gate(
         register_match_strength=register_match_strength,
         strip_ratio=strip_ratio,
         impostor_pool_size=impostor_pool_size,
+        impostor_pool_basis=impostor_pool_basis,
         n_audit_surfaces=n_surfaces,
         has_confounder_diagnosis=has_conf,
         has_pre_edit_version=has_pre_edit_version,

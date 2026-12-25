@@ -2,6 +2,7 @@
   "arguments": "--target essay.txt --vocab vocab.json --key 1234 --tokenizer fallback:whitespace --json",
   "tool": "watermark_probe",
   "version": "0.1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "watermark_probe",
   "available": true,
   "results_excerpt": {
@@ -35,9 +36,9 @@
       "watermark_probe: using the whitespace fallback tokenizer. KGW partitions the MODEL's BPE vocabulary and biases MODEL tokens; whitespace word tokens are misaligned with a real BPE watermark, so the z collapses toward 0 — this UNDER-DETECTS real watermarks and is for toy/demo/CI fixtures only. Supply --tokens (a token-id stream matching the watermarking tokenizer) + --vocab for a real detection run."
     ],
     "references": [
-      "Kirchenbauer et al. 2024, 'A Watermark for Large Language Models' (arXiv:2301.10226) — the KGW green-list scheme + z-statistic detector this surface implements.",
+      "Kirchenbauer et al. 2023, 'A Watermark for Large Language Models' (arXiv:2301.10226) — the KGW green-list scheme + z-statistic detector this surface implements.",
       "Kirchenbauer et al. 2023, 'On the Reliability of Watermarks for Large Language Models' (arXiv:2306.04634) — the detection-power bands and the rewrite-decay caveat.",
-      "Liang et al. 2024, 'Watermark under Fire (WaterPark)' (arXiv:2411.13425) — the catalog of scrubbing/spoofing blind spots a token-level z-test cannot see."
+      "Liang et al. 2024, 'Watermark under Fire: A Robustness Evaluation of LLM Watermarking' (arXiv:2411.13425) — the catalog of scrubbing/spoofing blind spots a token-level z-test cannot see."
     ]
   },
   "demonstration": "Toy whitespace tokenization and a public example key. No real watermark was tested."

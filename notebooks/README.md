@@ -10,8 +10,14 @@ In this zero-install checkout, run `setec remote` as `python3 tools/setec_remote
 from the repository root. Use UTF-8 public-domain or synthetic text only.
 List protected directories one per line in
 `${XDG_CONFIG_HOME:-~/.config}/setec-voiceprint/protected-folders.txt`
-or pass `--protected-list FILE`. Relative entries resolve beside that file.
-Check the preview if the list is missing. The guard follows links and junctions.
+(on Windows without `XDG_CONFIG_HOME`,
+`%USERPROFILE%\.config\setec-voiceprint\protected-folders.txt`)
+or pass `--protected-list FILE`. A named list must exist. UTF-8 with or without a
+byte-order mark is accepted. Windows PowerShell 5.1's `>` and `Out-File` write
+UTF-16 unless given `-Encoding UTF8`, and pack refuses such a list.
+Relative entries resolve beside that file. An entry whose outer spaces change
+which folder it names is refused.
+Check the preview if the default list is missing. The guard follows links and junctions.
 It cannot recognize copied text, hard links outside the listed folders, or a
 file replaced between the path check and the read.
 
@@ -44,14 +50,18 @@ material. Renaming a file does nothing to redact its contents.
 1. Open [the notebook](vp_remote_surprisal.ipynb) at the reviewed commit.
    Paste that full SHA into cell 1. A pilot bundle must come from that checkout.
 2. Select a GPU and run the cells in order. Upload the original bundle through
-   the browser. Start small on T4 or L4. Prefer A100 (40 GB or more) for
-   Inkling-2-Mini. Binoculars retains full distributions in RAM. LAPD's
+   the browser. Start small on T4 or L4. Binoculars retains full distributions in RAM. LAPD's
    sequential mode parks inactive weights in host RAM. Keep both inputs and
    batches small until timing measurements exist.
-3. Stop on a mismatch, missing revision, incompatible tokenizer or out-of-memory
-   error. For memory pressure use smaller inputs or models. A new bundle with
-   `--dtype fp16` or `bf16` cannot establish fp32 parity.
-4. Rerun cell 5 to continue. After an interruption use the partial download
+3. A version or commit mismatch, a missing revision or a model found off the GPU
+   stops the run. For memory pressure use smaller inputs or models. A new bundle
+   with `--dtype fp16` or `bf16` cannot establish fp32 parity.
+   So does any failure while the models load, including running out of memory
+   there. No input has been scored yet, so there may be nothing to download.
+4. Once scoring starts, any other failure, such as an incompatible tokenizer or an
+   out-of-memory error, is recorded for that input and the run moves on. The cell
+   then stops with the list of failures. Rerun cell 5 to retry them, or download
+   the rest. After an interruption use the partial download
    cell. On a new VM upload the partial zip alongside the original bundle.
    A change in runtime libraries forces a fresh run. Watch the progress output.
 5. Download `results.zip`, wait for the transfer, then choose **Runtime →
@@ -63,7 +73,8 @@ material. Renaming a file does nothing to redact its contents.
 python3 tools/setec_remote.py import results.zip --bundle 'vp-remote-<job_id>.zip'
 ```
 
-Replace the placeholder with the original filename. Choose a new
+Replace the placeholder with the original filename. Import exits nonzero when no
+envelope was valid, and leaves no folder if it fails partway. Choose a new
 `--output-dir` for a subsequent import of the same job. Inspect
 `remote-<job_id>/result.json` and `README.txt` for entries that did not run.
 Only validated complete envelopes appear alongside them. The manifest records
@@ -82,6 +93,6 @@ python3 tools/setec_remote.py parity --cpu cpu.json --gpu gpu.json
 ```
 
 Here `job.zip` denotes the same original bundle. A nonzero exit reports a
-failed comparison. A pass applies only to that fixture and configuration.
+failed comparison. A pass prints each side's torch and transformers versions. A pass applies only to that fixture and configuration.
 Neither captures nor thresholds enter the results archive. See
 [the criteria](../specs/vp-colab-remote-gpu.md#6-reproducibility-and-result-return).

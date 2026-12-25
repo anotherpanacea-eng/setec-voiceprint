@@ -3,12 +3,13 @@
 
 A black-box, detector-flavored discrimination signal: the **token cohesiveness**
 of a text — how stable its meaning is under repeated random token deletion. The
-TOCSIN finding (Wang, Cheng, et al., "Zero-Shot Detection of LLM-Generated Text
+TOCSIN finding (Ma & Wang 2024, "Zero-Shot Detection of LLM-Generated Text
 using Token Cohesiveness", arXiv:2409.16914) is that LLM-generated text exhibits
 *higher* token cohesiveness than human text (its semantics degrade less when
-tokens are randomly dropped). The paper reports cohesiveness as an axis
-**orthogonal to surprisal/curvature** — a plug-and-play second channel, not a
-re-derivation of perplexity. Evidence, not verdict.
+tokens are randomly dropped). The paper reports cohesiveness as **only
+weakly correlated** with likelihood, rank and curvature detectors — a
+plug-and-play second channel, not a re-derivation of perplexity. Evidence, not
+verdict.
 
 Spec: ``specs/31-tocsin-token-cohesiveness.md``.
 
@@ -327,7 +328,8 @@ def audit_tocsin(
             ),
             "orientation": (
                 "higher token_cohesiveness = more stable under deletion; "
-                "orthogonal axis to surprisal/curvature, NOT a verdict"
+                "the paper reports it only weakly correlated with likelihood, "
+                "rank and curvature detectors; NOT a verdict"
             ),
             "m1_proxy": (
                 "M1 semantic difference is a stdlib token-set Jaccard distance, "
@@ -365,7 +367,8 @@ DEFAULT_LICENSES = (
     "deletion), its dispersion, and a DESCRIPTIVE band over that value's own "
     "axis. In the literature LLM text tends to HIGHER cohesiveness than human "
     "text, so the scalar is discrimination evidence on an axis the paper "
-    "reports as orthogonal to surprisal / curvature. It is a measurement, not "
+    "reports as only weakly correlated with likelihood, rank and curvature "
+    "detectors. It is a measurement, not "
     "a verdict. NOTE the M1 stdlib proxy saturates: at the default "
     "deletion_fraction the set-level Jaccard distance is bounded by "
     "~deletion_fraction and is far smaller on real prose (TTR < 1), so the M1 "
@@ -432,7 +435,7 @@ def _claim_license(results: dict[str, Any]) -> ClaimLicense:
             "(effective_deletions records the count actually deleted).",
         ],
         references=[
-            "Wang, Cheng, et al. 2024, 'Zero-Shot Detection of LLM-Generated "
+            "Ma & Wang 2024, 'Zero-Shot Detection of LLM-Generated "
             "Text using Token Cohesiveness' (TOCSIN, arXiv:2409.16914)",
             "specs/31-tocsin-token-cohesiveness.md",
         ],
@@ -515,8 +518,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         description=(
             "TOCSIN token-cohesiveness audit (M1, stdlib): how stable a text's "
             "token set is under repeated random token deletion. Descriptive "
-            "discrimination evidence on an axis the paper reports as orthogonal "
-            "to surprisal/curvature — NO verdict."
+            "discrimination evidence on an axis the paper reports as only "
+            "weakly correlated with likelihood, rank and curvature detectors "
+            "— NO verdict."
         ),
     )
     p.add_argument("--target", required=True, help="Path to the target text file (UTF-8).")

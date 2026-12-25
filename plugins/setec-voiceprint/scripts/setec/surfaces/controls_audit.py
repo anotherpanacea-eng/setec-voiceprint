@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -125,8 +126,8 @@ def _classify_position(
 ) -> dict[str, Any]:
     """Map the three distances to an interpretation block.
 
-    Reports which pole the questioned text falls closer to, plus
-    the absolute gap. When only one pole is supplied, the report
+    Reports which pole the questioned text falls closer to (or that
+    it is equally far from both), plus the absolute gap. When only one pole is supplied, the report
     falls back to "X is more / less distant than the supplied
     control" without committing to a polar interpretation.
     """
@@ -153,7 +154,16 @@ def _classify_position(
         # Both poles supplied — the diagnostic case.
         gap_to_neg = questioned_dist - negative_dist
         gap_to_pos = questioned_dist - positive_dist
-        if abs(gap_to_neg) < abs(gap_to_pos):
+        if math.isclose(abs(gap_to_neg), abs(gap_to_pos), rel_tol=0.0, abs_tol=1e-9):
+            interp = "equidistant_from_controls"
+            narrative = (
+                f"Questioned text (Δ {questioned_dist:.4f}) is "
+                f"equally far from the known-authentic control "
+                f"(Δ {negative_dist:.4f}) and the known-smoothed control "
+                f"(Δ {positive_dist:.4f}), gap {abs(gap_to_neg):.4f} each. "
+                "This comparison does not place it nearer either one."
+            )
+        elif abs(gap_to_neg) < abs(gap_to_pos):
             interp = "closer_to_negative_control"
             narrative = (
                 f"Questioned text (Δ {questioned_dist:.4f}) is "
@@ -303,7 +313,8 @@ def _claim_license(report: dict[str, Any]) -> ClaimLicense:
             "from questioned text and each supplied control "
             "(known-authentic = negative, known-smoothed = positive) "
             "to the same baseline corpus. Reports which pole the "
-            "questioned text is closer to."
+            "questioned text is closer to, or that it is equally far "
+            "from both."
         ),
         does_not_license=(
             "A verdict on whether the questioned text is "

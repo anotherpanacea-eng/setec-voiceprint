@@ -74,7 +74,7 @@ ALLOWED_USE = {
 # Impostor-corpus support (per internal/2026-05-08-impostor-corpus-spec.md).
 # corpus_role distinguishes the writer's own baseline material from
 # impostor-pool entries the General Imposters validation harness will
-# need (Koppel et al. 2014, Kestemont et al. 2016). identity_baseline
+# need (Koppel & Winter 2014, Kestemont et al. 2016). identity_baseline
 # is the default when the field is absent, for this module's warnings
 # and statistics only (see the module docstring); new acquisition
 # scripts emit it explicitly.
