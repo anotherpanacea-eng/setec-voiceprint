@@ -3,10 +3,10 @@
 
 A topological discrimination signal: the **persistent-homology dimension
 (PHD)** of a text's contextual-embedding point cloud. Human prose tends to a
-*higher* intrinsic dimension than AI prose, and the axis is reported in the
-literature as the single most orthogonal to perplexity / lexical signals
-(Tulchinskii et al. 2023, "Intrinsic Dimension Estimation for Robust Detection
-of AI-Generated Texts", arXiv:2306.04723). Evidence, not verdict.
+*higher* intrinsic dimension than AI prose: Tulchinskii et al. 2023, "Intrinsic
+Dimension Estimation for Robust Detection of AI-Generated Texts"
+(arXiv:2306.04723), report AI text about 1.5 lower on average. Evidence, not
+verdict.
 
 Spec: ``specs/14-intrinsic-dimension-phd.md``.
 
@@ -256,11 +256,12 @@ def estimate_phd(
     return diagnostics
 
 
-# Number of independent seeded sub-cloud fits aggregated by Short-PHD on
-# short text. Each fit reuses estimate_phd over a distinct seed schedule;
-# the aggregate is the median PHD with the inter-fit spread (Short-PHD,
-# arXiv:2504.02873). Default chosen for a stable median without making the
-# N-MST cost punishing on a short cloud.
+# Number of independent seeded sub-cloud fits aggregated on short text. Each
+# fit reuses estimate_phd over a distinct seed schedule; the aggregate is the
+# median PHD with the inter-fit spread. This aggregation is our own. Short-PHD
+# (Wei et al. 2025, arXiv:2504.02873) addresses the same instability another
+# way, by inserting off-topic content into the text. Default chosen
+# for a stable median without making the N-MST cost punishing on a short cloud.
 DEFAULT_SHORT_PHD_N_BOOTSTRAP = 9
 
 
@@ -273,7 +274,11 @@ def estimate_phd_short(
     n_seeds: int = DEFAULT_N_SEEDS,
     seed: int = DEFAULT_SEED,
 ) -> dict[str, Any]:
-    """Short-PHD stabilization (arXiv:2504.02873) for short clouds.
+    """Bootstrap stabilization for short clouds.
+
+    This is our own method. The names keep "short_phd" because output keys
+    depend on it, but Short-PHD (Wei et al. 2025, arXiv:2504.02873) stabilizes
+    short texts by inserting off-topic content, which this does not do.
 
     Instead of one log-log slope fit, run ``n_bootstrap`` independent
     seeded ``estimate_phd`` fits (each with a distinct base seed) and
@@ -364,8 +369,8 @@ def audit(
     ``embedding_model_id`` / ``embedding_identifier_block`` record provenance
     for the chosen embedder (the model id is reported in ``results``).
 
-    ``short_text_mode`` controls the Short-PHD stabilization path
-    (arXiv:2504.02873):
+    ``short_text_mode`` controls the short-text bootstrap path (see
+    ``estimate_phd_short``; it is not the published Short-PHD method):
 
       * ``"auto"`` (default) — route to Short-PHD ONLY when
         ``n_points < MIN_STABLE_POINTS`` (200). On long text the single-fit
@@ -472,8 +477,8 @@ DEFAULT_LICENSES = (
     "dimension of the per-unit contextual-embedding point cloud. It is a "
     "geometric measurement on one named embedding model; in the literature "
     "human prose tends to a higher intrinsic dimension than AI prose, so the "
-    "scalar is discrimination *evidence* on an axis orthogonal to perplexity "
-    "and lexical signals. It is a measurement, not a verdict."
+    "scalar is discrimination *evidence* that does not read perplexity or "
+    "lexical signals. It is a measurement, not a verdict."
 )
 
 DEFAULT_DOES_NOT_LICENSE = (
@@ -510,16 +515,19 @@ def _claim_license(results: dict[str, Any]) -> ClaimLicense:
             "Short text destabilizes the estimate (too few embedding units "
             "for a reliable log-log scaling fit).",
             "On short text the PHD is reported as a bootstrap-aggregated "
-            "estimate with an explicit stability spread (Short-PHD, "
-            "arXiv:2504.02873; see fit.phd_stability); a wide spread means "
+            "estimate with an explicit stability spread (our own aggregation, "
+            "not the method of Short-PHD, arXiv:2504.02873; see "
+            "fit.phd_stability); a wide spread means "
             "the scalar is not reliably estimable at this length. No new "
             "license is granted — the surface stays uncalibrated.",
         ],
         references=[
             "Tulchinskii et al. 2023, 'Intrinsic Dimension Estimation for "
             "Robust Detection of AI-Generated Texts' (arXiv:2306.04723)",
-            "Tulchinskii et al. 2025, Short-PHD: PHD stabilization on short "
-            "texts (arXiv:2504.02873)",
+            "Wei et al. 2025, 'Short-PHD: Detecting Short LLM-generated Text "
+            "with Topological Data Analysis After Off-topic Content "
+            "Insertion' (arXiv:2504.02873) — same short-text problem, "
+            "different method",
             "specs/14-intrinsic-dimension-phd.md",
             "specs/28-eval-discipline-bundle.md",
         ],

@@ -1,0 +1,51 @@
+{
+  "arguments": "--target imposters/disputed_federalist_51.txt --manifest imposters.jsonl --candidate-persona madison --iterations 1000 --ai-status pre_ai_human --allow-public-output --json-out gi.json --out gi.md",
+  "tool": "general_imposters",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The disputed Federalist No. 51 against three undisputed Madison papers, with three passages each from six other political writers (Hamilton, Jay, Paine, Dickinson, Webster and Burke), all public domain, dated 1767 to 1792 and cut to about 2,000 words",
+  "reading": "In 921 of 1,000 rounds No. 51 sat closer to the Madison papers than to any of the other six writers, which the tool labels consistent with the candidate. That is consistency with a small sample, not proof that Madison wrote it. With the same texts, a paper Hamilton is known to have written fell in the tool's refusal zone when Hamilton was the candidate (see the reproduction chapter).",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "candidate_persona": "madison",
+    "candidate_n_docs": 3,
+    "n_impostors": 18,
+    "impostor_personas": [
+      "burke",
+      "dickinson",
+      "hamilton",
+      "jay",
+      "paine",
+      "webster"
+    ],
+    "iterations": 1000,
+    "feature_fraction": 0.5,
+    "top_n_features": 200,
+    "wins": 921,
+    "losses": 79,
+    "proportion": 0.921,
+    "proportion_ci_95": [
+      0.9026250851159918,
+      0.9361527842391708
+    ],
+    "decision": "consistent_with_candidate"
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [
+      "Scores in the [0.2, 0.8] range are the framework's refusal zone — the evidence is mixed and the harness explicitly declines to emit an attribution claim. Per Kestemont et al. 2016, scores near the extremes (<0.05 or >0.95) are trustworthy; the middle is mixed.",
+      "Target is labeled `pre_ai_human` (pre-Nov-2022 human prose, or attested no-AI authorship). The result applies to the pre-AI baseline; comparison against post-AI work would require a different reference set."
+    ],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Authorship attribution in the legal or philosophical sense. Stylometric consistency is not authorship; the harness's score is consistent with the writer being someone other than the candidate (e.g., another writer in matched register whose voice happens to share enough surface features). Adversarial paraphrase, humanizer-tool output, and AI-edited drafts are not adjudicated by this surface — those are the AI-prose-detection harness's job, run separately.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Stylometric consistency between the target and the named candidate writer's identity baseline, expressed as a frequentist proportion of bootstrap iterations in which the target fell closer to the candidate baseline than to any impostor writer in matched register.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}

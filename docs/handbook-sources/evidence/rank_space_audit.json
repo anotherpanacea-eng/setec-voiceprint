@@ -1,0 +1,51 @@
+{
+  "arguments": "passage.txt --model tinyllama --surprisal-dtype fp32 --json",
+  "tool": "rank_space_audit",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, cached revision 59f6f375b26b, which the tool does not record), fp32 on a GPU",
+  "reading": "The model's first guess was the actual next token at 509 of 964 positions. The ratio of total surprise to total log rank is 2.06. No band is given because no cutoff was supplied.",
+  "task_surface": "binoculars_discrimination",
+  "available": true,
+  "results_excerpt": {
+    "lrr": 2.0639604028374223,
+    "log_rank_mean": 1.0513494563944494,
+    "log_rank_sd": 1.6017012499598327,
+    "log_rank_acf1": -0.09519379180551865,
+    "log_rank_zero_positions": 509,
+    "n_positions": 964,
+    "scorer_backend.model_id": "tinyllama",
+    "scorer_backend.dtype": "fp32",
+    "band.band": "uncalibrated",
+    "band.calibration_status": "uncalibrated"
+  },
+  "warnings": [],
+  "claim_license": {
+    "task_surface": "binoculars_discrimination",
+    "licenses": "the rank-space surprisal statistics of the target text under the named causal LM: the DetectLLM LRR (log-likelihood / log-rank ratio, arXiv:2306.05540) and the per-token log-rank moments (mean / SD / lag-1 ACF), derived from the model's per-position vocab log-prob distributions (the same forward pass Binoculars v2 uses — no second pass). These are discrimination EVIDENCE on the rank axis of the surprisal family, reported as the raw values only. It is a measurement, not a verdict.",
+    "does_not_license": "any AI/human authorship verdict, label, or thresholded decision. The surface ships uncalibrated and NO verdict band: by default band is 'uncalibrated' with thresholds None — no framework-calibrated LRR operating point exists, and none is invented (spec §3.5 / §9). A band appears only if the operator supplies their OWN --threshold-low / --threshold-high, and it then carries calibration_status heuristic, calibration_anchor user-baseline-required, and the thresholds_operator_supplied_not_framework_calibrated caveat — it names the MEASURED property (rank-space surprisal), never the inference target (authorship). There is no is_ai / is_human / classification / prediction / verdict key. ESL / NON-NATIVE FAILURE MODE: log-rank is higher for lexically diverse or non-native prose that uses unexpected-but-valid word choices, so a human ESL writer can score more 'surprising' in rank-space — the signal is NOT ESL-invariant and must not be read as a verdict on such text. Single-model rank signals are PROXY-SCORER DEPENDENT: a weaker-than-human generator can invert the polarity, so the direction is not portable across scorers/registers without an empirical check. The paper's +1.75 / +3.9 AUC lifts are WritingPrompts-specific (Table 3) and are NOT asserted here. Promotion of an LRR operating point to a framework-calibrated default goes only through scripts/calibration/ against a labeled corpus, never by tuning on a held-out set; LRR is a comparison-baseline, never a held-out audit / fitness / selection signal.",
+    "comparison_set": {
+      "mode": "single_document_uncalibrated",
+      "scorer_model": "tinyllama",
+      "scorer_dtype": "fp32"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "Uncalibrated — NO verdict band ships by default (band 'uncalibrated', thresholds None); no framework-calibrated operating point exists and none is invented. A band appears only with operator-supplied --threshold-low / --threshold-high.",
+      "Length ceiling: a target above the scorer context window (~1024 tokens / ~750 words for gpt2) is chunked by the backend and REFUSED with a 'text_too_long' message naming the scorer window, not silently mis-ranked. Truncate or use a longer-context scorer.",
+      "ESL / non-native: log-rank is higher for unconventional-but-valid word choices, so non-native human prose looks more 'surprising' in rank-space; the signal is NOT ESL-invariant and ships no threshold.",
+      "Single-model rank signals are proxy-scorer dependent; a weaker-than-human generator inverts the polarity (generator-strength inversion). Direction stability across registers is the M2 empirical question, unverified at M1.",
+      "LRR = sum(surprisal_nats) / sum(log(rank + 1)) is a ratio of sequence sums; a rank-0 (most-probable) token feeds the numerator but adds 0 to the denominator (it is NOT dropped). LRR is undefined (None) only when every scored token is rank 0, i.e. the sequence denominator is 0 (log_rank_zero_positions records the count). No inf reaches the envelope.",
+      "The arXiv:2306.05540 AUC lifts (+1.75 / +3.9) are WritingPrompts-specific and a LEAD, not a target; no paper number is asserted as fact here.",
+      "LRR is a comparison-baseline / heuristic, never a held-out audit, fitness, or selection signal (anti-Goodhart). Promotion to a framework-calibrated operating point goes only through scripts/calibration/."
+    ],
+    "references": [
+      "Su, Zhuo, Wang, Nakov 2023, 'DetectLLM: Leveraging Log Rank Information for Zero-Shot Detection of Machine-Generated Text' (arXiv:2306.05540)",
+      "specs/32-rank-space-detectllm.md"
+    ]
+  }
+}

@@ -19,9 +19,11 @@ run-segmentation bigram total (NOT the truncated public `function_bigrams`
 field — that is a top-20 VIEW, spec 32 §13 P1).
 
 Method root: function-word adjacency networks for authorship attribution
-(Segarra, Eisen, Ribeiro), arXiv:1406.4469 — SETEC clean-rooms the FEATURE
-CONSTRUCTION (graph + descriptors) and explicitly does NOT reproduce the
-paper's attribution CLASSIFIER (that would be a verdict, out of bounds).
+(Segarra, Eisen, Ribeiro), arXiv:1406.4469 — SETEC adapts the FEATURE
+CONSTRUCTION (graph + descriptors): it links adjacent function words, where the
+paper links them within a window, discounted by distance. It explicitly does
+NOT reproduce the paper's attribution CLASSIFIER (that would be a verdict, out of
+bounds).
 
 Posture (no verdict): not authorship/AI, not a quality/readability score, and
 NOT length-controlled (density and centrality concentration covary with text
@@ -429,7 +431,8 @@ def _claim_license() -> dict[str, str]:
         ),
         "does_not_license": (
             "Any AI/human or authorship verdict — arXiv:1406.4469 builds these networks "
-            "for ATTRIBUTION, and SETEC reproduces only the feature construction; the "
+            "for ATTRIBUTION, and SETEC adapts only the feature construction (adjacent "
+            "transitions, not the paper's distance-discounted window); the "
             "paper's attribution CLASSIFIER is explicitly NOT reproduced. No "
             "writing-quality or readability judgment. No length-controlled reading: "
             "graph density and centrality concentration covary mechanically with text "
@@ -485,7 +488,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     lic.additional_caveats = list(_CAVEATS)
     lic.references = [
         "specs/32-function-word-adjacency.md",
-        "Authorship Attribution Using Word Network Features (Segarra, Eisen, "
+        "Authorship Attribution through Function Word Adjacency Networks (Segarra, Eisen, "
         "Ribeiro; arXiv:1406.4469): https://arxiv.org/abs/1406.4469",
     ]
     return build_output(

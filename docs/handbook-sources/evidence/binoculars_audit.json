@@ -1,0 +1,56 @@
+{
+  "arguments": "passage.txt --scorer-revision 59f6f375b26bde864a6ca194a9a3044570490064 --observer-revision 607a30d783dfa663caf39e06633721c8d4cfcd7e --surprisal-dtype fp32 --json",
+  "tool": "binoculars_audit",
+  "version": "0.2.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by the default pair: TinyLlama 1.1B (step 1431k-3T, Apache-2.0, revision 59f6f375b26b) as scorer and GPT-2 small (MIT, revision 607a30d783df) as observer, fp32 on a GPU",
+  "reading": "The scorer finds the passage easier to predict than the observer does (3.13 against 5.14 bits per token, a ratio of 0.61). The two default models split text into different tokens (964 against 881), so the tool used the simpler perplexity ratio, not the cross-perplexity score of the published method. No threshold was supplied, and the ratio says nothing about who or what wrote the text.",
+  "task_surface": "binoculars_discrimination",
+  "available": true,
+  "results_excerpt": {
+    "score_version": "perplexity_ratio_v1",
+    "tokenizers_compatible": false,
+    "scorer_log_perplexity_bits": 3.1305669393184954,
+    "observer_log_perplexity_bits": 5.138576186470464,
+    "perplexity_ratio": 0.6092284760827471,
+    "scorer_series_length": 964,
+    "observer_series_length": 881,
+    "thresholds": {
+      "low": null,
+      "high": null
+    },
+    "verdict_band": "uncalibrated",
+    "scorer.model_id": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+    "scorer.revision": "59f6f375b26bde864a6ca194a9a3044570490064",
+    "observer.model_id": "openai-community/gpt2",
+    "observer.revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+  },
+  "warnings": [
+    "tokenizer_mismatch:964vs881",
+    "no_calibrated_thresholds_supplied"
+  ],
+  "claim_license": {
+    "task_surface": "binoculars_discrimination",
+    "licenses": "Reports the perplexity ratio of the target text under a scorer language model relative to an observer language model. Lower scores indicate the target is more predictable under the scorer than the observer — a known signal for AI-generated text in the Hans et al. 2024 framework. The score is a numeric measurement against the chosen model pair; it is not a verdict.",
+    "does_not_license": "Does not license a binary AI/human authorship verdict. The score is one measurement against one model pair; operator judgment remains the load-bearing decision step. Ships without framework-calibrated thresholds by default: the verdict band is 'uncalibrated' and the audit reports the raw ratio only. Operators who supply --threshold-low / --threshold-high explicitly take responsibility for those thresholds being appropriate for their model pair, corpus, and register (and for the score version — true Binoculars cross-perplexity v2 and the perplexity-ratio v1 baseline have different numerical scales, so thresholds calibrated for one don't transfer). Does not control for memorization (if the target is in the training set of either model, the score will be biased). Does not generalize across genres without operator-validated calibration. v2 computes true Hans et al. 2024 cross-perplexity when scorer and observer share a tokenizer; falls back to the v1 perplexity-ratio baseline with a caveat otherwise. Does not substitute for stylometric, embedding-based, or other framework audits — it complements them.",
+    "comparison_set": {
+      "scorer_model": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+      "observer_model": "openai-community/gpt2",
+      "score_version": "perplexity_ratio_v1",
+      "threshold_low": null,
+      "threshold_high": null
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "tokenizer_mismatch:964vs881",
+      "no_calibrated_thresholds_supplied"
+    ],
+    "references": [
+      "Hans et al. 2024, 'Spotting LLMs With Binoculars: Zero-Shot Detection of Machine-Generated Text'"
+    ]
+  }
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """narrative_feature_schema.py — the 30 core narrative-decision features.
 
-Source of truth: Russell et al., "StoryScope: Narrative-Level Detection
-of AI-Generated Fiction" (arXiv 2604.03136v4, COLM 2026 submission),
-Table 12 (`tab:core_features_themed`). The paper induces these features
+Source of truth: Russell et al., "StoryScope: Investigating
+idiosyncrasies in AI fiction" (arXiv 2604.03136v4, COLM 2026 submission),
+Table 15 (`tab:core_features_themed`). The paper induces these features
 over a parallel 10,272-prompt × 6-source corpus of ~5,000-word short
 stories, validates them with Cohen's κ = 0.84 against human annotators,
 and reports them as the compact subset that retains ~91% of the
@@ -45,14 +45,14 @@ Important framing notes — load-bearing for downstream consumers:
    Categorical features like "Subplot Integration", "Reference
    Explicitness", and "Dominant Emotional Expression" appear in
    both the AI-elevated and human-elevated halves of the paper's
-   Table 12 because each option value carries an independent signal
+   Table 15 because each option value carries an independent signal
    (e.g., `no_subplots` is AI-elevated; `thematically_parallel` is
    human-elevated; other options are neutral). The schema encodes
    these as one underlying feature with a `signals` list mapping
    per-option leanings.
 
    This yields 30 distinct underlying features producing 33 signal
-   entries in Table 12 (= 27 single-leaning features + 3
+   entries in Table 15 (= 27 single-leaning features + 3
    dual-leaning features × 2 signals each).
 """
 
@@ -90,7 +90,7 @@ DIMENSION_LABELS: dict[str, str] = {
     "STR": "Structure",
 }
 
-# Bundle labels (the seven interpretive themes in Table 12).
+# Bundle labels (the seven interpretive themes in Table 15).
 BUNDLE_LABELS: dict[str, str] = {
     "thematic_over_determination": "AI-elevated: Thematic over-determination",
     "sensory_embodied_performativity": "AI-elevated: Sensory & embodied performativity",
@@ -112,7 +112,7 @@ TYPE_LABELS: dict[str, str] = {
 
 @dataclass(frozen=True)
 class FeatureSignal:
-    """One row in the paper's Table 12.
+    """One row in the paper's Table 15.
 
     A single underlying feature can produce multiple signals when more
     than one option value carries independent direction. For
@@ -132,7 +132,7 @@ class FeatureSignal:
 
     @property
     def gap(self) -> float:
-        """Human mean minus AI mean (sign matches paper Table 12).
+        """Human mean minus AI mean (sign matches paper Table 15).
 
         Negative gap = AI-elevated; positive gap = human-elevated.
         For categorical/multi signals, this is the prevalence
@@ -172,10 +172,10 @@ class CoreFeature:
 
 # ---------- the 30 core features ---------------------------------
 
-# Encoded verbatim from Russell et al. 2026 Tables 10, 11, and 12.
+# Encoded verbatim from Russell et al. 2026 Tables 13, 14, and 15 (arXiv v4).
 # Means/proportions transcribed to two decimal places where the
 # paper reports them; categorical options are stored in their
-# paper-canonical lowercase-snake form. Where Table 12 quotes a
+# paper-canonical lowercase-snake form. Where Table 15 quotes a
 # percentage (e.g. "77%"), we store it as a probability (0.77).
 
 CORE_FEATURES: tuple[CoreFeature, ...] = (
@@ -1051,7 +1051,7 @@ def iter_signals():
 
 # --- self-check at import time ------------------------------------
 # Catch transcription mistakes early. Three integrity properties hold
-# for the Russell et al. 2026 paper's Table 12 numbers and are cheap
+# for the Russell et al. 2026 paper's Table 15 numbers and are cheap
 # enough to assert on every import.
 
 def _self_check() -> None:
@@ -1066,7 +1066,7 @@ def _self_check() -> None:
     total_signals = sum(len(f.signals) for f in CORE_FEATURES)
     if total_signals != 33:
         raise RuntimeError(
-            f"Expected 33 total signals (Table 12 has 33 rows); got "
+            f"Expected 33 total signals (Table 15 has 33 rows); got "
             f"{total_signals}"
         )
     for f in CORE_FEATURES:

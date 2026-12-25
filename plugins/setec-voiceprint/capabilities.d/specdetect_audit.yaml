@@ -6,11 +6,13 @@ entries:
   handoff: experimental
   consumers: []
   family: specdetect
-  purpose: 'SpecDetect spectral descriptors of the per-token surprisal vector (Yang
+  purpose: 'SpecDetect spectral descriptors of the per-token surprisal vector (Luo
     et al. 2025, arXiv:2508.11343). Takes the log-probability sequence a single causal
     LM already produces and reads its DFT magnitude spectrum: spectral centroid, low-frequency
     energy fraction, spectral flatness, peak frequency bin, and dominant period in
-    tokens — a measurement of the sequential/spectral structure of the predictability
+    tokens. The paper''s own detector uses a different feature, DFT total energy, which
+    this surface does NOT report. The descriptors are a measurement of the
+    sequential/spectral structure of the predictability
     signal that the DivEye point moments (mean/SD/lag-k ACF) don''t capture. Orthogonal
     to Binoculars'' cross-perplexity ratio, Fast-DetectGPT curvature, and the DivEye
     moments by construction (the magnitude spectrum is the whole second-order structure;

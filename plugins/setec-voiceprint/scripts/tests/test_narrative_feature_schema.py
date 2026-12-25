@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for narrative_feature_schema.py.
 
-Pins the schema's structural invariants against the paper's Table 12:
+Pins the schema's structural invariants against the paper's Table 15:
 
   * exactly 30 features, 33 signals;
   * exactly 3 dual-leaning features ("Subplot Integration", "Reference
@@ -21,21 +21,21 @@ import narrative_feature_schema as s  # type: ignore  # noqa: E402
 
 
 def test_thirty_features_thirty_three_signals():
-    """Paper Table 12 has 30 distinct features and 33 signal rows."""
+    """Paper Table 15 has 30 distinct features and 33 signal rows."""
     assert len(s.CORE_FEATURES) == 30, (
         f"expected 30 core features per Russell et al. 2026; "
         f"got {len(s.CORE_FEATURES)}"
     )
     total_signals = sum(len(f.signals) for f in s.CORE_FEATURES)
     assert total_signals == 33, (
-        f"expected 33 total signals (Table 12 row count); got "
+        f"expected 33 total signals (Table 15 row count); got "
         f"{total_signals}"
     )
 
 
 def test_dual_leaning_features():
     """Exactly three features carry both an AI- and a human-leaning
-    signal (paper's Table 12 lists each twice in the AI / human halves
+    signal (paper's Table 15 lists each twice in the AI / human halves
     of the appendix)."""
     duals = [f for f in s.CORE_FEATURES if f.is_dual_leaning]
     keys = sorted(f.key for f in duals)

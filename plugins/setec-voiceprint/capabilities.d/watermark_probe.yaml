@@ -6,7 +6,7 @@ entries:
   handoff: experimental
   consumers: []
   family: watermark
-  purpose: 'Green-list z-test (the KGW *construction* of Kirchenbauer et al. 2024,
+  purpose: 'Green-list z-test (the KGW *construction* of Kirchenbauer et al. 2023,
     arXiv:2301.10226) — the first watermarking axis in SETEC. Scores a target against
     THIS module''s Voiceprint-defined green-list partition (partition_prf
     `voiceprint-greenlist-v1/sha256-seed+pyrandom-shuffle`: a SHA-256(key, context) seed

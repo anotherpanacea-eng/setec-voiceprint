@@ -1,0 +1,52 @@
+{
+  "arguments": "passage.txt --pair qwen25_0_5b --base-revision 060db6499f32faf8b98477b0a26969ef7d8b9987 --aligned-revision 7ae557604adf67be50417f59c2c2f167def9a775 --local-files-only --json",
+  "tool": "lapd_audit",
+  "version": "0.1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The public-domain opening of Federalist No. 70 (Hamilton, 1788; 669 words by the tool's count), scored by Qwen2.5-0.5B (revision 060db6499f32) and Qwen2.5-0.5B-Instruct (revision 7ae557604adf), both Apache-2.0, fp32 on a GPU; not the default OLMo pair",
+  "reading": "The instruction-tuned model found the passage slightly harder to predict than the base model did (2.74 against 2.68 nats per token), and the weighted shift sits 1.36 reference standard deviations below what the base model would expect. Both numbers belong to this pair of models and have no calibrated cutoff.",
+  "task_surface": "lapd_alignment_discrepancy",
+  "available": true,
+  "results_excerpt": {
+    "score_version": "lapd_analytical_v1",
+    "pair_alias": "qwen25_0_5b",
+    "n_positions_scored": 864,
+    "truncated": false,
+    "context_resets": 0,
+    "rai_sum_nats": -53.554358778979804,
+    "rai_mean_nats": -0.06198421154974514,
+    "base_mean_self_information_nats": 2.6772591105220642,
+    "aligned_mean_self_information_nats": 2.739243321859459,
+    "weighted_imprint_sum": -301.8175088204492,
+    "expected_weighted_imprint": -230.60399379814044,
+    "weighted_imprint_sd": 52.24023231447583,
+    "lapd_score": -1.3631929236764782,
+    "base.model_id": "Qwen/Qwen2.5-0.5B",
+    "base.revision": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+    "aligned.model_id": "Qwen/Qwen2.5-0.5B-Instruct",
+    "aligned.revision": "7ae557604adf67be50417f59c2c2f167def9a775"
+  },
+  "warnings": [
+    "no_calibrated_thresholds_supplied"
+  ],
+  "claim_license": {
+    "task_surface": "lapd_alignment_discrepancy",
+    "licenses": "RAI measures the observed change in log-likelihood (in nats) from the base to the aligned checkpoint. LAPD measures how far the observed information-weighted change lies above or below its conditional expectation under the base model's next-token distributions, in reference standard deviations. Both measurements are model-pair dependent, descriptive, and uncalibrated.",
+    "does_not_license": "Does not license a binary AI/human authorship verdict, probability of machine generation, or thresholded classification band. A positive LAPD score does not necessarily imply that the aligned checkpoint assigned higher likelihood to the observed tokens than the base checkpoint. Ships with no framework-calibrated threshold or operating point; any operational cutpoint must be calibrated locally by the operator for the specific model pair, domain, and register. Sensitive to model-family mismatch, domain/register shift, memorization in either checkpoint's training data, and alignment-style differences (e.g., human prose in an instructional or checklist register). For custom pairs, vocabulary equality alone does not verify shared training lineage.",
+    "comparison_set": {
+      "base": "Qwen/Qwen2.5-0.5B",
+      "aligned": "Qwen/Qwen2.5-0.5B-Instruct"
+    },
+    "length_range_words": null,
+    "register_match": [],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "no_calibrated_thresholds_supplied"
+    ],
+    "references": [
+      "Wu et al. (2026), Alignment Imprint, arXiv:2604.16923v2 §§3.1–3.2"
+    ]
+  }
+}

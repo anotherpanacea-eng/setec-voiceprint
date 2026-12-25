@@ -21,7 +21,7 @@ Posture: descriptive / no-verdict / anti-Goodhart / calibration PROVISIONAL.
 
 References:
   * Burrows (2002) — "'Delta': a Measure of Stylistic Difference and a Guide to Likely
-    Authorship", *Computers and the Humanities* 37(3). The per-family Burrows-Delta engine
+    Authorship", *Literary and Linguistic Computing* 17(3):267-287. The per-family Burrows-Delta engine
     is ``stylometry_core.compare_to_baseline(..., include_spacy=False)``.
   * Biber (1988) — register variation as the framing context for the idiolect / house partition.
   * This spec: setec-scratch/spec-wave-4/tier4a-house-style-decomposition.md
@@ -626,7 +626,7 @@ def decompose(
         "assumptions": {
             "method": (
                 "nested-baseline Burrows-Delta (Burrows 2002, 'Delta': "
-                "a Measure of Stylistic Difference, Computers and the Humanities 37(3))"
+                "a Measure of Stylistic Difference, Literary and Linguistic Computing 17(3):267-287)"
             ),
             "lens": "delta",
             "orientation": ORIENTATION,
@@ -705,7 +705,7 @@ def _build_claim_license() -> ClaimLicense:
         ],
         references=[
             "Burrows (2002) 'Delta': a Measure of Stylistic Difference and a Guide to "
-            "Likely Authorship, Computers and the Humanities 37(3)",
+            "Likely Authorship, Literary and Linguistic Computing 17(3):267-287",
             "setec-scratch/spec-wave-4/tier4a-house-style-decomposition.md",
         ],
     )

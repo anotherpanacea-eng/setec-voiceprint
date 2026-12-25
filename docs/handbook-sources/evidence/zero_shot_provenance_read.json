@@ -1,0 +1,45 @@
+{
+  "arguments": "essay.txt --response zs_response.txt --prompt-sha256 02f0599a7f951568bf67c93c4c94c389328908e979cf48c24f4f73cd7d24f731 --reader-model claude-opus-5-5 --json",
+  "tool": "zero_shot_provenance_read",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Public-domain Federalist No. 70, with a reader answer to the --emit-prompt output saved as zs_response.txt",
+  "demonstration": "The saved answer was written by the Claude model that recorded this example, which recognized the text as Federalist No. 70. A recognized public text gives a recognition-contaminated read, not a blind one.",
+  "reading": "The reader called both ideas and prose human with an AI share of 0, and all ten quotes were found in the text; the answer says it rests partly on recognizing the paper, which is exactly why a famous public text cannot test the reader.",
+  "task_surface": "zero_shot_provenance_read",
+  "available": true,
+  "results_excerpt": {
+    "ideas.reader_label": "human",
+    "ideas.ai_share": 0.0,
+    "prose.reader_label": "human",
+    "prose.ai_share": 0.0,
+    "quote_check": {
+      "found_rate": 1.0,
+      "n_found": 10,
+      "n_quotes": 10
+    },
+    "reader": {
+      "kind": "response",
+      "lab": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "prompt.provenance": "operator_attested"
+  },
+  "warnings": [
+    "the operator attests that the saved answer came from this prompt (--prompt-sha256 matches); the answer's origin itself is unverified",
+    "no --generator-lab declared: if the reader's own lab wrote or edited this text, the read is self-assessment"
+  ],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any determination that a person used AI, misrepresented authorship or committed misconduct. Any accuracy claim for this reader on this register: the paper's figures (parity with Pangram 4.1, 98% lab naming) come from its own mostly English 2024-26 benchmarks, and on fresh news articles that Pangram 4.1 labelled human, frontier readers still flagged 0.5-5% as AI (Pangram's labels are the comparator, not ground truth). Text a model polished counts as AI prose under this prompt however light the edit. The paper's 0.5 cut is not applied; the labels are the reader's own words. A reader from a lab that wrote or edited the target is grading its own family unless --generator-lab excluded it. Naming a human author is not wired.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "One named reader's zero-shot account of the target under the vendored prompt of arXiv:2611.26216 (Desai, Bölöni-Turgut et al. 2026): its stated AI share and label for the ideas and for the prose (or the model and lab it names, with its stated confidence), the evidence it cites, and a mechanical check of whether each cited quote occurs in the target.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "zero_shot_provenance_read"
+  }
+}

@@ -641,14 +641,15 @@ def build_claim_license(
         },
         additional_caveats=caveats,
         references=[
-            "Kirchenbauer et al. 2024, 'A Watermark for Large Language "
+            "Kirchenbauer et al. 2023, 'A Watermark for Large Language "
             "Models' (arXiv:2301.10226) — the KGW green-list scheme + "
             "z-statistic detector this surface implements.",
             "Kirchenbauer et al. 2023, 'On the Reliability of Watermarks "
             "for Large Language Models' (arXiv:2306.04634) — the detection-"
             "power bands and the rewrite-decay caveat.",
-            "Liang et al. 2024, 'Watermark under Fire (WaterPark)' "
-            "(arXiv:2411.13425) — the catalog of scrubbing/spoofing blind "
+            "Liang et al. 2024, 'Watermark under Fire: A Robustness Evaluation "
+            "of LLM Watermarking' (arXiv:2411.13425) — the catalog of "
+            "scrubbing/spoofing blind "
             "spots a token-level z-test cannot see.",
         ],
     )

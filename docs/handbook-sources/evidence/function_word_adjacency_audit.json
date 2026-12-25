@@ -2,6 +2,7 @@
   "arguments": "essay.txt --json",
   "tool": "function_word_adjacency_audit",
   "version": "1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "voice_coherence",
   "available": true,
   "results_excerpt": {
@@ -17,14 +18,14 @@
     ],
     "comparison_set": {},
     "confidence_interval_95": null,
-    "does_not_license": "Any AI/human or authorship verdict — arXiv:1406.4469 builds these networks for ATTRIBUTION, and SETEC reproduces only the feature construction; the paper's attribution CLASSIFIER is explicitly NOT reproduced. No writing-quality or readability judgment. No length-controlled reading: graph density and centrality concentration covary mechanically with text length and function-word-set coverage (n_active_nodes and total_transitions are co-reported so the confound is visible). No cross-language use (the FUNCTION_WORDS set is English). The band is a descriptive cue, NOT a decision: it is driven only by named provisional signals, ships n_calibrated==0, and is suppressed below the transition floor. No verdict; thresholds operator-side / PROVISIONAL.",
+    "does_not_license": "Any AI/human or authorship verdict — arXiv:1406.4469 builds these networks for ATTRIBUTION, and SETEC adapts only the feature construction (adjacent transitions, not the paper's distance-discounted window); the paper's attribution CLASSIFIER is explicitly NOT reproduced. No writing-quality or readability judgment. No length-controlled reading: graph density and centrality concentration covary mechanically with text length and function-word-set coverage (n_active_nodes and total_transitions are co-reported so the confound is visible). No cross-language use (the FUNCTION_WORDS set is English). The band is a descriptive cue, NOT a decision: it is driven only by named provisional signals, ships n_calibrated==0, and is suppressed below the transition floor. No verdict; thresholds operator-side / PROVISIONAL.",
     "fpr_target": null,
     "language_match": [],
     "length_range_words": null,
     "licenses": "The graph-structural profile of the target's function-word transition network — node centralities (in/out-degree and a PageRank stationary centrality), per-node and global transition entropy, directionality (reciprocity / weight asymmetry), network density, and small directed motifs (2-cycles, length-3 directed walks, self-loops). A descriptive structural view of the SAME function-word transitions function_word_grammar_audit reads as flat top-20 bigrams. Reported as values plus a descriptive structure-concentration band (no derived score).",
     "references": [
       "specs/32-function-word-adjacency.md",
-      "Authorship Attribution Using Word Network Features (Segarra, Eisen, Ribeiro; arXiv:1406.4469): https://arxiv.org/abs/1406.4469"
+      "Authorship Attribution through Function Word Adjacency Networks (Segarra, Eisen, Ribeiro; arXiv:1406.4469): https://arxiv.org/abs/1406.4469"
     ],
     "register_match": [],
     "task_surface": "voice_coherence"

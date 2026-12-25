@@ -1,0 +1,32 @@
+{
+  "arguments": "s5_request.json --json",
+  "tool": "s5_distance",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "The test suite's synthetic request: one target and three baseline entries with placeholder hashes and one feature per family",
+  "demonstration": "Toy feature maps with one feature per family and placeholder hashes. Real use supplies normalized maps extracted from texts.",
+  "reading": "Each family's Delta is 2.0 because the toy target sits two baseline standard deviations from the baseline mean on its single feature; the mean of six such values is 2.0 and says nothing about any writer.",
+  "task_surface": "voice_coherence",
+  "available": true,
+  "results_excerpt": {
+    "s5_unweighted_mean": 2.0,
+    "family_burrows_delta.punctuation": 2.0,
+    "family_burrows_delta.pos_trigrams": 2.0,
+    "selected_feature_counts.char_ngrams_3": 1,
+    "method": "unweighted mean of six family Burrows-Delta values"
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "Any authorship, AI/human, quality, similarity, pass/fail, ranking, selection, or training-target judgment; any claim that this surface verified source text, corpus membership, parser provenance, or the supplied content hashes. No thresholds or verdicts.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Six descriptive Burrows-Delta measurements over the caller-supplied normalized feature maps, plus their unweighted arithmetic mean.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "voice_coherence"
+  }
+}
