@@ -7,7 +7,9 @@ loading model stacks, accessing corpora, or emitting surface envelopes.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import unicodedata
 
 
 # Top function words (Mosteller-Wallace + extensions).
@@ -148,6 +150,22 @@ def number_paragraphs(paragraphs: list[str]) -> str:
     return "\n\n".join(f"[{i}] {p}" for i, p in enumerate(paragraphs))
 
 
+_WS_RE = re.compile(r"\s+")
+
+
+def normalize_nfc_whitespace(text: str) -> str:
+    """NFC, runs of whitespace collapsed to one space, ends stripped. Case and
+    punctuation are kept."""
+    return _WS_RE.sub(" ", unicodedata.normalize("NFC", text)).strip()
+
+
+def fingerprint_nfc_whitespace(text: str) -> str:
+    """sha256 of the text under ``normalize_nfc_whitespace``, for finding a copy
+    of the target in a baseline. Copies that differ in case or punctuation get
+    different fingerprints."""
+    return hashlib.sha256(normalize_nfc_whitespace(text).encode("utf-8")).hexdigest()
+
+
 # Paragraph windows of semantic_trajectory_audit's `paragraph` strategy, shared
 # with the book-scale paragraph lens. A paragraph shorter than MIN_PARA_TOKENS
 # is glued onto its neighbor (avoids noisy embeddings from single-line dialogue
@@ -225,6 +243,8 @@ PRIMITIVES = _MappingProxyType({
     "count_words_alpha": "setec.core.textprims",
     "count_words_alpha_lower": "setec.core.textprims",
     "number_paragraphs": "setec.core.textprims",
+    "normalize_nfc_whitespace": "setec.core.textprims",
+    "fingerprint_nfc_whitespace": "setec.core.textprims",
     "count_words_alnum": "setec.core.textprims",
     "count_words_unicode_hyphen": "setec.core.textprims",
     "word_tokens_alpha": "setec.core.textprims",

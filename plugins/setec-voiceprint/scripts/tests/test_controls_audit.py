@@ -93,6 +93,17 @@ class TestClassification:
         )
         assert report["classification"]["interpretation"] == "closer_to_positive_control"
 
+    def test_exact_tie_names_neither_control(self):
+        report = ca.run_controls_audit(
+            questioned_text=_NEGATIVE_CONTROL,
+            baseline_texts=_BASELINE_TEXTS,
+            negative_control_text=_NEGATIVE_CONTROL,
+            positive_control_text=_NEGATIVE_CONTROL,
+        )
+        classification = report["classification"]
+        assert classification["interpretation"] == "equidistant_from_controls"
+        assert "is closer to" not in classification["narrative"]
+
     def test_questioned_within_control_band_recorded(self):
         # Synthetic: questioned distance falls between the two
         # control distances → within_band=True.

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import sys
 import tempfile
 from io import StringIO
@@ -975,3 +976,110 @@ def test_cli_full_run_with_identity_succeeds(tmp_path):
     assert rc == 0, out.getvalue()
     env = json.loads(out.getvalue())
     assert env["available"] is True
+
+
+def _write_baseline_set(root: Path, entries, *, org_files: bool = True) -> Path:
+    """Lay entries out as the documented --baseline-set directory tree.
+
+    One organization per level, so only levels that share one are written."""
+    for e in entries:
+        folder = root / e.level / e.author_id.replace(":", "_")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{e.id}.txt").write_text(e.text, encoding="utf-8")
+        if org_files:
+            (root / e.level / "_org.txt").write_text(e.org_id, encoding="utf-8")
+    return root
+
+
+def _run_on_baseline_set(tmp_path: Path, target: Path, baseline_set: Path) -> dict:
+    out = tmp_path / "out.json"
+    hsd.main([
+        "--target", str(target), "--target-author", "writer_j", "--target-org", "house:a",
+        "--baseline-set", str(baseline_set), "--out", str(out),
+    ])
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def _isolating_entries(fix: dict) -> list:
+    return [e for e in fix["entries"]
+            if e.level in {"different_context", "different_authors_same_org"}]
+
+
+def test_single_different_context_document_is_refused(tmp_path):
+    """One document has no spread; its 0.0 distances must not read as a perfect match."""
+    fix = _make_full_fixture(tmp_path)
+    entries = _isolating_entries(fix)
+    full = _run_on_baseline_set(tmp_path, fix["target_path"], _write_baseline_set(tmp_path / "full", entries))
+    assert full["available"] is True
+
+    # The same words in one document, so only the document count changes.
+    blog = [e for e in entries if e.level == "different_context"]
+    merged = hsd.BaselineEntry("all", " ".join(e.text for e in blog), blog[0].level, blog[0].author_id,
+                               blog[0].org_id, blog[0].resolved_path)
+    only = [merged] + [e for e in entries if e.level != "different_context"]
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], _write_baseline_set(tmp_path / "one", only))
+    assert env["available"] is False
+    assert env["reason_category"] == "bad_input"
+    assert "'different_context' has 1 distinct doc" in env["reason"]
+
+
+def test_one_document_listed_twice_is_refused(tmp_path):
+    """Two manifest rows naming one file are one document, with no spread."""
+    fix = _make_full_fixture(tmp_path)
+    rows = [{"id": e.id, "level": e.level, "author_id": e.author_id, "org_id": e.org_id,
+             "text_path": str(e.resolved_path)} for e in _isolating_entries(fix)]
+    blog = [r for r in rows if r["level"] == "different_context"]
+    rows = [r for r in rows if r not in blog] + [blog[0], {**blog[0], "id": "again"}]
+    manifest, out = tmp_path / "m.jsonl", tmp_path / "out.json"
+    manifest.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    assert hsd.main(["--target", str(fix["target_path"]), "--target-author", "writer:j",
+                     "--target-org", "house:a", "--baseline-manifest", str(manifest),
+                     "--out", str(out)]) == 1
+    env = json.loads(out.read_text(encoding="utf-8"))
+    assert env["available"] is False
+    assert "1 distinct doc(s) in 2 row(s)" in env["reason"]
+
+
+@pytest.mark.parametrize("empty", ["", "\n \n", "```\nx = 1\n```\n"])
+def test_a_document_with_no_prose_is_refused(tmp_path, empty):
+    """It would count as the second document and give a one-document level a spread."""
+    fix = _make_full_fixture(tmp_path)
+    root = _write_baseline_set(tmp_path / "set", _isolating_entries(fix))
+    (root / "different_context" / "writer_j" / "blank.txt").write_text(empty, encoding="utf-8")
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], root)
+    assert env["available"] is False
+    assert "blank.txt" in env["reason"]
+
+
+def test_a_family_missing_at_one_isolating_level_gets_no_attribution(tmp_path):
+    """No distance on one side is not a contrast of zero."""
+    fix = _make_full_fixture(tmp_path)
+    entries = [
+        dataclasses.replace(e, text=re.sub(r"[^\w\s]", "", e.text))
+        if e.level == "different_context" else e for e in _isolating_entries(fix)]
+    results = hsd.decompose(fix["target_path"].read_text(encoding="utf-8"), entries)
+    assert "punctuation" in results["per_level_family_delta"]["different_authors_same_org"]
+    assert "punctuation" not in results["per_level_family_delta"]["different_context"]
+    assert "punctuation" not in results["idiolect_house_contrast"]
+    assert "punctuation" not in results["attribution"]
+    assert "punctuation" not in sum(results["attribution_summary"].values(), [])
+    assert results["attribution"]
+
+
+@pytest.mark.parametrize("wrap", ["{}", "<p>{}</p>"])
+def test_copy_of_target_under_another_name_is_refused(tmp_path, wrap):
+    fix = _make_full_fixture(tmp_path)
+    root = _write_baseline_set(tmp_path / "set", _isolating_entries(fix))
+    copy = root / "different_context" / "writer_j" / "renamed.txt"
+    copy.write_text(wrap.format(fix["target_path"].read_text(encoding="utf-8")), encoding="utf-8")
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], root)
+    assert env["available"] is False
+    assert "renamed.txt" in env["reason"]
+
+
+def test_missing_organization_refusal_names_the_file_to_add(tmp_path):
+    fix = _make_full_fixture(tmp_path)
+    root = _write_baseline_set(tmp_path / "set", _isolating_entries(fix), org_files=False)
+    env = _run_on_baseline_set(tmp_path, fix["target_path"], root)
+    assert env["available"] is False
+    assert "_org.txt" in env["reason"]

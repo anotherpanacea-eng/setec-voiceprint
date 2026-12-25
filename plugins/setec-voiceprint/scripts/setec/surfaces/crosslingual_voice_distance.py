@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """crosslingual_voice_distance.py — language-agnostic, parser-free voice distance.
 
-A stylometric distance between a target and a baseline corpus that uses only
-signals which survive a language switch: character n-gram profiles, a punctuation
-profile, token-/sentence-length distributions, and script statistics. **No spaCy,
-no English assumption** — it runs on any Unicode script with zero model
+A stylometric distance between a target and a baseline corpus over character
+n-gram profiles, which survive a language switch. Punctuation, token-/sentence-length
+and script profiles of each side are reported beside it and do not enter the
+distance. **No spaCy, no English assumption** — it runs on any Unicode script with zero model
 dependencies. The door-opener for non-English operation, which the framework
 otherwise treats only as a fairness caution.
 
@@ -25,13 +25,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import re
 import statistics
 import sys
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -44,16 +42,20 @@ TOOL_NAME = "crosslingual_voice_distance"
 SCRIPT_VERSION = "1.0"
 LENGTH_FLOOR_WORDS = 500
 
-_WS_RE = re.compile(r"\s+")
 _SENT_SPLIT_RE = re.compile(r"[.!?。！？…।]+")
 _PUNCT_SET = ".,;:!?—–-…\"'()[]«»¡¿。、！？"
 
 
-from setec.core.textprims import count_words_unicode_hyphen as count_words
+from setec.core.textprims import (
+    count_words_unicode_hyphen as count_words,
+    fingerprint_nfc_whitespace as _content_fingerprint,
+    normalize_nfc_whitespace as _normalize,
+)
 
 
-def _normalize(text: str) -> str:
-    return _WS_RE.sub(" ", unicodedata.normalize("NFC", text)).strip()
+# What ``delta`` holds. The two are on different scales and must not be compared.
+DELTA_METHOD_Z = "mean_abs_z"
+DELTA_METHOD_COSINE = "cosine_distance_fallback"
 
 
 def char_ngram_counts(text: str, n: int) -> Counter:
@@ -63,20 +65,13 @@ def char_ngram_counts(text: str, n: int) -> Counter:
 
 # ---- content fingerprint (self-exclusion for a copy of the target in the baseline) ----------
 
-def _content_fingerprint(text: str) -> str:
-    """sha256 of the text under the SAME normalization the char-n-gram matcher applies
-    (``_normalize``: NFC + whitespace-collapse + strip; punctuation and case PRESERVED). Two texts
-    equal under ``_normalize`` produce identical char n-grams — they are indistinguishable to this
-    surface's distance — so a baseline file carrying a copy of the target is self-excluded alongside
-    the path guard (a target dropped into ``--baseline-dir`` at a different name would otherwise pool
-    its own char-n-gram profile into its own baseline centroid, collapsing `delta`/cosine toward 0).
-
-    Matcher-aligned by design (sibling of the Codex self-exclusion sweep: cross_doc_novelty_profile
-    #274 / originality_audit #278 / rank_turbulence_audit #280): the fingerprint's equivalence class
-    is EXACTLY the char-n-gram matcher's (``_normalize``), so a punctuation- or case-variant of the
-    target — which this punctuation-/case-SENSITIVE surface scores as a genuinely different profile —
-    is correctly KEPT, while a byte- or whitespace-identical copy is dropped (fail-closed)."""
-    return hashlib.sha256(_normalize(text).encode("utf-8")).hexdigest()
+# ``_content_fingerprint`` hashes the text under the same normalization the char-n-gram matcher
+# applies (``_normalize``: NFC + whitespace-collapse + strip; punctuation and case PRESERVED). Two
+# texts equal under ``_normalize`` are indistinguishable to this surface's distance, so a baseline
+# file carrying a copy of the target is self-excluded alongside the path guard. Otherwise a target
+# dropped into ``--baseline-dir`` at a different name would pool its own profile into its own
+# baseline centroid, collapsing `delta`/cosine toward 0. A punctuation- or case-variant, which this
+# surface scores as a different profile, is correctly KEPT.
 
 
 def _rel_freq(counts: Counter, keys: list[str]) -> dict[str, float]:
@@ -119,9 +114,16 @@ def _cosine_distance(a: dict[str, float], b: dict[str, float], keys: list[str]) 
     return round(1.0 - dot / (na * nb), 4)
 
 
+class NoSelectedNgramsError(ValueError):
+    """A side holds none of the selected n-grams, so no distance is defined."""
+
+
 def compute_distance(target_text: str, baseline_texts: list[str], *,
                      n: int, top_k: int) -> dict[str, Any]:
-    """Burrows-Delta-style + cosine distance over top-K char n-grams. Deterministic."""
+    """Burrows-Delta-style + cosine distance over top-K char n-grams. Deterministic.
+
+    Raises ``NoSelectedNgramsError`` when the baseline has no spread and either side
+    holds none of the selected n-grams, which leaves the cosine undefined too."""
     target_counts = char_ngram_counts(target_text, n)
     baseline_counts = [char_ngram_counts(t, n) for t in baseline_texts]
 
@@ -155,11 +157,19 @@ def compute_distance(target_text: str, baseline_texts: list[str], *,
         for k in varying:
             z_by_key[k] = (target_rf[k] - means[k]) / sds[k]
         delta = round(statistics.fmean(abs(z) for z in z_by_key.values()), 4)
+        delta_method = DELTA_METHOD_Z
         contrib = sorted(
             ((k, round(abs(z), 4)) for k, z in z_by_key.items()),
             key=lambda kv: (-kv[1], kv[0]))[:10]
     else:
+        for side, freqs in (("target", target_rf), ("baseline", centroid)):
+            if not any(freqs.values()):
+                raise NoSelectedNgramsError(
+                    f"The {side} contains none of the {len(keys)} most frequent {n}-grams, "
+                    "so no distance can be computed. Raise --top-k."
+                )
         delta = _cosine_distance(target_rf, centroid, keys)
+        delta_method = DELTA_METHOD_COSINE
         contrib = sorted(
             ((k, round(abs(target_rf[k] - centroid[k]), 6)) for k in keys),
             key=lambda kv: (-kv[1], kv[0]))[:10]
@@ -178,6 +188,7 @@ def compute_distance(target_text: str, baseline_texts: list[str], *,
         "char_ngram_n": n,
         "top_k": len(keys),
         "delta": delta,
+        "delta_method": delta_method,
         "cosine_distance": cosine,
         "per_baseline_file": per_file_summary,
         "top_contributing_ngrams": [[k, v] for k, v in contrib],
@@ -227,10 +238,11 @@ def _claim_license(lang: str) -> ClaimLicense:
     return ClaimLicense(
         task_surface=TASK_SURFACE,
         licenses=(
-            "a language-agnostic, parser-free stylometric distance (character "
-            "n-grams, punctuation profile, token-/sentence-length distributions, "
-            f"and script statistics) between a target and a baseline corpus in the "
-            f"declared language ({lang!r})."
+            "a language-agnostic, parser-free stylometric distance over character "
+            "n-grams between a target and a baseline corpus in the declared "
+            f"language ({lang!r}), with punctuation, token-/sentence-length and "
+            "script profiles of each side reported beside it. The profiles do not "
+            "enter the distance."
         ),
         does_not_license=(
             "any AI-provenance or identity verdict; any morphology- or "
@@ -287,13 +299,17 @@ def render_report(payload: dict[str, Any]) -> str:
         return "\n".join(lines) + "\n"
 
     r = payload["results"]
+    delta_label = (
+        "Delta (cosine distance; no baseline spread to compute |z|)"
+        if r.get("delta_method") == DELTA_METHOD_COSINE else "Delta (mean |z|)"
+    )
     lines += [
         f"**Language:** `{r['lang']}`  |  **char {r['char_ngram_n']}-grams "
         f"(top {r['top_k']})**",
         "",
         "## Distance",
         "",
-        f"- **Delta (mean |z|):** {r['delta']}",
+        f"- **{delta_label}:** {r['delta']}",
         f"- **Cosine distance:** {r['cosine_distance']}",
         f"- **Baseline cohesion (per-file cosine):** {r['per_baseline_file']}",
         f"- **Top contributing n-grams:** {r['top_contributing_ngrams']}",
@@ -473,14 +489,26 @@ def main(argv: list[str] | None = None) -> int:
             f"{args.baseline_dir}."
         )
 
-    if word_count < LENGTH_FLOOR_WORDS or not baseline_texts:
+    results = None
+    if word_count >= LENGTH_FLOOR_WORDS and baseline_texts:
+        try:
+            results = compute_distance(
+                target_text, baseline_texts, n=args.char_ngram, top_k=args.top_k)
+        except NoSelectedNgramsError as exc:
+            warnings.append(str(exc))
+    if results is None:
         payload = build_payload(
             {}, target_path=target_path, word_count=word_count, available=False,
             lang=args.lang, warnings=warnings,
         )
     else:
-        results = compute_distance(
-            target_text, baseline_texts, n=args.char_ngram, top_k=args.top_k)
+        if results["delta_method"] == DELTA_METHOD_COSINE:
+            warnings.append(
+                f"No selected n-gram varies across the {len(loaded)} baseline file(s), so "
+                "delta could not be computed as a mean |z|. It holds the cosine "
+                "distance instead, which is on a different scale. Use at least two "
+                "baseline files that differ, or a larger --top-k."
+            )
         results["lang"] = args.lang
         results["target_profile"] = aux_profile(target_text)
         results["baseline_profile"] = aux_profile("\n".join(baseline_texts))
