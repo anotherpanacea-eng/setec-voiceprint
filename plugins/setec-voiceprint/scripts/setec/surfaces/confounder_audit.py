@@ -37,7 +37,7 @@ provided):
   --voice-distance-json output of voice_distance.py --json
   --paragraph-json     output of paragraph_audit.py --json
   --discourse-json     output of discourse_move_signature.py --json
-  --aic-json           output of aic_pattern_audit.py --json (future)
+  --aic-json           output of aic_pattern_audit.py --json
 
 The audit downgrades gracefully — fewer inputs means fewer
 distinguishing observations, but the output still names the
@@ -61,6 +61,7 @@ from claim_license import (  # type: ignore
     with_state_caveats,
 )
 from output_schema import build_output, unwrap_envelope  # type: ignore
+from setec.core.phrase_survival import preservation_phrases, split_by_survival  # type: ignore
 
 TASK_SURFACE = "validation"
 TOOL_NAME = "confounder_audit"
@@ -232,6 +233,40 @@ CONFOUNDER_MATRIX: dict[str, dict[str, str]] = {
 
 CONFOUNDERS = tuple(CONFOUNDER_MATRIX.keys())
 
+# Explanations that a declared authorship state makes impossible. Only
+# ``pre_ai_human`` rules anything out: the text predates the tools or its
+# author attests that none were used, so AI smoothing cannot be its cause
+# whatever the signals look like. Every other
+# state leaves the full differential open.
+RULED_OUT_BY_AI_STATUS: dict[str, dict[str, str]] = {
+    "pre_ai_human": {
+        "ai_smoothing": (
+            "the target was declared `pre_ai_human` (human prose from before "
+            "Nov 2022, or attested by its author as written without AI), so "
+            "AI smoothing cannot explain its signals; the declaration is "
+            "taken on trust"
+        ),
+    },
+}
+
+# Which input each high-leverage signal is read from, so the
+# missing-evidence list can tell "not supplied" from "supplied but
+# carries no usable reading".
+SIGNAL_SOURCES: dict[str, str] = {
+    "pos_bigram_kl": "variance",
+    "length_localization": "variance",
+    "char_ngram_delta": "voice_distance",
+    "register_match": "voice_distance",
+    "aic_pattern_density": "aic",
+    "discourse_marker_density": "discourse",
+    "paragraph_regularity": "paragraph",
+    "nominalization_density": "agency",
+    "agentless_passive_rate": "agency",
+    "generic_institutional_density": "agency",
+    "concrete_detail_density": "agency",
+    "idiolect_survival": "idiolect",
+}
+
 
 # --- Observation extraction ------------------------------------
 
@@ -258,33 +293,18 @@ def _idiolect_survival_rate(
     idiolect: dict[str, Any], target_text: str,
 ) -> float | None:
     """Compute the fraction of idiolect preservation-list phrases
-    that appear in the target text. Case-insensitive substring
-    match — same convention `before_after_restoration.py` uses
-    for the preservation-list survival check.
+    that appear in the target text, by the whole-phrase match
+    `before_after_restoration.py` also uses.
 
     Returns ``None`` when the preservation list is empty (no
     signal) or the target text is empty. Returns a float in
     [0, 1] otherwise.
     """
-    preservation = idiolect.get("preservation_list") or []
-    if not preservation or not target_text:
+    phrases = preservation_phrases(idiolect.get("preservation_list"))
+    if not phrases or not target_text:
         return None
-    target_lower = target_text.lower()
-    matches = 0
-    for item in preservation:
-        if isinstance(item, dict):
-            phrase = (
-                item.get("phrase")
-                or item.get("display")
-                or ""
-            )
-        elif isinstance(item, str):
-            phrase = item
-        else:
-            phrase = ""
-        if phrase and phrase.lower() in target_lower:
-            matches += 1
-    return matches / len(preservation)
+    survived, _ = split_by_survival(phrases, target_text)
+    return len(survived) / len(phrases)
 
 
 def _audit_is_usable(audit: dict[str, Any] | None) -> bool:
@@ -311,6 +331,34 @@ def _audit_is_usable(audit: dict[str, Any] | None) -> bool:
     return audit.get("available") is not False
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _aic_densities(aic: dict[str, Any]) -> list[float]:
+    """Per-1,000-word density of each named pattern.
+
+    ``aic_pattern_audit`` writes ``patterns.<key>.density_per_1k``. A flat
+    ``pattern_densities`` dict is accepted for older hand-built inputs.
+    """
+    patterns = aic.get("patterns")
+    if isinstance(patterns, dict) and patterns:
+        values = [
+            block.get("density_per_1k")
+            for block in patterns.values() if isinstance(block, dict)
+        ]
+    else:
+        values = list((aic.get("pattern_densities") or {}).values())
+    return [float(v) for v in values if _is_number(v)]
+
+
+def _between(what: str, value: float, low: str, high: str) -> str:
+    return (
+        f"{what} is {value:.4g}, between the cutoffs for a low reading "
+        f"({low}) and a high one ({high})"
+    )
+
+
 def extract_observations(
     *,
     variance: dict[str, Any] | None = None,
@@ -321,6 +369,8 @@ def extract_observations(
     agency: dict[str, Any] | None = None,
     idiolect: dict[str, Any] | None = None,
     target_text: str | None = None,
+    neutral: dict[str, str] | None = None,
+    unreadable: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Reduce the input audit JSONs to a flat {signal: direction}
     dict. Direction values: "high" / "low" / "uniform" / "localized" /
@@ -335,7 +385,14 @@ def extract_observations(
     agency densities) also now require the specific key to be
     present and numeric — previously a missing key defaulted to
     0.0 and emitted "low" without any evidence.
+
+    ``neutral`` and ``unreadable``, when supplied, are filled in with a
+    plain-language note per signal: ``neutral`` for a signal that was read
+    but is neither high nor low enough to count, ``unreadable`` for one
+    whose input was supplied but gives no usable reading.
     """
+    neutral = {} if neutral is None else neutral
+    unreadable = {} if unreadable is None else unreadable
     # Accept each producer's schema 1.0 ``--json`` envelope as well as
     # the legacy bare payload; the readers below look at top-level keys
     # (``densities_per_1k``, ``compression``, ...) that the envelope
@@ -369,23 +426,59 @@ def extract_observations(
             obs["sentence_variance"] = "low"
         if "mdd_sd" in flagged:
             obs["mdd_variance"] = "low"
-        if flagged & {"mtld", "mattr", "shannon_entropy", "yules_k"}:
+        lexical = {"mtld", "mattr", "shannon_entropy", "yules_k"}
+        if flagged & lexical:
             obs["lexical_diversity"] = "low"
         if "connective_density" in flagged:
             obs["connective_density"] = "high"
+        # Signals variance_audit measured and did not flag: read, but only
+        # the flagged direction is scored.
+        measured = set(compression.get("available_signals") or [])
+        for signal, sources in (
+            ("sentence_variance", sentence_rhythm),
+            ("mdd_variance", {"mdd_sd"}),
+            ("lexical_diversity", lexical),
+            ("connective_density", {"connective_density"}),
+        ):
+            if signal not in obs and measured & sources:
+                neutral[signal] = (
+                    "variance_audit measured this and did not flag it; "
+                    "only a flagged reading is scored"
+                )
         if {"adjacent_cosine_mean", "adjacent_cosine_sd"} & flagged:
             # over-cohesion is a "high" reading on baseline relative
             # cohesion; map to high.
             pass  # not directly named in matrix yet
-        # POS-bigram KL participation: variance audit's band
-        # incorporates POS-bigram KL when a baseline is supplied.
-        # If the band is heavy/moderate AND POS-bigram KL was
-        # available, we count POS-bigram KL as "high".
-        baseline_div = variance.get("baseline_divergences") or {}
-        if baseline_div.get("pos_bigrams"):
-            kl = baseline_div["pos_bigrams"].get("kl_divergence")
-            if isinstance(kl, (int, float)) and kl > 0.15:
+        # POS-bigram KL. variance_audit reports its own reading under
+        # `compression.pos_bigram_kl`, including whether the text cleared
+        # the signal's length floor (`in_band`); follow that. Reports
+        # without the block fall back to the raw divergence, which
+        # variance_audit writes as `kl_to_baseline` (`kl_divergence` is
+        # accepted for older hand-built inputs).
+        kl_info = compression.get("pos_bigram_kl") or {}
+        pos_div = (
+            (variance.get("baseline_divergences") or {}).get("pos_bigrams")
+            or {}
+        )
+        kl = kl_info.get("value")
+        if kl is None:
+            kl = pos_div.get("kl_to_baseline", pos_div.get("kl_divergence"))
+        kl_threshold = kl_info.get("threshold") or 0.15
+        if _is_number(kl):
+            if kl_info.get("in_band") is False:
+                unreadable["pos_bigram_kl"] = (
+                    "the target is below the "
+                    f"{kl_info.get('length_floor', 500)}-word floor for "
+                    "this signal"
+                )
+            elif kl > kl_threshold:
                 obs["pos_bigram_kl"] = "high"
+            else:
+                neutral["pos_bigram_kl"] = (
+                    f"divergence from the baseline is {kl:.3f}, not above "
+                    f"the {kl_threshold} cutoff for a high reading; a low "
+                    "one is not scored"
+                )
 
         # Window heatmap (when present) tells us about localization
         # — uniform vs. hot-zone-clustered.
@@ -404,8 +497,17 @@ def extract_observations(
                     obs["length_localization"] = "localized"
                 elif hot_fraction > 0.80:
                     obs["length_localization"] = "uniform"
-                # Mid-fraction outside [0.2, 0.6] (i.e., 0.6-0.8)
-                # leaves the signal unknown.
+                else:
+                    # Below 0.2 or in 0.6-0.8: neither pattern.
+                    neutral["length_localization"] = (
+                        f"{hot_fraction:.0%} of windows read as smoothed, "
+                        "which is neither localized (20% to 60%) nor "
+                        "uniform (above 80%)"
+                    )
+            else:
+                unreadable["length_localization"] = (
+                    f"the heatmap has {n_windows} windows and needs 4"
+                )
 
     # Voice distance ---------------------------------------------
     if _audit_is_usable(voice_distance):
@@ -422,6 +524,11 @@ def extract_observations(
                 obs["char_ngram_delta"] = "high"
             elif mean_delta < 0.8:
                 obs["char_ngram_delta"] = "low"
+            else:
+                neutral["char_ngram_delta"] = _between(
+                    "mean character n-gram delta", mean_delta,
+                    "below 0.8", "above 1.5",
+                )
 
         # Idiolect survival — voice_distance doesn't compute this
         # directly; surface from a register-match block when present.
@@ -432,6 +539,12 @@ def extract_observations(
             obs["register_match"] = "high"
         elif strength in {"weak", "mismatch"}:
             obs["register_match"] = "low"
+        elif strength == "moderate":
+            neutral["register_match"] = (
+                "the match is moderate, which counts neither way"
+            )
+        elif match_block.get("rationale"):
+            unreadable["register_match"] = str(match_block["rationale"])
 
     # Paragraph audit --------------------------------------------
     if _audit_is_usable(paragraph):
@@ -457,25 +570,38 @@ def extract_observations(
                 obs["discourse_marker_density"] = "high"
             elif density < 8.0:
                 obs["discourse_marker_density"] = "low"
+            else:
+                neutral["discourse_marker_density"] = _between(
+                    "marker density per 1,000 words", density,
+                    "below 8", "30 or more",
+                )
         marked_h = discourse.get("marked_only_entropy_bits")
         if isinstance(marked_h, (int, float)):
             if marked_h <= 1.5:
                 obs["marked_move_entropy"] = "low"
             elif marked_h >= 2.5:
                 obs["marked_move_entropy"] = "high"
+            else:
+                neutral["marked_move_entropy"] = _between(
+                    "marked-move entropy in bits", marked_h,
+                    "1.5 or less", "2.5 or more",
+                )
 
     # AIC pattern audit ------------------------------------------
     if _audit_is_usable(aic):
-        # Future: read named-pattern density. For now we only check
-        # if the audit reports any pattern at high density.
-        densities = aic.get("pattern_densities") or {}
+        # Reads the densest named pattern, as surface_disagreement_resolver
+        # does.
+        densities = _aic_densities(aic)
         if densities:
-            max_d = max(
-                (d for d in densities.values() if isinstance(d, (int, float))),
-                default=0.0,
-            )
+            max_d = max(densities)
             if max_d >= 1.5:
                 obs["aic_pattern_density"] = "high"
+            else:
+                neutral["aic_pattern_density"] = (
+                    f"the densest named pattern is {max_d:.4g} per 1,000 "
+                    "words, below the 1.5 cutoff for a high reading; a low "
+                    "one is not scored"
+                )
 
     # Idiolect detector (1.34.2): when the user supplies an idiolect
     # JSON output AND the target text, compute idiolect-survival
@@ -486,12 +612,18 @@ def extract_observations(
     # discipline).
     if _audit_is_usable(idiolect) and target_text:
         survival_rate = _idiolect_survival_rate(idiolect, target_text)
-        if survival_rate is not None:
+        if survival_rate is None:
+            unreadable["idiolect_survival"] = "its preservation list is empty"
+        else:
             if survival_rate >= 0.6:
                 obs["idiolect_survival"] = "high"
             elif survival_rate < 0.3:
                 obs["idiolect_survival"] = "low"
-            # 0.3-0.6 leaves the signal unobserved — ambiguous range.
+            else:
+                neutral["idiolect_survival"] = _between(
+                    "phrase survival rate", survival_rate,
+                    "below 0.3", "0.6 or more",
+                )
 
     # Agency / abstraction audit (Release 4 strengthening complement)
     #
@@ -511,24 +643,44 @@ def extract_observations(
                 obs["nominalization_density"] = "high"
             elif nominalization < 8.0:
                 obs["nominalization_density"] = "low"
+            else:
+                neutral["nominalization_density"] = _between(
+                    "nominalizations per 1,000 words", nominalization,
+                    "below 8", "30 or more",
+                )
         passive = agency_dens.get("agentless_passive_per_1k")
         if isinstance(passive, (int, float)):
             if passive >= 5.0:
                 obs["agentless_passive_rate"] = "high"
             elif passive < 1.0:
                 obs["agentless_passive_rate"] = "low"
+            else:
+                neutral["agentless_passive_rate"] = _between(
+                    "agentless passives per 1,000 words", passive,
+                    "below 1", "5 or more",
+                )
         generic = agency_dens.get("generic_institutional_per_1k")
         if isinstance(generic, (int, float)):
             if generic >= 4.0:
                 obs["generic_institutional_density"] = "high"
             elif generic < 0.5:
                 obs["generic_institutional_density"] = "low"
+            else:
+                neutral["generic_institutional_density"] = _between(
+                    "generic institutional terms per 1,000 words", generic,
+                    "below 0.5", "4 or more",
+                )
         concrete = agency_dens.get("concrete_detail_per_1k")
         if isinstance(concrete, (int, float)):
             if concrete >= 3.0:
                 obs["concrete_detail_density"] = "high"
             elif concrete < 1.5:
                 obs["concrete_detail_density"] = "low"
+            else:
+                neutral["concrete_detail_density"] = _between(
+                    "concrete details per 1,000 words", concrete,
+                    "below 1.5", "3 or more",
+                )
 
     return obs
 
@@ -647,11 +799,21 @@ def find_distinguishing_evidence(
 
 def find_missing_evidence(
     observations: dict[str, str],
+    *,
+    neutral: dict[str, str] | None = None,
+    unreadable: dict[str, str] | None = None,
+    supplied: set[str] | frozenset[str] = frozenset(),
 ) -> list[str]:
     """Identify high-leverage signals that are *not* observed.
     Surfaces the missing-evidence problem so readers know what
     they could add to sharpen the differential.
+
+    A signal in ``neutral`` was read, so it is not missing. For a signal
+    whose input is in ``supplied``, the entry says the report was supplied
+    and why it gave no reading, never that it was absent.
     """
+    neutral = neutral or {}
+    unreadable = unreadable or {}
     important_signals = {
         "pos_bigram_kl": "no baseline supplied or POS-bigram KL not computed",
         "char_ngram_delta": "no voice-distance comparison provided",
@@ -674,8 +836,22 @@ def find_missing_evidence(
     }
     missing: list[str] = []
     for sig, hint in important_signals.items():
-        if sig not in observations:
-            missing.append(f"`{sig}` — {hint}")
+        if sig in observations or sig in neutral:
+            continue
+        source = SIGNAL_SOURCES.get(sig)
+        if sig in unreadable:
+            hint = f"{source} report supplied, but {unreadable[sig]}"
+        elif source == "variance" and source in supplied:
+            # These hints already say what the report was run without.
+            hint = f"variance report supplied, but {hint}"
+        elif source in supplied and (
+            source != "idiolect" or "target_text" in supplied
+        ):
+            hint = (
+                f"{source} report supplied, but it carries no usable "
+                "reading for this signal"
+            )
+        missing.append(f"`{sig}` — {hint}")
     return missing
 
 
@@ -689,6 +865,7 @@ def analyze_confounders(
     agency: dict[str, Any] | None = None,
     idiolect: dict[str, Any] | None = None,
     target_text: str | None = None,
+    ai_status: str | None = None,
 ) -> dict[str, Any]:
     """Top-level entry point. Reads input audit JSONs, extracts
     observations, scores confounders, finds distinguishing
@@ -700,7 +877,13 @@ def analyze_confounders(
     pattern on the original 14 signals, but they diverge on the
     agency family when paired with idiolect_survival /
     char_ngram_delta evidence.
+
+    ``ai_status`` is the target's declared authorship state. An
+    explanation that state makes impossible is moved out of the ranking
+    into ``ruled_out_explanations`` with the reason.
     """
+    neutral: dict[str, str] = {}
+    unreadable: dict[str, str] = {}
     observations = extract_observations(
         variance=variance,
         voice_distance=voice_distance,
@@ -710,36 +893,66 @@ def analyze_confounders(
         agency=agency,
         idiolect=idiolect,
         target_text=target_text,
+        neutral=neutral,
+        unreadable=unreadable,
     )
-    ranked = score_confounders(observations)
+    scored = score_confounders(observations)
+    for row in scored:
+        # A signal that was read but not counted is not unobserved.
+        row["unobserved_signals"] = [
+            s for s in row["unobserved_signals"] if s not in neutral
+        ]
+    exclusions = RULED_OUT_BY_AI_STATUS.get(ai_status or "", {})
+    ranked = [r for r in scored if r["confounder"] not in exclusions]
+    ruled_out = [
+        {
+            "confounder": r["confounder"],
+            "reason": exclusions[r["confounder"]],
+            "compatibility_score_if_ranked": r["compatibility_score"],
+        }
+        for r in scored if r["confounder"] in exclusions
+    ]
     distinguishing = find_distinguishing_evidence(observations, ranked)
-    missing = find_missing_evidence(observations)
-    return {
+    inputs_used = {
+        "variance": variance is not None,
+        "voice_distance": voice_distance is not None,
+        "paragraph": paragraph is not None,
+        "discourse": discourse is not None,
+        "aic": aic is not None,
+        "agency": agency is not None,
+        "idiolect": idiolect is not None,
+        "target_text": target_text is not None,
+    }
+    missing = find_missing_evidence(
+        observations, neutral=neutral, unreadable=unreadable,
+        supplied={k for k, used in inputs_used.items() if used},
+    )
+    report: dict[str, Any] = {
         "task_surface": TASK_SURFACE,
         "tool": TOOL_NAME,
         "version": SCRIPT_VERSION,
         "observations": observations,
         "ranked_confounders": ranked,
         "distinguishing_evidence": distinguishing,
+        "neutral_readings": neutral,
+        "ruled_out_explanations": ruled_out,
         "missing_evidence": missing,
         "n_observations": len(observations),
-        "inputs_used": {
-            "variance": variance is not None,
-            "voice_distance": voice_distance is not None,
-            "paragraph": paragraph is not None,
-            "discourse": discourse is not None,
-            "aic": aic is not None,
-            "agency": agency is not None,
-            "idiolect": idiolect is not None,
-            "target_text": target_text is not None,
-        },
+        "inputs_used": inputs_used,
     }
+    if ai_status:
+        report["ai_status"] = ai_status
+    return report
 
 
 # --- Markdown rendering ----------------------------------------
 
 
 def _claim_license(report: dict[str, Any]) -> ClaimLicense:
+    ruled_out_caveats = [
+        f"`{r['confounder']}` was left out of the ranking: {r['reason']}."
+        for r in report.get("ruled_out_explanations", [])
+    ]
     lic = ClaimLicense(
         task_surface=TASK_SURFACE,
         licenses=(
@@ -792,6 +1005,7 @@ def _claim_license(report: dict[str, Any]) -> ClaimLicense:
             "downgrades gracefully — fewer inputs means fewer "
             "distinguishing observations, but the output still "
             "surfaces the underspecification.",
+            *ruled_out_caveats,
         ],
         references=[
             "ROADMAP.md Trustworthiness Tier 1 — Confounder audit / Layer D",
@@ -820,7 +1034,8 @@ def build_audit_payload(
     results: dict[str, Any] = {}
     for k in (
         "observations", "ranked_confounders",
-        "distinguishing_evidence", "missing_evidence",
+        "distinguishing_evidence", "neutral_readings",
+        "ruled_out_explanations", "missing_evidence",
         "n_observations", "inputs_used",
     ):
         if k in report:
@@ -877,6 +1092,17 @@ def render_report(report: dict[str, Any]) -> str:
         )
     lines.append("")
 
+    if report.get("ruled_out_explanations"):
+        lines.append("## Ruled out by the declared authorship state")
+        lines.append("")
+        for r in report["ruled_out_explanations"]:
+            lines.append(
+                f"- `{r['confounder']}`: {r['reason']}. On the signals "
+                f"alone it would have scored "
+                f"{r['compatibility_score_if_ranked']:.2f}."
+            )
+        lines.append("")
+
     if report.get("distinguishing_evidence"):
         lines.append("## Distinguishing evidence")
         lines.append("")
@@ -913,6 +1139,18 @@ def render_report(report: dict[str, Any]) -> str:
                 + ", ".join(f"`{s}`" for s in r["unobserved_signals"])
             )
             lines.append("")
+
+    if report.get("neutral_readings"):
+        lines.append("## Read, but not counted")
+        lines.append("")
+        lines.append(
+            "Signals that were measured and fell in a range that "
+            "supports no explanation over another."
+        )
+        lines.append("")
+        for sig, note in report["neutral_readings"].items():
+            lines.append(f"- `{sig}`: {note}")
+        lines.append("")
 
     if report.get("missing_evidence"):
         lines.append("## Missing evidence")
@@ -998,7 +1236,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--aic-json",
-        help="Path to aic_pattern_audit.py --json output (future).",
+        help="Path to aic_pattern_audit.py --json output.",
     )
     p.add_argument(
         "--agency-json",
@@ -1040,7 +1278,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "pre_ai_human, ai_generated, ai_generated_from_outline, "
             "ai_assisted, ai_edited, mixed, unknown). When supplied, "
             "the ClaimLicense block gains state-specific caveats per "
-            "SPEC_authorship_states.md §9.2."
+            "SPEC_authorship_states.md §9.2, and pre_ai_human takes "
+            "ai_smoothing out of the ranking."
         ),
     )
     return p
@@ -1076,15 +1315,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(
             "No input JSONs supplied. Pass at least one of "
             "--variance-json / --voice-distance-json / "
-            "--paragraph-json / --discourse-json / --agency-json / "
-            "--idiolect-json.\n"
+            "--paragraph-json / --discourse-json / --aic-json / "
+            "--agency-json / --idiolect-json.\n"
         )
         return 2
-    report = analyze_confounders(target_text=target_text, **inputs)
-    # B.3: surface --ai-status into the report dict so
-    # _claim_license_block can route per state.
-    if args.ai_status:
-        report["ai_status"] = args.ai_status
+    report = analyze_confounders(
+        target_text=target_text, ai_status=args.ai_status, **inputs,
+    )
     if args.json:
         # confounder_audit doesn't have a single "target" file
         # (it consumes other audits' JSON outputs); use any of the
