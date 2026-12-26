@@ -5,11 +5,8 @@ Companion to `fetch_raid.py`. Downloads MAGE (Li et al., ACL
 2024) into `ai-prose-baselines-private/mage/` and writes a
 NOTICE.md with attribution + license declaration.
 
-MAGE is **MIT-licensed** — like RAID, freely redistributable.
-Calibration thresholds derived from MAGE can be encoded into
-SETEC's GPL-3 codebase and shipped as public defaults; SETEC's
-NOTICE retains the MAGE attribution trailer when those
-thresholds land.
+The notice records the Hub declaration for one verified revision.
+Check the terms of the underlying sources before sharing any material.
 
 The full MAGE corpus is ~554 MB across three splits:
 
@@ -29,8 +26,8 @@ Usage:
     # Just train split:
     python3 scripts/calibration/fetch_mage.py --split train
 
-    # Re-download even if files exist locally:
-    python3 scripts/calibration/fetch_mage.py --refresh
+    # Force a fresh download into a new sibling directory, mage-second:
+    python3 scripts/calibration/fetch_mage.py --refresh --snapshot-name second
 
 Prerequisites:
 
@@ -39,18 +36,21 @@ Prerequisites:
   2. MAGE is public; no HF token required.
 
 If huggingface_hub isn't installed, this script prints the
-install command and exits cleanly. If the HF dataset's declared
-license differs from MIT at fetch time, this script refuses to
-proceed.
+install command and exits cleanly. The normal fetch checks a single
+MIT or Apache-2.0 declaration. Existing nonempty directories are preserved.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import hashlib
 import json
 import os
+import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -58,16 +58,8 @@ PRIVATE_DIR = REPO_ROOT / "ai-prose-baselines-private"
 TARGET_DIR = PRIVATE_DIR / "mage"
 
 HF_REPO_ID = "yaful/MAGE"
-# MAGE's accompanying paper cites MIT, but the HuggingFace
-# dataset card declares Apache-2.0 (verified 2026-05-10 against
-# revision 342663f...). Both are permissive and functionally
-# equivalent for the framework's GPL-3-with-attribution posture,
-# so accept either. The NOTICE.md records the OBSERVED license
-# string from the HF card so consumers can audit what the
-# framework actually saw at fetch time.
-EXPECTED_LICENSE_PATTERNS = (
-    "mit", "apache-2.0", "apache 2.0", "apache2.0",
-)
+LICENSES = {"mit": "mit", "apache-2.0": "apache-2.0",
+            "apache 2.0": "apache-2.0", "apache2.0": "apache-2.0"}
 
 KNOWN_SPLITS = ("train", "validation", "test", "all")
 
@@ -96,45 +88,28 @@ def _check_huggingface_hub() -> bool:
         return False
 
 
-def _verify_license(token: str | None) -> tuple[bool, str]:
-    from huggingface_hub import HfApi  # type: ignore
-
-    api = HfApi(token=token)
-    info = api.dataset_info(HF_REPO_ID)
-    license_str = ""
-    if info.card_data:
-        license_str = (info.card_data.get("license") or "").strip().lower()
-    if not license_str and getattr(info, "tags", None):
-        for tag in info.tags:
-            if tag.startswith("license:"):
-                license_str = tag.split(":", 1)[1].strip().lower()
-                break
-    if any(p in license_str for p in EXPECTED_LICENSE_PATTERNS):
-        return True, license_str
-    return False, license_str
-
-
-def _resolve_revision(token: str | None) -> str:
-    from huggingface_hub import HfApi  # type: ignore
-
-    api = HfApi(token=token)
-    info = api.dataset_info(HF_REPO_ID)
-    return getattr(info, "sha", "") or ""
-
-
-def _list_repo_files(token: str | None) -> list[str]:
-    from huggingface_hub import HfApi  # type: ignore
-
-    api = HfApi(token=token)
-    return list(api.list_repo_files(HF_REPO_ID, repo_type="dataset"))
+def _license(info) -> tuple[str, dict] | None:
+    """Read the declaration on this snapshot. A tag cannot override a card."""
+    card = info.card_data.get("license") if info.card_data else None
+    if card is not None and not isinstance(card, str):
+        return None
+    if info.tags is not None and not isinstance(info.tags, (list, tuple)):
+        return None
+    tags = [tag for tag in (info.tags or []) if tag.lower().startswith("license:")]
+    if len(tags) > 1:
+        return None
+    declared = (card or "").strip().lower()
+    tag = tags[0].partition(":")[2].strip().lower() if tags else ""
+    selected = LICENSES.get(declared or tag)
+    if not selected or (tags and LICENSES.get(tag) != selected):
+        return None
+    return selected, {"card": card, "tags": tags}
 
 
 def _select_files(
     repo_files: list[str], split: str,
 ) -> list[str]:
-    """Return files for the requested split. MAGE's HF layout
-    is `data/<split>-...parquet` (auto-converted from CSV by
-    HF's parquet conversion bot)."""
+    """Select CSV and parquet files from the checked revision."""
     if split not in KNOWN_SPLITS:
         raise ValueError(
             f"Unknown split {split!r}. Known: "
@@ -160,93 +135,140 @@ def _select_files(
     return sorted(candidates)
 
 
-def _download(
-    repo_files: list[str], target_dir: Path, token: str | None,
-) -> list[Path]:
-    from huggingface_hub import hf_hub_download  # type: ignore
+def _check_names(names: list[str]) -> None:
+    """Restrict selected paths to the portable forms used by MAGE."""
+    if any(not name.isascii() for name in names):
+        raise ValueError("unsupported filename")
+    paths = {name.lower() for name in names}
+    if len(names) != len(paths):
+        raise ValueError("duplicate path")
+    paths.add("notice.md")
+    for name in names:
+        parts = name.lower().split("/")
+        for i, part in enumerate(parts):
+            if (not re.fullmatch(r"[a-z0-9_-][a-z0-9_.-]*", part)
+                    or part.endswith(".")
+                    or re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", part.split(".")[0])
+                    or "/".join(parts[:i]) in paths):
+                raise ValueError("unsupported path")
 
-    fetched: list[Path] = []
-    target_dir.mkdir(parents=True, exist_ok=True)
-    for repo_path in repo_files:
-        local_path = hf_hub_download(
-            repo_id=HF_REPO_ID,
-            filename=repo_path,
-            repo_type="dataset",
-            local_dir=str(target_dir),
-            token=token,
-        )
-        fetched.append(Path(local_path))
-    return fetched
+
+def _identity(entry) -> tuple[int, str, str]:
+    """LFS blob IDs identify pointer files. Use the payload digest for those."""
+    size = entry.size
+    if type(size) is not int or size < 0:
+        raise ValueError("missing size")
+    if entry.lfs is not None:
+        try:
+            payload_size, digest = entry.lfs.size, entry.lfs.sha256
+        except AttributeError:
+            # Older Hub clients return a plain mapping.
+            payload_size, digest = entry.lfs["size"], entry.lfs["sha256"]
+        if (type(payload_size) is not int or payload_size != size
+                or not re.fullmatch("[0-9a-f]{64}", digest)):
+            raise ValueError("invalid LFS metadata")
+        return size, "sha256", digest
+    if not re.fullmatch("[0-9a-f]{40}", entry.blob_id):
+        raise ValueError("invalid Git identity")
+    return size, "git", entry.blob_id
 
 
-def _write_notice(
-    target_dir: Path, revision: str, observed_license: str,
-    fetched_files: list[Path],
-) -> Path:
-    notice_path = target_dir / "NOTICE.md"
-    iso_date = _dt.date.today().isoformat()
-    rel_files = sorted(
-        str(p.relative_to(target_dir)) for p in fetched_files
-    )
-    body = f"""# MAGE corpus — license + provenance
+def _verify(path: Path, identity: tuple[int, str, str]) -> None:
+    size, kind, expected = identity
+    if path.stat().st_size != size:
+        raise ValueError("incorrect size")
+    if kind == "git":
+        digest = hashlib.sha1(f"blob {size}\0".encode(), usedforsecurity=False)
+    else:
+        digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != expected:
+        raise ValueError("unverified file")
 
-**Source:** https://huggingface.co/datasets/{HF_REPO_ID} (revision `{revision}`)
-**Paper:** Li, Li, Cui, Bi, Wang, Yang, Shi, Zhang, "MAGE: Machine-generated Text Detection in the Wild," ACL 2024. arXiv:2305.13242.
-**License:** Permissive (paper cites MIT; HF dataset card observed at fetch time: `{observed_license or "unknown"}`)
-  https://opensource.org/licenses/MIT  ·  https://www.apache.org/licenses/LICENSE-2.0
 
-This directory contains a local copy fetched on {iso_date} by
-`scripts/calibration/fetch_mage.py` for the purpose of locally
-calibrating SETEC's empirical per-signal thresholds. MAGE's
-shape complements RAID: 437 K binary-labeled text examples
-across 10 source datasets, used as a cross-check on RAID-derived
-threshold values.
+def _write_receipts(directory: Path, record: dict) -> None:
+    files = "\n".join(f"- `{name}`" for name in record["files"])
+    notice = f"""# MAGE dataset
 
-## Redistribution posture
+[Source revision](https://huggingface.co/datasets/{HF_REPO_ID}/tree/{record['revision']})
+[Li et al., ACL 2024](https://aclanthology.org/2024.acl-long.3/)
 
-MIT is permissive. Calibration thresholds derived from MAGE can
-be encoded into SETEC's GPL-3 codebase and shipped as public
-defaults; SETEC's NOTICE retains the MAGE attribution trailer
-when those thresholds land.
+Fetched on {record['fetch_date']} for local calibration.
+Hub license check for this revision returned `{record['license']}`.
+A skipped check provides no license information. Check the terms of each
+source before sharing data or derived material.
 
-Per-row text files generated by
-`scripts/calibration/mage_to_manifest.py` also live in this
-directory. They inherit the MIT license; the script's output
-manifest carries `privacy: public` and `source: mage`.
+## Files verified for the {record['split']} selection
 
-## Files fetched
-
-{chr(10).join(f"- `{f}`" for f in rel_files)}
+{files}
 """
-    notice_path.write_text(body, encoding="utf-8")
-    return notice_path
-
-
-def _write_revision_record(
-    target_dir: Path, revision: str, args: argparse.Namespace,
-) -> Path:
-    record_path = target_dir / ".fetch_record.json"
-    record = {
-        "repo_id": HF_REPO_ID,
-        "revision": revision,
-        "fetch_date": _dt.date.today().isoformat(),
-        "split": args.split,
-    }
-    record_path.write_text(
+    (directory / "NOTICE.md").write_text(notice, encoding="utf-8")
+    (directory / ".fetch_record.json").write_text(
         json.dumps(record, indent=2) + "\n", encoding="utf-8",
     )
-    return record_path
+
+
+class _SnapshotError(ValueError):
+    """A user-facing message built only from local constants and checked names."""
+
+
+def _redirected(target: Path) -> bool:
+    # Directory junctions can resolve elsewhere without being symlinks.
+    return target.is_symlink() or target.resolve() != target.parent.resolve() / target.name
+
+
+def _install_snapshot(stage: Path, target: Path, *, windows: bool) -> None:
+    if _redirected(target):
+        raise _SnapshotError("Snapshot destination changed.")
+    if windows and target.exists():
+        # Windows cannot rename onto an empty directory. rmdir fails if
+        # another fetch has already published its nonempty result here.
+        target.rmdir()
+    stage.rename(target)
+
+
+def _publish(target: Path, record: dict, identities: dict, token: str | None,
+             refresh: bool) -> None:
+    from huggingface_hub import hf_hub_download  # type: ignore
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Publish only verified regular files. Keep the Hub's locks and caches apart.
+    tmp = Path(tempfile.mkdtemp(dir=target.parent, prefix=".mage-"))
+    try:
+        stage = tmp / "snapshot"
+        for name in record["files"]:
+            try:
+                fetched = hf_hub_download(
+                    repo_id=HF_REPO_ID, filename=name, repo_type="dataset",
+                    revision=record["revision"], local_dir=str(tmp / "download"),
+                    token=token, force_download=refresh,
+                )
+            except Exception:
+                # Even a Hub ValueError can expose private request details.
+                raise _SnapshotError(f"Could not download {name}.") from None
+            dst = stage / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(fetched, dst)
+            try:
+                _verify(dst, identities[name])
+            except ValueError:
+                raise _SnapshotError(f"Could not verify size or digest of {name}.") from None
+        _write_receipts(stage, record)
+        _install_snapshot(stage, target, windows=os.name == "nt")
+    finally:
+        try:
+            shutil.rmtree(tmp)
+        except OSError:
+            # A busy Hub cache cannot invalidate a completed publication.
+            sys.stderr.write(f"Could not remove temporary download directory {tmp}.\n")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description=(
-            "Download MAGE from HuggingFace into "
-            "ai-prose-baselines-private/mage/. MIT-licensed; "
-            "public redistribution permitted; calibration "
-            "thresholds derived from MAGE can ship in GPL-3 "
-            "SETEC defaults with attribution."
-        )
+        description="Fetch a verified MAGE snapshot for local calibration. "
+                    "Checks for one MIT or Apache-2.0 declaration by default.",
     )
     parser.add_argument(
         "--split", default="all",
@@ -266,12 +288,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--refresh", action="store_true",
-        help="Re-download even if files exist locally.",
+        help="Request fresh transfers. Never replace an existing snapshot.",
     )
     parser.add_argument(
         "--skip-license-check", action="store_true",
         help=(
-            "Bypass the MIT verification. Use only if you have "
+            "Skip the MIT or Apache-2.0 card check. Use only if you have "
             "verified the license through another channel."
         ),
     )
@@ -279,102 +301,96 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true",
         help="List the files that would be downloaded and exit.",
     )
+    parser.add_argument(
+        "--snapshot-name", metavar="NAME",
+        help="Use a new mage-NAME sibling (lowercase letters, digits and hyphens).",
+    )
     args = parser.parse_args(argv)
+    if args.snapshot_name is not None:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.snapshot_name):
+            parser.error("Use a lowercase name with digits and optional hyphens.")
+        return _fetch(args, TARGET_DIR.with_name("mage-" + args.snapshot_name))
+    return _fetch(args, TARGET_DIR)
+
+
+def _fetch(args: argparse.Namespace, target: Path) -> int:
+    """Check and publish one selection at the caller-supplied destination."""
+    try:
+        if _redirected(target) or (target.exists() and (
+                not target.is_dir() or any(target.iterdir()))):
+            sys.stderr.write("Destination in use. Choose a fresh --snapshot-name.\n")
+            return 5
+    except (OSError, RuntimeError):
+        sys.stderr.write("Cannot inspect the snapshot destination.\n")
+        return 5
 
     if not _check_huggingface_hub():
         return 1
-
-    token = _load_token(args)
-
-    if not args.skip_license_check:
-        try:
-            ok, observed = _verify_license(token)
-        except Exception as exc:
-            sys.stderr.write(
-                f"Failed to verify license via HF API: {exc}\n"
-                "Pass --skip-license-check to bypass.\n"
-            )
-            return 2
-        if not ok:
-            sys.stderr.write(
-                f"License mismatch. Expected MIT; observed "
-                f"{observed!r} on the HF dataset card. "
-                f"Refusing to proceed.\n"
-            )
-            return 2
-    else:
-        observed = "skipped"
+    from huggingface_hub import HfApi  # type: ignore
 
     try:
-        revision = _resolve_revision(token)
-    except Exception as exc:
-        sys.stderr.write(
-            f"Could not resolve HF revision SHA: {exc}\n"
-            "Aborting.\n"
-        )
+        token = _load_token(args)
+        info = HfApi(token=token).dataset_info(HF_REPO_ID, files_metadata=True)
+    except Exception:
+        sys.stderr.write("Could not read the Hub dataset metadata.\n")
         return 3
-    if not revision:
-        sys.stderr.write(
-            "Could not resolve HF revision SHA; aborting.\n"
-        )
-        return 3
+    try:
+        decision = ("skipped", None) if args.skip_license_check else _license(info)
+    except (AttributeError, TypeError, ValueError):
+        decision = None
+    if not decision:
+        sys.stderr.write("Expected one unambiguous MIT or Apache-2.0 declaration.\n")
+        return 2
+
+    observed, declaration = decision
 
     try:
-        repo_files = _list_repo_files(token)
-    except Exception as exc:
-        sys.stderr.write(
-            f"Failed to list repo files via HF API: {exc}\n"
-        )
+        revision = info.sha
+        if not re.fullmatch("[0-9a-f]{40}", revision or ""):
+            raise ValueError("invalid revision")
+        entries = info.siblings or []
+        names = _select_files([s.rfilename for s in entries], args.split)
+        _check_names(names)
+        by_name = {s.rfilename: s for s in entries}
+        identities = {name: _identity(by_name[name]) for name in names}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        sys.stderr.write("Invalid Hub revision, file names or file metadata.\n")
         return 3
 
-    files_to_download = _select_files(repo_files, args.split)
-    if not files_to_download:
-        sys.stderr.write(
-            f"No matching files for split {args.split!r}. "
-            f"Available files:\n  "
-            + "\n  ".join(repo_files[:30])
-            + ("\n  ..." if len(repo_files) > 30 else "")
-            + "\n"
-        )
+    if not names:
+        sys.stderr.write(f"No matching files for split {args.split!r}.\n")
         return 4
-
     if args.dry_run:
-        sys.stdout.write(
-            f"DRY-RUN: would fetch {len(files_to_download)} "
-            f"file(s) from {HF_REPO_ID} (revision {revision}) "
-            f"into {TARGET_DIR}:\n"
-        )
-        for f in files_to_download:
-            sys.stdout.write(f"  {f}\n")
+        print(f"DRY-RUN: {HF_REPO_ID} at {revision}, license check {observed}, target {target}")
+        for name in names:
+            print(f"  {name}")
         return 0
 
-    if args.refresh:
-        for repo_path in files_to_download:
-            local = TARGET_DIR / repo_path
-            if local.exists():
-                local.unlink()
-
-    fetched = _download(files_to_download, TARGET_DIR, token)
-
-    notice_path = _write_notice(
-        TARGET_DIR, revision, observed, fetched,
-    )
-    record_path = _write_revision_record(
-        TARGET_DIR, revision, args,
-    )
-
-    sys.stdout.write(
-        f"Fetched {len(fetched)} file(s) into {TARGET_DIR}\n"
-        f"  HF revision: {revision}\n"
-        f"  License (observed): {observed or 'unknown'}\n"
-        f"  Split: {args.split}\n"
-        f"  Wrote {notice_path.relative_to(REPO_ROOT)}\n"
-        f"  Wrote {record_path.relative_to(REPO_ROOT)}\n"
-        f"\n"
-        f"Next: convert to a SETEC manifest with\n"
-        f"  scripts/calibration/mage_to_manifest.py "
-        f"--source-dir {TARGET_DIR.relative_to(REPO_ROOT)}\n"
-    )
+    record = {
+        "repo_id": HF_REPO_ID,
+        "revision": revision,
+        "fetch_date": _dt.date.today().isoformat(),
+        "split": args.split,
+        "license": observed,
+        "license_observed": declaration,
+        "files": names,
+        "inventory": {
+            name: {"size": size, "kind": kind, "digest": digest}
+            for name, (size, kind, digest) in identities.items()
+        },
+    }
+    try:
+        _publish(target, record, identities, token, args.refresh)
+    except _SnapshotError as error:
+        sys.stderr.write(f"{error}\n")
+        return 5
+    except Exception as error:
+        sys.stderr.write(f"Could not stage or publish the snapshot ({type(error).__name__}).\n")
+        return 5
+    print(f"Fetched {len(names)} verified files into {target}")
+    print(f"  HF revision: {revision}\n  License check: {observed}\n  Split: {args.split}")
+    print("Use only this directory as --source-dir and explicitly set both")
+    print("--manifest and --text-dir under a separate fresh private directory.")
     return 0
 
 
