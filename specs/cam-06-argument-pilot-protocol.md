@@ -5,7 +5,7 @@
 > adjudicated, and what may leave private custody. Protocol only: this file runs nothing, labels
 > nothing and acquires nothing.
 
-- **Status:** Draft (2026-12-21; revised 2026-12-22 after a cross-vendor review) for owner
+- **Status:** Draft (2026-12-21; revised 2026-12-22 and 2026-12-26 after cross-vendor reviews) for owner
   approval. Docs only: no code, schema, surface or baseline changes ship with this file.
 - **Fleet card:** CAM-06 (argumentative-corpus activation). The cohort's identities, the
   supply records and the owner's decision wording live in a private run plan and are not repeated
@@ -157,7 +157,7 @@ Rules for hard cases:
    paragraph that states a claim and then supports it at length is `support` unless the claim is
    the work's central position.
 2. **No argumentative function.** A paragraph that informs without advancing any position gets
-   the role `none` (recorded as a substantive abstention) and its mode as usual, usually
+   the role `none` (recorded as a substantive abstention, §8) and its mode as usual, usually
    `exposition`. Abstention is a finding, not a failure; policy reports written to inform are
    expected to have many.
 3. **Thesis without a central claim.** A work need not have a thesis. Do not promote the first
@@ -188,7 +188,14 @@ abstain.
   numbered 1 to K in map order, with boundary and excluded nodes shown as unnumbered one-line
   markers; include the rubric's definitions and rules; and ask for a JSON object
   `{"paragraphs": [{"index": i, "role": r, "mode": m}, ...]}` with role `"none"` for an
-  abstention. The template's measures are not comparable with the public-debate paper anchors or
+  abstention.
+- **`none` is response vocabulary only.** The parser turns a labeler's role `"none"` into the
+  contract's field `{"value": null, "state": "substantive_abstention", "reason":
+  "no_supported_argumentative_function"}`. Label-run candidates and final annotations both carry
+  that object; the contract refuses the literal `none` as a value. `none` is not a mode, so
+  `"none"` as a mode is an unsupported value. Elsewhere in this protocol, "role abstention" and
+  "`none`" mean this state.
+- **Comparability.** The template's measures are not comparable with the public-debate paper anchors or
   with the default `argument_judge` prompt (calibration spec §4).
 
 ### Context fit
@@ -197,21 +204,24 @@ Each labeler sees the whole work in one context, never truncated. A work **fits*
 the rendered prompt plus the labeler's maximum output tokens is within the labeler's context
 limit, and the maximum output tokens is at least twice the size of a complete answer for that
 work's K paragraphs (the size of a synthetic full answer for K items, counted the way the
-provider counts output). The context evidence records the template hash, the block map hash,
-the limit, the prompt size, the output allowance and the answer-size estimate.
+provider counts output). The context evidence records the labeler id, the hashes of the template,
+the settings artifact and the block map, the limit, the prompt size, the output allowance and the
+answer-size estimate. Evidence made for another labeler, template, settings artifact or map does
+not count, even when its numbers are the same.
 
 There are three checks:
 
 1. **Preliminary** (§10 step 3): the template approved at decision 9 against the segmentation
    maps. A work that fails here can still be fixed before the freeze by a map change or a
    template change; a template change at step 3 or 4 needs decision 9 re-approval before the
-   final check.
+   final check. No trial call is made on a trial work until that work passes this check for the
+   trial labeler (§9).
 2. **Final, before the cohort freeze** (§10 step 6): the approved template (after any trial
    re-approval) and the frozen settings, against the admitted maps. A work that fails is left
    out of the cohort and counts toward the §4 stop rule. Decision 10 sees these results, and the
    hashes they were made against must equal the frozen template, settings and maps.
-3. **Run time** (§10 step 11): the builder requires each label run's `context_checked_at` to
-   follow both freezes. The operator makes every work's run-time check, for both labelers,
+3. **Run time** (§10 step 11): the builder requires each label run's `context_checked_at` to be
+   at or after both freezes. The operator makes every work's run-time check, for both labelers,
    before starting any label run.
 
 **If a frozen work fails the run-time check** (for example, a provider changed a limit): no
@@ -235,14 +245,19 @@ run log, and the checks are repeated under the new freeze.
 - **Failure evidence.** The builder needs a non-empty raw response artifact for every run
   (`argument_descriptive_report.py:163-170, 459-461`), so a run with no response cannot bind
   zero bytes. When the final attempt is a transport failure, the run's raw response is the
-  producers' typed failure record, `{"provider_failure": <code>}`, with `code` one of
-  `timeout`, `http_error`, `empty_response`, `refused`, `other` and no provider error text. The
+  producers' typed failure record, `{"provider_failure": <code>, "schema":
+  "setec.argument_pilot_transport_failure.v1"}`, with `code` one of `timeout`, `http_error`, `empty_response`, `refused`, `other` and no provider error text. The
   code keeps an absent response (`timeout`, `http_error`) apart from an empty one
   (`empty_response`). The parser turns that record into a candidate with every field of every
   unit in state `provider_failure`, reason `provider_failure`, and diagnostics with
-  `whole_response_failure` = `provider_failure`. The run log records, per run, whether the glue
-  wrote a failure record, so a model reply that happens to have the same shape is not mistaken
-  for one (§17). The failure record and parser are producer code that is not built yet (§14).
+  `whole_response_failure` = `provider_failure`.
+- **Who wrote the bytes is stated, never inferred.** A model can return the same bytes as a
+  failure record, `schema` key included. So the transport layer tells the parser, in a required
+  argument, whether a response arrived. Bytes that arrived are always read as a model reply: a
+  reply that copies the record is `missing_or_malformed`, with diagnostics `no_paragraph_list`.
+  The bound parse diagnostics keep that distinction, because the raw bytes alone cannot, and the
+  run log records it too. The failure record and parser are producer code that is not built yet
+  (§14).
 - **Any non-empty response is the raw response**, stored byte for byte and parsed, never
   retried. A response that is wholly unparseable (not UTF-8 JSON, not an object, or with no
   `paragraphs` list), including a model's prose refusal, gives every field
@@ -262,6 +277,11 @@ run log, and the checks are repeated under the new freeze.
   plan order). The trial labeler is the labeler with the smaller context limit (ties: the first
   entry in the protocol's labeler order). The longest work tests context fit; the pair spans the
   population's length range.
+- **Fit before any call.** Both trial works must pass the preliminary context check (§8) for the
+  trial labeler before the trial makes any call for that population. If one fails, the
+  population's trial halts. Either the map or the template is corrected (a template change needs
+  decision 9 re-approval) and the check repeated, or the owner records a no-go before the trial,
+  with no call made. The work is not truncated, and no other work or labeler is substituted.
 - Before the cohort freeze, the operator runs the template approved at decision 9 with the
   trial labeler on the trial works.
 - The operator reads the unit-level output. The owner receives a summary per population with no
@@ -286,7 +306,8 @@ run log, and the checks are repeated under the new freeze.
 2. **Decision 9** approves the rubric, adjudication rule, applicability form and prompt template,
    and answers the open items in §16.
 3. **Cleaning and segmentation** of every work (§6) and the **preliminary context check** (§8).
-4. **Instrument-fit trial** (§9); re-approval under decision 9 if any text changed.
+4. **Instrument-fit trial** (§9), only for a population whose trial works passed step 3's check
+   for the trial labeler; re-approval under decision 9 if any text changed.
 5. **Admission** (§5) for every work.
 6. **Final context check** (§8) against the approved template, the settings to be frozen and the
    admitted maps.
@@ -327,8 +348,11 @@ Per calibration spec §3.3, applied to the pilot:
 - **Algorithm:** for each population and field, a Python `random.Random` seeded with the string
   `"<base seed>:<population_id>:<field>"` draws `sample(eligible, min(n, len(eligible)))` from the
   canonical list, where `field` is `role` or `mode`. The base seed (an integer), `n` and this
-  rule are fixed in the adjudication rule before the protocol freeze; the glue records the Python
-  version it ran under. The same frozen inputs give the same sample for any operator.
+  rule are fixed in the adjudication rule before the protocol freeze, together with the Python
+  implementation and version (for example CPython 3.12) that makes the draw, because Python does
+  not promise the same `sample` result across versions. The draw runs under that version, and the
+  run log records it. The same frozen inputs under that version give the same sample for any
+  operator.
 - **Size:** `n` = 30 units per population and field (calibration spec §8 decision 3, still
   open), or every eligible unit if fewer.
 - **Record:** eligible and sampled counts per work, per field, in private custody; the label-QC
@@ -345,8 +369,14 @@ Per calibration spec §3.3, applied to the pilot:
   cohort work before the audit locks. A third model cannot be the reader. **Exposure rule:** if
   the named reader has seen unit-level labels (trial output or label runs), the owner names an
   unexposed replacement reader, who reads the whole sample; the sample is not narrowed. If no
-  unexposed reader is available, the audit is reported as not done for that population, with
-  the eligible count only.
+  unexposed reader is available, what follows depends on when that is known:
+  - **Before decision 10:** no label run starts. Decision 10 needs a named unexposed reader (§16).
+  - **After labeling starts:** the audit for each population the reader had not locked is recorded
+    as **not done**, an explicit entry in the audit answers rather than a missing file. Answers
+    already locked stand. Stage 1 accepts the entry and gives the eligible and sampled counts and
+    no rate. Adjudication, applicability and the descriptive report go ahead. The write-up says
+    that agreed units had no check in that population, and the post-labeling go or no-go (§13) on
+    it cannot be a go.
 - **Scoring:** a reader abstention or a skipped unit counts as a disagreement. Below 10 eligible
   units the report gives the count only. With six works per population no interval is reported.
 
@@ -357,11 +387,12 @@ Per owner ruling, 2026-12-15:
 - **The drafter prepares every unit** of every work, agreed or not, from the two label runs.
 - **Agreed units** (both labelers gave the same value for a field): the drafter writes the labelers'
   value and, as that field's justification, the fixed phrase
-  `both labelers agree; adjudicator concurs`. The owner does not review agreed units. The audit
-  sample (§11) is the only check on them. The ruling allows a fixed agree phrase; this wording is
-  the one the run plan proposed, and decision 9 approves it or replaces it (for example with
-  `both labelers agree; checked by audit sample`), since the owner does not actually concur unit
-  by unit.
+  `both labelers agree; accepted under the frozen adjudication rule`. The owner does not review agreed units. The audit
+  sample (§11) is the only check on them. The ruling allows a fixed agree phrase, and decision 9
+  approves this wording or replaces it. The run plan proposed `both labelers agree; adjudicator
+  concurs`, but the owner does not concur unit by unit, and a phrase that mentions the audit would
+  be false for every unit outside the sample. Which units were audited, and the result, are
+  recorded only in the audit sample and answers.
 - **Both labelers abstained on the role** (`none` from both): treated as agreed. The drafter
   records the abstention with the fixed phrase. Such units are not eligible for the audit sample,
   and the label-QC report counts them separately. This is a protocol rule, approved at decision 9.
@@ -399,9 +430,11 @@ the locked audit answers, and gives per population and field:
 - jointly assigned units, same and different values, raw agreement and Cohen's kappa (not gated);
   the 8×8 role and 4×4 mode value matrices and the 5×5 state matrices (the builder keeps
   abstention as a state, not a ninth role value);
-- for units where the labelers disagreed (different values, or a value against an abstention),
-  how the final annotation resolved them: toward A, toward B, a third value, an abstention, or
-  pending;
+- for units where the labelers disagreed, how the final annotation resolved them, in three
+  separate tables: different values, A assigned while B abstained, and A abstained while B
+  assigned. Each unit is in one table and counts once, as toward A (A's assigned value), toward B
+  (B's assigned value), another value, an abstention, or pending. In the two abstention tables a
+  final abstention counts only as an abstention, and the table says which labeler it sides with;
 - for units where one or both labelers failed (`missing_or_malformed` or `provider_failure`),
   split into one failed and both failed, how the final annotation resolved them: an assigned
   value (toward the surviving labeler's value or another), an abstention, or pending;
@@ -409,6 +442,12 @@ the locked audit answers, and gives per population and field:
 - final state counts and shares (assigned, abstention, pending);
 - per-work raw agreement, median and range;
 - the audit result (§11).
+
+**Undefined figures** are given as unavailable, never as 0 or 1, and each figure states the count
+it rests on. Raw agreement is unavailable with no jointly assigned units. Kappa is unavailable
+with none, or when chance agreement is 1 (both labelers used one and the same value throughout).
+A work with no jointly assigned units has no per-work agreement: it is left out of the median and
+range, which say how many works contributed.
 
 **Applicability.** One `setec.argument_applicability.v1` record per population, after its last
 adjudication and stage 1. The drafter applies the decision table below, proposes the
@@ -439,9 +478,20 @@ saying why; the write-up reports any departure.
 
 **Stage 2 (after the builder).** Adds measure sensitivity (calibration spec §3.2 item 4) from
 the builder's `candidate_diagnostics[].measures` and `final_measures`, for the measures the
-disposition permits; suppressed measures are listed as suppressed by disposition. Stage 1 plus
+disposition permits: per work, the value from labeler A, labeler B and the final annotation and
+the gap between the labelers; across works, the median and largest gap and the range of the final
+values. Suppressed measures are listed as suppressed by disposition. A measure undefined for a
+work is unavailable there, and the across-work figures say how many works they cover. Stage 1 plus
 stage 2 is the pilot's label-QC report. It also informs the post-labeling go or no-go on the
 instrument for each population.
+
+**Calibration thresholds, descriptively.** Calibration spec §7 has the pilot report the §3.5
+thresholds without gating on them. The write-up therefore lists, per population, each §3.5
+quantity beside its proposed value: joint coverage and each labeler's failure share for role and
+mode, audit agreement for role and mode, and the §3.5 conditions for each measure the disposition
+permits. They are worked out from stages 1 and 2; a suppressed, undefined or unaudited quantity is
+listed as unavailable. No line is marked pass or fail: §3.5 needs at least 10 works, so six works
+cannot meet it whatever the figures say.
 
 ## §14 Prerequisites
 
@@ -463,9 +513,16 @@ None of these exist today. Each is its own reviewed change; this protocol does n
    producers, the glue, the builder and both QC stages, showing:
    - a timeout and a zero-byte reply, each bound as a typed failure record, and a non-empty
      unparseable reply, with the graph still building;
+   - the same bytes given once as a failure record and once as a model reply, classified
+     differently, with the difference kept in the bound diagnostics;
+   - context evidence made for another settings artifact, with the same counts, refused;
    - a role abstention from one labeler and from both;
    - disagreements resolved toward A, toward B, to a third value, to an abstention and to
      pending, and a failed unit resolved by the owner, each counted right by stage 1;
+   - a value against an abstention, resolved to the abstention and counted once;
+   - a population with no jointly assigned role, and one where both labelers used a single value
+     throughout, with agreement and kappa unavailable where §13 says so;
+   - an audit recorded as not done, with stage 1, applicability and the report still completing;
    - an empty population with its applicability record;
    - a `B2_only` population with its role measures suppressed, and a row 2 population with every
      measure suppressed;
@@ -509,10 +566,12 @@ Decision 9 also approves these protocol choices, which go beyond the rulings:
 - the context-fit rule and its three checks, including the output allowance and the halt and
   re-freeze procedure (§8);
 - the failure-evidence convention: what counts as a transport failure, the typed failure record
-  and its codes, one retry, and no retry for any non-empty response (§8);
-- the trial selection rule (§9);
-- the audit draw (canonical order, algorithm, seed derivation by population and field), the
-  reader's materials and locking, and the exposure rule (§11);
+  and its codes, the stated origin of every response, one retry, and no retry for any non-empty
+  response (§8);
+- the trial selection rule, and no trial call before the context check passes (§9);
+- the audit draw (canonical order, algorithm, seed derivation by population and field, Python
+  version), the reader's materials and locking, the exposure rule, and what follows when no
+  unexposed reader is left (§11);
 - the treatment of units where both labelers abstained, and the routing of parser and transport
   failures to the owner (§12);
 - the two QC stages and the applicability decision table, including its cut points, the
@@ -548,10 +607,11 @@ It also needs these answers, which no ruling has settled yet:
 3. The two labeler identity and settings artifacts, showing different families and named routes.
 4. The final context check (§8) for every remaining work and both labelers, with each limit,
    prompt size and output allowance, made against the frozen template, settings and admitted
-   maps (the hashes in the context evidence match the frozen ones).
+   maps (the labeler id and the template, settings and map hashes in the context evidence match
+   the frozen ones).
 5. The instrument-fit trial notes and the go or no-go per population.
 6. The audit reader's name, a statement that the reader has seen no unit-level label for any
-   cohort work, and the fixed base seed.
+   cohort work, and the fixed base seed and Python version.
 7. Confirmation that the producers and the label-QC comparison are merged, and the synthetic
    end-to-end demonstration (§14 item 4) passed every case listed there.
 
@@ -571,10 +631,10 @@ decision 10 says when they start.
   applicability needs a disposition-independent stage before the builder runs (§13).
 - **Label-QC comparison spec:** not yet written (§14 item 2).
 - **Producer spec:** when filed, it should name this protocol's failure-evidence convention (§8)
-  as the use of `make_failure_response`, and make the failure record impossible to confuse with
-  a model reply of the same shape (for example a `schema` key the parser checks, or a parser
-  argument saying the glue wrote it). Its context-evidence artifact should carry every field §8
-  lists (template and map hashes, limit, prompt size, output allowance, answer-size estimate).
+  as the use of `make_failure_response`, and take the origin of the bytes as a required parser
+  argument (a `schema` key alone is not enough, since a model can return one). Its
+  context-evidence artifact should carry every field §8 lists (labeler id, template, settings and
+  map hashes, limit, prompt size, output allowance, answer-size estimate).
 
 ## Out of scope
 
