@@ -130,7 +130,7 @@ From the card's `do_not_use_when`, the license caveats and known confounds:
 - **Topic.** How familiar a subject is to the model can move the numbers: a niche subject may read as higher-surprise, and a much-discussed one as lower.
 - **Model, revision and tokenizer.** Values depend on all three, and comparisons across runs need the same model and revision (license). The model's training data may also contain AI-generated text (license).
 - **Short text.** Below 30 scored values, autocorrelation is undefined, and every statistic is unstable on short inputs.
-- **Comparator direction.** The `mage` setting in the variance audit retains the opposite directions for replay. The May 18 MAGE study used reversed class labels. Disregard that study's direction and threshold claims in older reports.
+- **Comparator direction.** The `mage` setting in the variance audit retains the opposite directions for replay. The May 18, 2026 MAGE study used reversed class labels. Disregard that study's direction and threshold claims in older reports.
 - **Not installed.** The surprisal tier can't run without `transformers` and `torch` plus the model weights (card).
 
 ## 7. Calibration

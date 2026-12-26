@@ -174,10 +174,11 @@ class ThresholdSpec:
     # comparator_class)`` get the per-class direction; unknown
     # classes fall back to ``direction`` (the default).
     #
-    # These overrides preserve historical settings. The MAGE import used
-    # for the 2026-05-18 direction study reversed the class labels. That
-    # study cannot validate either a direction or a cutoff. For example,
-    # the legacy surprisal_sd setting is "gt" for MAGE and "lt" for RAID.
+    # The 2026-05-18 RAID 5K study found surprisal_sd inverted under
+    # the legacy "gt" setting. RAID therefore uses "lt". Its separate
+    # judge and generator overrides are described below. The MAGE
+    # import reversed class labels. Its study cannot validate a
+    # direction or cutoff. The "gt" override remains for replay.
     direction_by_comparator: dict[str, str] | None = None
     # 1.100.0+: per-(comparator × judge × generator) direction
     # overrides. Three-level nested dict: outer keyed by

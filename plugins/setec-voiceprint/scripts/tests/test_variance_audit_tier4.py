@@ -263,6 +263,8 @@ class TestCompressionHeuristicsTier4:
 
     def test_withdrawn_mage_provenance_in_variance_output(self):
         """The old import reversed labels. Keep the legacy settings provisional."""
+        from setec.core.compression_thresholds import signals_by_status
+
         thresholds = va.classify_compression({"summary": {"n_words": 700}})["thresholds_used"]
         for signal in (
             "adjacent_cosine_mean", "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
@@ -270,6 +272,8 @@ class TestCompressionHeuristicsTier4:
             spec = va.COMPRESSION_HEURISTICS[signal]
             assert spec.status == "heuristic"
             assert spec.provenance is None
+            assert signal in signals_by_status("heuristic")
+            assert signal not in signals_by_status("empirically_oriented")
             assert thresholds[signal]["status"] == "heuristic"
             assert thresholds[signal]["provenance"] is None
             assert thresholds[signal]["provisional"] is True
@@ -278,6 +282,44 @@ class TestCompressionHeuristicsTier4:
         control = thresholds["adjacent_cosine_sd"]
         assert control["status"] == "empirically_oriented"
         assert control["provenance"] == "editlens_v1_findings_2026-05-10"
+
+    def test_withdrawn_metadata_alone_causes_no_drift(self, tmp_path):
+        """An evidence-only update preserves the measured values in old snapshots."""
+        from copy import deepcopy
+
+        from setec.surfaces import calibration_drift_monitor as drift
+
+        (tmp_path / "sample.txt").write_text(
+            "The inlet froze. By noon the ice had melted. " * 25, encoding="utf-8",
+        )
+        current = drift.take_snapshot(tmp_path, do_tier2=False)
+        old = deepcopy(current)
+        for signal in (
+            "adjacent_cosine_mean", "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
+        ):
+            spec = old["framework_constants"]["compression_heuristics"][signal]
+            assert spec["status"] == "heuristic"
+            assert spec["provenance"] is None
+            spec.update(status="empirically_oriented", provenance="withdrawn_study")
+
+        report = drift.detect_drift(snapshot=old, current=current)
+        assert report["n_signals_stable"] > 0
+        assert not report["constant_changes"]
+        assert not report["infrastructure_drift_detected"]
+        assert not report["recalibration_recommended"]
+
+    def test_redirected_variance_help_on_windows_code_page(self):
+        """A legacy Windows pipe must be able to display comparator guidance."""
+        import os
+        import subprocess
+
+        script = Path(__file__).resolve().parents[1] / "variance_audit.py"
+        result = subprocess.run(
+            [sys.executable, "-B", "-S", str(script), "--help"],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252:strict"},
+            capture_output=True, check=True, timeout=60,
+        )
+        assert "--comparator-class" in result.stdout.decode("cp1252")
 
     def test_directions_post_polarity_fix(self):
         """Post compression-polarity fix (2026-06-02): the registry
