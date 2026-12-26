@@ -61,5 +61,5 @@ characters. Long texts are slow to compare: about 2 seconds at 1,000 words, 10 a
 3,000, a minute at 8,000 and 8 minutes at the 20,000-word ceiling.
 
 Similarity below `0.15` is advisory in all registers. The scalar entity-retention
-floor below `0.90` is advisory only for `published`; it is `null` for `informal` and `unknown` and never changes the
-hard entity gate.
+floor below `0.90` is advisory only for `published`; it is `null` for `informal`
+and `unknown` and never changes the hard entity gate.
