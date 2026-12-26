@@ -1,0 +1,3 @@
+### Added
+
+**`argument_pilot_producers`: producers for the argument pilot's records.** A standard-library module that writes every record the argument descriptive-report builder reads: block maps, source reviews, cohort and protocol freezes, label runs, adjudications, applicability records and the report input. It also renders the labeling prompt, checks context fit and parses labeler replies strictly, with no repair. A run that got no reply is bound as a typed failure record, and the caller must say who wrote the bytes, so a model reply cannot be read as a provider failure or the reverse. Library only; no model is called and nothing is measured. Contract in `specs/cam-06-argument-pilot-producers.md`, guide in `references/argument-pilot-producers.md`.

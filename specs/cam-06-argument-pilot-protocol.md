@@ -22,11 +22,12 @@
 - **Record contract:** voiceprint issue #438 and the two landed Arc 2 modules,
   `setec.core.argument_annotation_contract` and `setec.core.argument_descriptive_report`. Where
   this text and those modules disagree, the modules win and this text is corrected.
-- **Code this protocol depends on that does not exist yet** (§14): the CAM-06 producer functions
-  (`cam-06-argument-pilot-producers`, drafted, not yet filed or built), which include the
+- **Code this protocol depends on** (§14): the CAM-06 producer functions
+  ([`cam-06-argument-pilot-producers.md`](cam-06-argument-pilot-producers.md)), which include the
   response parser and the transport-failure record; and the label-QC comparison (calibration
-  spec §3.2, not yet specified or built). Nothing in §10 past step 1 starts until the producers
-  land, and decision 10 is not asked until the comparison has run on the synthetic demonstration.
+  spec §3.2, [`cam-06-label-qc-comparison.md`](cam-06-label-qc-comparison.md)). Both are built. The
+  operator's private glue is not. Decision 10 is not asked until the demonstration in §14 has run
+  through that glue.
 - **Tier:** research protocol. **GPU:** no. **License decision:** N/A.
 - **Base commit:** `origin/main` at `18391c1c`.
 
@@ -256,8 +257,7 @@ run log, and the checks are repeated under the new freeze.
   argument, whether a response arrived. Bytes that arrived are always read as a model reply: a
   reply that copies the record is `missing_or_malformed`, with diagnostics `no_paragraph_list`.
   The bound parse diagnostics keep that distinction, because the raw bytes alone cannot, and the
-  run log records it too. The failure record and parser are producer code that is not built yet
-  (§14).
+  run log records it too. The failure record and parser are producer code (§14).
 - **Any non-empty response is the raw response**, stored byte for byte and parsed, never
   retried. A response that is wholly unparseable (not UTF-8 JSON, not an object, or with no
   `paragraphs` list), including a model's prose refusal, gives every field
@@ -500,7 +500,9 @@ cannot meet it whatever the figures say.
 
 ## §14 Prerequisites
 
-None of these exist today. Each is its own reviewed change; this protocol does not build them.
+Items 1 and 2 are built. For item 4, `tools/cam06_pilot_demo.py` shows every case below without the
+glue. Item 3 is the operator's to write, and the demonstration is repeated through it before
+decision 10.
 
 1. **Producers** (`cam-06-argument-pilot-producers`), merged first (§10 step 1, before
    decision 9): decision 9's rendered example and the trial render prompts with them, the trial
@@ -636,12 +638,6 @@ decision 10 says when they start.
   annotation artifacts. Item 3's "8×8 (plus abstention)" matrix is two structures in the
   builder: an 8×8 assigned-value matrix and a 5×5 state matrix. It should also say that
   applicability needs a disposition-independent stage before the builder runs (§13).
-- **Label-QC comparison spec:** not yet written (§14 item 2).
-- **Producer spec:** when filed, it should name this protocol's failure-evidence convention (§8)
-  as the use of `make_failure_response`, and take the origin of the bytes as a required parser
-  argument (a `schema` key alone is not enough, since a model can return one). Its
-  context-evidence artifact should carry every field §8 lists (labeler id, template, settings and
-  map hashes, limit, prompt size, output allowance, answer-size estimate).
 
 ## Out of scope
 
