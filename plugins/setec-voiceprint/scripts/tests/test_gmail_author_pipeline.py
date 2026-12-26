@@ -649,6 +649,39 @@ def _real_case(tmp_path: Path) -> Case:
     return case
 
 
+def _run_with_swap(case: Case, monkeypatch: pytest.MonkeyPatch, stage: str, target: Path,
+                   data: bytes, *, before_child: bool) -> None:
+    """Run one stage with `target` replaced right before or right after its child.
+
+    Neither moment can be reached from outside the facade: one falls after the
+    predecessor checks, the other before the parent hashes the child's output.
+    """
+    run = subprocess.run
+    launcher = {"03_source_acquire": "acquire_gmail_sent.py",
+                "05_near_duplicate_filter": "near_dup_dedup.py"}[stage]
+    swaps = []
+
+    def swapping(argv, **kwargs):
+        acting = Path(argv[1]).name == launcher and not {
+            "verify-approval", "verify-acquisition", "--dry-run"} & set(argv)
+        if acting and before_child:
+            swaps.append(target.write_bytes(data))
+        proc = run(argv, **kwargs)
+        if acting and not before_child:
+            swaps.append(target.write_bytes(data))
+        return proc
+
+    request = _request(case, stage, "run", _prior(case, P.STAGES.index(stage)))
+    umask = os.umask(0o077)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(P.subprocess, "run", swapping)
+            rc, envelope = P.run_request(request)
+    finally:
+        os.umask(umask)
+    assert (rc, len(swaps)) == (0, 1), envelope
+
+
 def _drive(case: Case, stage: str, action: str) -> tuple[int, dict[str, Any], list[str]]:
     """Run the facade on a real terminal; return rc, envelope, and children started.
 
@@ -698,7 +731,7 @@ def test_uncovered_predecessor_files_are_reverified_before_each_stage(tmp_path):
     def sidecar(tree: Path) -> Path:
         return sorted(tree.glob("*.meta.json"))[0]
 
-    def refuses(target: Path, stage: str, action: str, reason: str, started: list[str]) -> None:
+    def refuses(target: Path, stage: str, action: str, reason: str, last_child: str) -> None:
         original = target.read_bytes()
         if target.suffix == ".txt":
             changed = original + b"tampered\n"
@@ -714,7 +747,14 @@ def test_uncovered_predecessor_files_are_reverified_before_each_stage(tmp_path):
         target.write_bytes(changed)
         rc, envelope, children = _drive(case, stage, action)
         target.write_bytes(original)
-        assert (rc, envelope.get("reason"), children) == (3, reason, started), (stage, target.name)
+        assert (rc, envelope.get("reason"), children[-1]) == (3, reason, last_child), (stage, target.name)
+
+    def refuses_conflict_copy(stage: str, action: str) -> None:
+        copy_path = _private_file(acquired / "note (conflicted copy).txt")
+        rc, envelope, children = _drive(case, stage, action)
+        copy_path.unlink()
+        assert (rc, envelope.get("reason")) == (3, "prior verifier refused"), stage
+        assert children == ["03_source_acquire:verify", "04_manifest_validate:verify"]
 
     tampers = {
         "02_source_approval": ("01_source_smoke", smoke, (text, sidecar)),
@@ -728,21 +768,29 @@ def test_uncovered_predecessor_files_are_reverified_before_each_stage(tmp_path):
         if stage in tampers:
             owner, tree, picks = tampers[stage]
             for pick in picks:
-                refuses(pick(tree), stage, action, "prior verifier refused", [f"{owner}:verify"])
+                refuses(pick(tree), stage, action, "prior verifier refused", f"{owner}:verify")
+        if P.STAGES.index(stage) > P.STAGES.index("04_manifest_validate"):
+            refuses_conflict_copy(stage, action)
         rc, envelope, started_by_stage[stage] = _drive(case, stage, action)
         assert rc == 0, (stage, envelope)
 
     # A clean forward drive starts one child per stage plus one per re-verified
     # predecessor; re-running every predecessor's verifier took 28.
-    assert sum(map(len, started_by_stage.values())) == 13, started_by_stage
+    assert sum(map(len, started_by_stage.values())) == 18, started_by_stage
+
+    # Every owning verifier, skipped ones included, accepts the finished tree.
+    # The last three rebuild the dedup manifest and both packages and compare.
+    for stage in P.STAGES:
+        rc, envelope, _ = _drive(case, stage, "verify")
+        assert rc == 0, (stage, envelope)
 
     # Explicit verification of a stage still covers its own uncovered files.
-    for tree, stage, started in (
-        (smoke, "01_source_smoke", ["01_source_smoke:verify"]),
-        (acquired, "03_source_acquire", ["02_source_approval:verify", "03_source_acquire:verify"]),
+    for tree, stage in (
+        (smoke, "01_source_smoke"),
+        (acquired, "03_source_acquire"),
     ):
         for pick in (text, sidecar):
-            refuses(pick(tree), stage, "verify", "domain child refused", started)
+            refuses(pick(tree), stage, "verify", "domain child refused", f"{stage}:verify")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the approval prompts need a POSIX pty")
@@ -758,6 +806,41 @@ def test_date_bounded_acquisition_refuses_a_mailbox_changed_after_approval(tmp_p
     assert (rc, envelope.get("reason")) == (3, "prior verifier refused")
     assert children == ["02_source_approval:verify"]
     assert not (case.root / case.source["manifest"]).exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the approval prompts need a POSIX pty")
+def test_date_bounded_acquisition_of_a_swapped_mailbox_stops_at_the_next_stage(
+    tmp_path, monkeypatch,
+):
+    """The mailbox is replaced between the approval check and the acquisition."""
+    case = _real_case(tmp_path)
+    case.source["since"] = "2000-01-01"
+    for stage in P.STAGES[:2]:
+        assert _drive(case, stage, ACTIONS[stage])[0] == 0
+    mbox = case.root / case.source["mbox"]
+    _run_with_swap(case, monkeypatch, "03_source_acquire", mbox, mbox.read_bytes() + b"\n",
+                   before_child=True)
+    rc, envelope, children = _drive(case, "04_manifest_validate", "run")
+    assert (rc, envelope.get("reason")) == (3, "prior verifier refused")
+    assert children == ["02_source_approval:verify"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the approval prompts need a POSIX pty")
+def test_dedup_manifest_swapped_before_it_is_hashed_never_reaches_a_package(
+    tmp_path, monkeypatch,
+):
+    """The receipt then vouches for the swapped manifest; only its verifier can refuse."""
+    case = _real_case(tmp_path)
+    for stage in P.STAGES[:4]:
+        assert _drive(case, stage, ACTIONS[stage])[0] == 0
+    source = (case.root / case.source["manifest"]).read_bytes()
+    dedup = case.root / case.corpus["dedup_manifest"]
+    _run_with_swap(case, monkeypatch, "05_near_duplicate_filter", dedup, source,
+                   before_child=False)
+    rc, envelope, children = _drive(case, "06_package_smoke", "approve")
+    assert (rc, envelope.get("reason")) == (3, "prior verifier refused")
+    assert children[-1] == "05_near_duplicate_filter:verify"
+    assert not (case.root / case.corpus["package_smoke_dir"]).exists()
 
 
 @pytest.mark.parametrize("artifact, stage", [

@@ -107,19 +107,25 @@ ALLOWED = {
     "05_near_duplicate_filter": {"run", "verify"}, "06_package_smoke": {"approve", "verify"},
     "07_author_package": {"run", "verify"},
 }
-# For each acting stage, the predecessors vouching for input that no receipt hash
-# covers and the stage's own child does not re-check.  Only these re-run their
-# owning domain verifier; the rest are authenticated by receipt and recomputed
-# identities.  A stage that starts relying on other uncovered input belongs here.
+# For each acting stage, the predecessors whose owning domain verifier runs again.
+# The rest are authenticated by receipt and recomputed identities.  A receipt
+# hash shows that a file is unchanged since the parent hashed it.  It cannot show
+# that the hashed file is the one the child produced, or that nothing was added
+# beside it.  A stage that starts relying on either belongs here.
 UNCOVERED_INPUTS = {
     "02_source_approval": {"01_source_smoke"},  # smoke-tree texts and sidecars
     # The approval binds the mbox, filter files and extraction code.  Acquisition
     # skips that gate whenever the recipe sets `since` or `until`.
     "03_source_acquire": {"02_source_approval"},
-    "04_manifest_validate": {"03_source_acquire"},  # per-record files the manifest names
-    "05_near_duplicate_filter": {"03_source_acquire"},  # per-record texts
-    "06_package_smoke": {"03_source_acquire"},  # per-record texts and sidecars
-    "07_author_package": {"03_source_acquire"},  # per-record texts and sidecars
+    # 02 again: the mbox could change between that check and the acquisition.
+    # 03: the per-record files the manifest names.
+    "04_manifest_validate": {"02_source_approval", "03_source_acquire"},
+    # From here on, 03 covers the per-record texts and sidecars, and 04 the sync
+    # conflict copies that can appear beside them at any time.
+    "05_near_duplicate_filter": {"03_source_acquire", "04_manifest_validate"},
+    # 05: the dedup manifest could change before the parent hashed it.
+    "06_package_smoke": {"03_source_acquire", "04_manifest_validate", "05_near_duplicate_filter"},
+    "07_author_package": {"03_source_acquire", "04_manifest_validate"},
 }
 SOURCE_KEYS = {"adapter", "mbox", "own_addresses", "persona", "author", "register", "since",
     "until", "sent_label_token", "recipient_map", "name_map", "own_signature_lines",
