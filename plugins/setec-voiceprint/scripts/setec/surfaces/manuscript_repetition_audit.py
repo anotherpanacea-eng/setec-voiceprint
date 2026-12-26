@@ -24,7 +24,7 @@ Usage:
 Outputs a markdown dashboard with three sections: dispersed habit
 vocabulary (words flagged in many chapters), concentrated repetition
 (words flagged in one or two chapters at high ratio), and a per-chapter
-top-N list.
+top-N list. Longer manuscripts add a table for words in between.
 """
 
 from __future__ import annotations
@@ -226,6 +226,14 @@ def audit_manuscript_repetition(
 
 # ---------- Output formatting ----------
 
+def _unscored_note(result: dict[str, Any]) -> str:
+    n = result["words_before_first_chapter"]
+    return (
+        f"{n} word{'' if n == 1 else 's'} before the first heading that matches "
+        "--chapter-pattern belong to no chapter."
+    )
+
+
 def render_report(
     result: dict[str, Any],
     *,
@@ -255,6 +263,8 @@ def render_report(
     lines.append(f"**Baseline tokens:** {result['baseline_words']}")
     lines.append(f"**Total chapter words:** {result['total_target_words']}")
     lines.append(f"**Words flagged in any chapter:** {len(aggregated)}")
+    if result.get("words_before_first_chapter"):
+        lines.append(f"**Not scored:** {_unscored_note(result)}")
     lines.append("")
     if not aggregated:
         lines.append(
@@ -304,6 +314,27 @@ def render_report(
         lines.append("")
     else:
         lines.append("(No words crossed the dispersed-habit threshold.)")
+        lines.append("")
+
+    # Too many chapters for the concentrated table, too few for the dispersed one.
+    between = sorted(
+        [w for w in aggregated if 2 < w["n_chapters"] < min_dispersed_chapters],
+        key=lambda w: (w["n_chapters"], w["median_ratio"]),
+        reverse=True,
+    )
+    if between:
+        lines.append(f"## Repetition below the dispersed threshold (3-{min_dispersed_chapters - 1} chapters)")
+        lines.append("")
+        shown = between[:top_dispersed]
+        lines.append(f"Showing {len(shown)} of {len(between)}.")
+        lines.append("")
+        lines.append("| word | chapters | median ratio | peak ratio | peak chapter |")
+        lines.append("|---|---:|---:|---:|---|")
+        for w in shown:
+            lines.append(
+                f"| {w['word']} | {w['n_chapters']}/{n_chapters} | "
+                f"{w['median_ratio']} | {w['peak_ratio']} | {w['peak_chapter']} |"
+            )
         lines.append("")
 
     concentrated = sorted(
@@ -446,10 +477,15 @@ def main() -> int:
         parser.error("Provide either a manuscript file or --chapter-dir.")
 
     target_paths: set[Path] = set()
+    unscored = 0
     if args.manuscript:
         manuscript_path = Path(args.manuscript)
         text = manuscript_path.read_text(encoding="utf-8", errors="ignore")
         chapters = split_manuscript(text, args.chapter_pattern)
+        unscored = len([
+            w for w in text[:chapters[0].get("start_byte", 0)].split()
+            if any(c.isalnum() for c in w)
+        ])
         target_paths.add(manuscript_path)
     else:
         chapters = load_chapter_dir(args.chapter_dir)
@@ -479,6 +515,7 @@ def main() -> int:
     except BaselineError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    result["words_before_first_chapter"] = unscored
 
     if args.json:
         envelope = build_audit_payload(
@@ -531,10 +568,10 @@ def _claim_license(result: dict[str, Any]) -> ClaimLicense:
         additional_caveats=[
             "Skipped baseline files inflate ratios; the warnings "
             "field carries the count.",
-            "Dispersed-habit ranking uses n_chapters × median_ratio "
-            "(not mean), so a single large spike does not dominate "
-            "the dispersed list; concentrated spikes have their own "
-            "section.",
+            "Dispersed words are ranked by number of chapters; the "
+            "median ratio (not the mean) breaks ties, so a single "
+            "large spike does not dominate the dispersed list. "
+            "Concentrated spikes have their own section.",
         ],
     )
 
@@ -563,6 +600,8 @@ def build_audit_payload(
             f"{len(baseline_skipped)} baseline file(s) skipped; "
             "their tokens are absent (ratios may be inflated)."
         )
+    if result.get("words_before_first_chapter"):
+        warnings.append(_unscored_note(result))
     return build_output(
         task_surface=TASK_SURFACE,
         tool=TOOL_NAME,
