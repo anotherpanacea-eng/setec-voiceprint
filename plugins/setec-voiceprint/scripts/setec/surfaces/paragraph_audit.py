@@ -760,6 +760,7 @@ def _claim_license_block(audit: dict[str, Any]) -> str:
 _RESULTS_KEYS = (
     "n_paragraphs", "paragraph_word_counts", "length_summary",
     "rhythm_signals", "compression",
+    "opening_typology", "closing_typology", "per_paragraph",
 )
 
 
