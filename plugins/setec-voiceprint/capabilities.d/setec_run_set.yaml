@@ -45,7 +45,7 @@ entries:
   outputs:
     schema_version: '1.0'
     artifacts:
-    - run folder (run_meta.json, envelopes/<surface_id>.json, report.json, report.md)
+    - run folder (run_meta.json, run_target.json, envelopes/<surface_id>.json, report.json, report.md)
     - stdout rendered markdown (default) or --json combined envelope with tool
       setec_run_set
   compute:

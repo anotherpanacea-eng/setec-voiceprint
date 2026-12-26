@@ -491,3 +491,16 @@ def test_burrows_delta_varies_with_drift_magnitude() -> None:
         f"small drift {small_delta!r}. If they're equal (or both ≈ "
         f"sqrt(2)), the centroid-stats degeneracy has returned."
     )
+
+
+def test_explicit_periods_do_not_report_a_calendar_granularity(tmp_path) -> None:
+    baseline = Path(__file__).resolve().parents[1] / "test_data" / "federalist_oracle"
+    essays = sorted(str(p) for p in baseline.rglob("*.txt"))[:4]
+    periods = tmp_path / "periods.json"
+    periods.write_text(json.dumps({"early": essays[:2], "late": essays[2:]}), encoding="utf-8")
+    out = tmp_path / "drift.json"
+    vdt.main([
+        "--periods-json", str(periods), "--json-out", str(out),
+        "--out", str(tmp_path / "drift.md"), "--allow-public-output",
+    ])
+    assert json.loads(out.read_text(encoding="utf-8"))["results"]["granularity"] == "explicit"

@@ -9,7 +9,7 @@ entries:
   purpose: Version-aware stylometric trajectory across a chronological sequence of drafts. Runs
     variance_audit signals on each version and reports per-version metrics, adjacent-version
     deltas, the inflection point per signal, and a heuristic per-signal shape (stable_throughout,
-    gradual_drift, sudden_shift, restored_after_drift).
+    gradual_drift, sudden_shift, restored_after_drift, mixed_direction).
   use_when:
   - you have several dated versions of one piece and want to see where in the revision arc signals
     moved

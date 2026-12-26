@@ -77,6 +77,7 @@ ROOT = scripts_dir()
 from claim_license import ClaimLicense  # type: ignore
 from setec.core.manifest_core import resolve_path, validate_manifest  # type: ignore
 from output_schema import build_output  # type: ignore
+import stylometry_core  # type: ignore
 from stylometry_core import (  # type: ignore
     DEFAULT_LIMITS,
     FAMILY_WEIGHTS,
@@ -424,6 +425,14 @@ def _doc_content_hash(path: Path) -> str:
         return "sha256:unreadable"
 
 
+def _same_parser(cached_feats: dict[str, Any]) -> bool:
+    """False when spaCy was present for the cached entry and absent now, or the
+    reverse. Its part-of-speech and dependency families would then sit beside
+    documents that have none, and the periods would look further apart."""
+    was = (cached_feats.get("summary") or {}).get("spacy_available")
+    return was is None or bool(was) == bool(stylometry_core.HAS_SPACY)
+
+
 def _save_feature_cache(
     path: Path, cache: dict[str, dict[str, Any]],
 ) -> None:
@@ -544,6 +553,7 @@ def build_period_profiles(
                     prior_text_hash == current_text_hash
                     and prior_features_version
                     == VOICE_DRIFT_FEATURES_VERSION
+                    and _same_parser(cached_feats)
                 ):
                     feats = cached_feats
                     n_cache_hits_this_period += 1
@@ -1266,12 +1276,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         top_stable=args.top_stable,
     )
 
+    # --periods-json names its own periods; --period-granularity plays no part.
+    granularity = "explicit" if explicit_periods else args.period_granularity
     inputs = {
         "manifest": args.manifest,
         "baseline_dir": args.baseline_dir,
         "periods_json": args.periods_json,
         "use": args.use,
-        "period_granularity": args.period_granularity,
+        "period_granularity": granularity,
         "period_boundaries": args.period_boundaries,
         "min_docs_per_period": args.min_docs_per_period,
     }
@@ -1282,7 +1294,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "drift": drift,
         "dropped_periods": dropped,
         "inputs": inputs,
-        "granularity": args.period_granularity,
+        "granularity": granularity,
     }
 
 

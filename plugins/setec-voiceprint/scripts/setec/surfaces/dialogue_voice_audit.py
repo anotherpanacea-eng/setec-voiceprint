@@ -178,6 +178,30 @@ _TAG_VERBS = {
 # Title-case bigrams) as candidate speaker names.
 _NAME_TOKEN = r"[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?"
 
+# Capitalized words that open a sentence but never name a speaker. "She said"
+# names nobody: pooling every "She" would merge characters into one profile.
+_NOT_A_NAME = frozenset({
+    "He", "She", "They", "It", "We", "You", "Who", "Someone", "Somebody",
+    "Everyone", "Everybody", "Anyone", "Anybody", "Nobody", "One", "Another",
+    "Both", "All", "Each", "Neither", "This", "That", "These", "Those",
+    "Then", "Now", "And", "But", "So", "Or", "Yet", "When", "While", "As",
+    "If", "After", "Before", "Once", "Later", "Soon", "Still", "Again",
+    "Here", "There", "Finally", "Suddenly", "Eventually", "Instead",
+    "Meanwhile", "Perhaps", "Maybe", "Only", "Even", "Just", "Quietly",
+    "Slowly", "Softly", "Next", "Afterwards", "Afterward", "Immediately",
+})
+
+
+def _speaker_name(candidate: str) -> str | None:
+    """Drop leading non-names ("Then John" -> "John"); None when nothing is left."""
+    words = candidate.split()
+    while words and words[0] in _NOT_A_NAME:
+        words.pop(0)
+    if not words or any(w in _NOT_A_NAME for w in words):
+        return None
+    return " ".join(words)
+
+
 # Tag patterns surrounding a quote. Each captures (verb, name) or
 # (name, verb). Applied to the text immediately AFTER the close-quote
 # and immediately BEFORE the open-quote.
@@ -233,18 +257,23 @@ def _resolve_tag(before: str, after: str) -> tuple[str | None, str | None]:
 
     Prefers a tag immediately AFTER the quote (the conventional
     position), then falls back to BEFORE. Returns ``(speaker, verb)``
-    or ``(None, None)`` when no tag verb is present. Requires the verb
+    or ``(None, None)`` when no tag names a speaker ("she said" does
+    not). Requires the verb
     to be a known dialogue-tag verb so prose like `," she walked to`
     doesn't mis-attribute.
     """
     for pat in _TAG_AFTER_PATTERNS:
         mm = pat.match(after)
         if mm and mm.group("verb").lower() in _TAG_VERBS:
-            return mm.group("name").strip(), mm.group("verb").lower()
+            name = _speaker_name(mm.group("name"))
+            if name:
+                return name, mm.group("verb").lower()
     for pat in _TAG_BEFORE_PATTERNS:
         mm = pat.search(before)
         if mm and mm.group("verb").lower() in _TAG_VERBS:
-            return mm.group("name").strip(), mm.group("verb").lower()
+            name = _speaker_name(mm.group("name"))
+            if name:
+                return name, mm.group("verb").lower()
     return None, None
 
 
