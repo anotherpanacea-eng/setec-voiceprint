@@ -175,8 +175,7 @@ class ThresholdSpec:
     # classes fall back to ``direction`` (the default).
     #
     # The 2026-05-18 RAID 5K study found surprisal_sd inverted under
-    # the legacy "gt" setting. RAID therefore uses "lt". Its separate
-    # judge and generator overrides are described below. The MAGE
+    # the legacy "gt" setting. RAID therefore uses "lt". The MAGE
     # import reversed class labels. Its study cannot validate a
     # direction or cutoff. The "gt" override remains for replay.
     direction_by_comparator: dict[str, str] | None = None

@@ -3061,12 +3061,10 @@ def main() -> int:
             "at the (comparator × judge × generator) cell. Used with "
             "--comparator-class + --generator to activate the inner-"
             "most fallback layer (full path -> per-class -> spec "
-            "default). Used for the 13 RAID ``comparator_dependent`` "
-            "cells from the 2026-05-18 audit where the direction "
-            "differs by (LM-judge × generator-family). When the "
-            "inner table has no entry for this specific cell, falls "
-            "back to the per-class direction. Default None preserves "
-            "the per-class behavior unchanged."
+            "default). The 13 RAID cells identified in the 2026-05-18 "
+            "audit motivated this lookup. The shipped table has no "
+            "judge and generator entries, so the per-class or default "
+            "direction still applies."
         ),
     )
     parser.add_argument(
