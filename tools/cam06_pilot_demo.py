@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the CAM-06 pilot path end to end on made-up documents.
+"""Run the repository's CAM-06 pilot components, in order, on made-up documents.
 
     python3 tools/cam06_pilot_demo.py [--out DIR]
 
@@ -229,8 +229,8 @@ def run(statements_reader: str = "first") -> dict[str, Any]:
     all_runs = [data for pair in runs.values() for data in pair]
     sample = qc.draw_audit_sample(cohort, protocol, all_runs, artifacts,
                                   base_seed=AUDIT_SEED, sample_size=AUDIT_SIZE)
-    # The scripted reader agrees except on the first two sampled roles: one
-    # different value and one skipped unit.
+    # The first reader agrees except on two sampled roles, one different value and
+    # one skipped unit, and on one sampled mode.
     drawn = json.loads(sample)["populations"][0]
     scripts = {work_id: script(text) for work_id, _, text, _ in WORKS}
     prose = {work_id: [n["id"] for n in json.loads(block_map)["nodes"] if n["kind"] == "prose"]
@@ -240,6 +240,7 @@ def run(statements_reader: str = "first") -> dict[str, Any]:
             for column, field in enumerate(("role", "mode"))}
     if statements_reader == "first":
         read["role"][:2] = ["concession", None]
+        read["mode"][0] = "description"
     reader: dict[str, Any] = {"statements": None if statements_reader == "none" else read,
                               "briefs": None, "stopped": None}
     reader["reports"] = {field: ["none"] * json.loads(sample)["populations"][1][field]["sampled_n"]
@@ -419,7 +420,9 @@ def cases(first: dict[str, Any], second: dict[str, Any], replaced: dict[str, Any
          statements["applicability_disposition"] == "applicable_for_B1_B2" and not suppressed(statements)),
         ("the audit counts a different value and a skipped unit as disagreements",
          role["audit"] == {"status": "completed", "eligible_n": 11, "sampled_n": 8, "same_n": 6,
-                           "different_n": 1, "reader_abstained_or_skipped_n": 1, "agreement": .75}),
+                           "different_n": 1, "reader_abstained_or_skipped_n": 1, "agreement": .75}
+         and mode["audit"] == {"status": "completed", "eligible_n": 21, "sampled_n": 8, "same_n": 7,
+                               "different_n": 1, "reader_abstained_or_skipped_n": 0, "agreement": .875}),
         ("a small audit reports counts only, and a missing audit says so",
          reports["role"]["audit"]["status"] == "too_few_eligible_units"
          and reports["role"]["audit"]["agreement"] is None
