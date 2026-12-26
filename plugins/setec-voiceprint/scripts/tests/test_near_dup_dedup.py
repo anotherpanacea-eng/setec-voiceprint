@@ -325,20 +325,60 @@ def test_dedup_manifest_round_trip(tmp_path):
     assert kept_ids == ["near_dup", "distinct_a", "no_text_row"]
 
 
+def _under_common_umask(call):
+    previous = os.umask(0o022)
+    try:
+        return call()
+    finally:
+        os.umask(previous)
+
+
 @_needs_datasketch
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
-@pytest.mark.parametrize("source_mode, expected", [(0o600, 0o600), (0o640, 0o640), (0o644, 0o644)])
-def test_new_manifest_is_no_more_readable_than_its_source(tmp_path, source_mode, expected):
-    """A private Gmail manifest used to yield a world-readable one under umask 022."""
+@pytest.mark.parametrize("source_mode, expected", [(0o600, 0o600), (0o640, 0o600), (0o644, 0o644)])
+def test_new_manifest_is_owner_only_unless_its_source_is_public(tmp_path, source_mode, expected):
+    """Under umask 022 a private Gmail manifest used to yield a world-readable one.
+
+    A group-readable source must not pass its group bits on: the new file can
+    belong to a different, broader group.
+    """
     manifest, out = tmp_path / "draft.jsonl", tmp_path / "deduped.jsonl"
     manifest.write_text(json.dumps({"id": "a", "path": "a.txt"}) + "\n", encoding="utf-8")
     manifest.chmod(source_mode)
-    previous = os.umask(0o022)
-    try:
-        ndd.dedup_manifest(manifest, out_path=out)
-    finally:
-        os.umask(previous)
+    _under_common_umask(lambda: ndd.dedup_manifest(manifest, out_path=out))
     assert stat.S_IMODE(out.stat().st_mode) == expected
+
+
+@_needs_datasketch
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_source_swapped_for_a_public_file_does_not_publish_private_rows(tmp_path, monkeypatch):
+    manifest, out = tmp_path / "draft.jsonl", tmp_path / "deduped.jsonl"
+    manifest.write_text(json.dumps({"id": "private", "text": BASE}) + "\n", encoding="utf-8")
+    manifest.chmod(0o600)
+    dedup_records = ndd.dedup_records
+
+    def swap_then_dedup(*args, **kwargs):
+        public = tmp_path / "public.jsonl"
+        public.write_text(json.dumps({"id": "public"}) + "\n", encoding="utf-8")
+        public.chmod(0o644)
+        public.replace(manifest)
+        return dedup_records(*args, **kwargs)
+
+    monkeypatch.setattr(ndd, "dedup_records", swap_then_dedup)
+    _under_common_umask(lambda: ndd.dedup_manifest(manifest, out_path=out))
+    assert json.loads(out.read_text(encoding="utf-8"))["id"] == "private"
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_new_passage_report_is_owner_only(tmp_path):
+    manifest, report = tmp_path / "draft.jsonl", tmp_path / "report.json"
+    manifest.write_text(json.dumps({"id": "private-title", "text": BASE}) + "\n", encoding="utf-8")
+    argv = [str(manifest), "--passages", "--stages", "b", "--report-out", str(report), "--json"]
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        assert _under_common_umask(lambda: ndd.main(argv)) == 0
+    assert report.stat().st_size
+    assert stat.S_IMODE(report.stat().st_mode) == 0o600
 
 
 @_needs_datasketch
