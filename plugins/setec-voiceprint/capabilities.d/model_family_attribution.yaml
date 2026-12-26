@@ -24,7 +24,7 @@ entries:
     so spaCy-gated mdd is uniformly in or out, never per-doc. Stdlib / CPU; deterministic;
     no embedding model (the LUAR/style-embedding backend is M2, gated). Self-excluding
     (the target is dropped from its own family corpus); ships uncalibrated with PROVISIONAL
-    thresholds. Cites arXiv:2410.16107 (Biber-feature family separation — ~96 features
+    thresholds. Cites arXiv:2410.16107 (Biber-feature family separation — 66 features
     over large corpora, vs M1''s ~5 over operator corpora), arXiv:2309.13322 (From
     Text to Source — the attribution task), arXiv:2504.11369 (OpenTuringBench — the
     open-set / OOD framing the relative gate addresses).

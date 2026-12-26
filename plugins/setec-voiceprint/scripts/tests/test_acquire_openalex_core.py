@@ -126,6 +126,14 @@ def test_bare_doi():
     assert oc._bare_doi("") == ""
 
 
+@pytest.mark.parametrize("year, era", [
+    (2021, "pre_chatgpt"), (2022, "undated"), (2024, "undated"),
+])
+def test_year_only_work_is_labeled_only_when_the_year_fits_one_era(year, era):
+    date = oc._work_date({"publication_year": year})
+    assert oc.el.resolve_era(date, None) == era
+
+
 def test_first_author_and_date():
     work = {
         "authorships": [{"author": {"display_name": "Jane Scholar"}}],

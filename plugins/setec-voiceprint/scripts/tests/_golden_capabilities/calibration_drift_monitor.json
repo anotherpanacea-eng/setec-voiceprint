@@ -23,7 +23,7 @@
       "snapshot needs --out; check needs --snapshot"
     ],
     "optional": [
-      "optional flags --snapshot-label, --no-tier2, --include-filenames (snapshot); --relative-threshold, --exit-nonzero-on-drift, --json, --out (check) (see --help)"
+      "optional flags --no-tier2, --tier3, --include-filenames (snapshot and check); --snapshot-label (snapshot); --relative-threshold, --exit-nonzero-on-drift, --json, --out (check) (see --help)"
     ]
   },
   "outputs": {
@@ -35,7 +35,7 @@
   },
   "compute": {
     "tier": "core",
-    "cost_note": "one variance_audit pass per benchmark text; tier 2 uses spaCy unless --no-tier2",
+    "cost_note": "one variance_audit pass per benchmark text; tier 2 uses spaCy unless --no-tier2; tier 3 runs only with --tier3",
     "length_floor_words": null
   },
   "registers": [
@@ -47,7 +47,9 @@
     "python_optional": [
       "spacy",
       "nltk",
-      "scipy"
+      "scipy",
+      "sentence_transformers",
+      "sklearn"
     ]
   },
   "examples": [

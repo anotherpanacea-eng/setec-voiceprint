@@ -2,6 +2,7 @@
   "arguments": "hours.txt --judge manifest --judge-manifest fallacy_scan.json --json",
   "tool": "fallacy_scan",
   "version": "0.1.0",
+  "voiceprint_version": "2.1.0 at revision b50a2254",
   "task_surface": "argument_pattern_scan",
   "available": true,
   "results_excerpt": {
@@ -50,7 +51,7 @@
     ],
     "references": [
       "Jin, Lalwani, Vaidhya, Shen, Ding, Lyu, Sachan, Mihalcea & Schölkopf 2022, 'Logical Fallacy Detection' (arXiv:2202.13758)",
-      "Hong, Sung, et al. 2024, 'Flee the Flaw' (arXiv:2406.12402)"
+      "Robbani, Reisert, et al. 2024, 'Flee the Flaw' (arXiv:2406.12402)"
     ]
   }
 }

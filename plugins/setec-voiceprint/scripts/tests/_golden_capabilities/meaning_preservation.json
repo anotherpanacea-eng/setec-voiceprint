@@ -6,7 +6,7 @@
   "handoff": "none",
   "consumers": [],
   "family": "non-voice-structure",
-  "purpose": "Model-based meaning-preservation reads for (source, rewrite) pairs, the pair that style-transfer work reports beside every style score. Channel mis is the Mutual Implication Score (Babakov et al. 2022), a symmetric 0-1 RoBERTa-large read of whether each text implies the other, loaded at run time from s-nlp/Mutual_Implication_Score through the mutual-implication-score package; those weights are CC BY-NC-SA 4.0, are never vendored, and the license is carried in the output. Channel sbert is the cosine of sentence-transformers embeddings through the shared SETEC embedding backend (default mxbai). Reports per-pair values and per-channel mean, median, minimum and quartiles; a channel whose model cannot load is dropped with a warning and the run abstains only when none loads. Both models truncate at 512 tokens, so long pairs are warned about. No cut-off is calibrated.\n",
+  "purpose": "Model-based meaning-preservation reads for (source, rewrite) pairs, the pair that style-transfer work reports beside every style score. Channel mis is the Mutual Implication Score (Babakov et al. 2022), a symmetric 0-1 RoBERTa-large read of whether each text implies the other, loaded at run time from s-nlp/Mutual_Implication_Score through the mutual-implication-score package; those weights are CC BY-NC-SA 4.0, are never vendored, and the license is carried in the output. Channel sbert is the cosine of sentence-transformers embeddings through the shared SETEC embedding backend (default mxbai). Reports per-pair values and per-channel mean, median, minimum and quartiles; a channel whose model cannot load is dropped with a warning and the run abstains only when none loads. Both models truncate long texts (512 tokens, less for some encoders), so long pairs are warned about. No cut-off is calibrated.\n",
   "use_when": [
     "You rewrote passages (style transfer, register shift, a reviser run) and want a model read of how much meaning each rewrite kept",
     "You need a content-fidelity number to report beside a style or register score"
@@ -56,7 +56,7 @@
     }
   ],
   "references": [
-    "Large Scale Evaluation of Mutual Implication Score (Babakov et al. 2022, ACL Findings): https://aclanthology.org/2022.findings-acl.153/",
+    "A large-scale computational study of content preservation measures for text style transfer and paraphrase generation (Babakov et al. 2022, ACL SRW): https://aclanthology.org/2022.acl-srw.23/",
     "Mutual_Implication_Score weights (CC BY-NC-SA 4.0): https://huggingface.co/s-nlp/Mutual_Implication_Score"
   ]
 }

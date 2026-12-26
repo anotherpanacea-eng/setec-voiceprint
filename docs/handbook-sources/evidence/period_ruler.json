@@ -1,0 +1,38 @@
+{
+  "arguments": "--candidates ruler_candidates.jsonl --reference ruler_reference.jsonl --channels architecture --json",
+  "tool": "period_ruler",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Public-domain Federalist Nos. 70 and 10 as candidates (target years 1788 and 1787) against the other 16 Federalist samples as the dated reference, grouped by paper and blocked by author; architecture channel only",
+  "reading": "Two real papers of the period fall inside the reference noise (84% of feature readings in band against a null interval of 62% to 85%), which is the expected null result; the instrument was built for fiction scenes and the date and authenticity channels were not run.",
+  "task_surface": "period_register",
+  "available": true,
+  "results_excerpt": {
+    "period_ruler.channels.architecture.band": "within_reference_noise",
+    "period_ruler.channels.architecture.in_band_share": 0.8384615384615385,
+    "period_ruler.channels.architecture.null_in_band_share_interval_95": [
+      0.6230769230769231,
+      0.8538461538461538
+    ],
+    "period_ruler.channels.architecture.energy_band": "within_human_vs_human",
+    "period_ruler.channels.architecture.n_candidate_windows": 10,
+    "period_ruler.channels.architecture.n_reference_windows": 59
+  },
+  "warnings": [
+    "the distinct-token-ratio veto was switched off: no cut kept real windows from unseen authors under a 2.5% veto rate",
+    "2 candidate window(s) were matched on length (and dialogue) only, because their full length/dialogue/mode cell was thin"
+  ],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "This does NOT date an individual document, does NOT decide whether any passage was machine-written, and does NOT license an authorship or provenance claim. It is a validator: do not use it as a training reward or selection objective (the authenticity channel is easy to inflate by fine-tuning, per arXiv:2609.23178). Scores from a different reference corpus or instrument are not comparable to published Chronologic scores. Calibration is PROVISIONAL.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "A model-level description of how a SET of candidate passages, each written for a target year, sits against length-matched real passages from within the date window, on a date channel (W1 of percentiles from uniform) and an authenticity channel (mean percentile) and an architecture band (share of syntax-feature percentiles inside the 10-90 band of length-matched real windows, with signed displacement), each read against a pseudo-model noise floor drawn from the reference. Fidelity scores are relative to the supplied reference corpus and instruments.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "period_register"
+  }
+}

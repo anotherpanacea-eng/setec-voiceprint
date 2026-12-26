@@ -290,8 +290,8 @@ def test_feature_extraction_arithmetic():
 
 def test_feature_direction_sign():
     """A LARGER shuffled perplexity (a bigger jump) must yield strictly larger
-    ppl_diff / ppl_ratio / ppl_log_ratio / ppl_pct_change — the human-likely
-    direction. Pins the perturbation family's shared sign-inversion failure."""
+    ppl_diff / ppl_ratio / ppl_log_ratio / ppl_pct_change. Pins the arithmetic
+    sign only; the reading is pinned by the next test."""
     low = ss.extract_shuffle_features(ppl_orig=10.0, ppl_sent=11.0, ppl_word=11.0)
     high = ss.extract_shuffle_features(ppl_orig=10.0, ppl_sent=30.0, ppl_word=30.0)
     for key in ("ppl_diff", "ppl_ratio", "ppl_log_ratio", "ppl_pct_change"):
@@ -303,6 +303,37 @@ def test_feature_direction_sign():
     assert none["ppl_log_ratio"] == 0.0
     assert none["ppl_pct_change"] == 0.0
     assert low["ppl_diff"] > 0.0
+
+
+def test_printed_direction_is_machine_text():
+    """REGRESSION: the audit told readers a larger jump looks human, the reverse
+    of what La Cava & Tagarelli report (arXiv:2604.25860, Section 5.1)."""
+    results = ss.audit(
+        "x", backend=StubBackend(), injected_perplexities=(2.0, 3.0, 4.0),
+    )
+    env = ss.compose_envelope(
+        target_path=Path("/tmp/x.txt"), target_words=300, results=results,
+    )
+    licenses = env["claim_license"]["licenses"]
+    assert "signal for machine-generated text" in licenses
+    assert "signal for human" not in licenses
+    report = ss.render_markdown(env)
+    assert "larger relative jump for machine text than for human text" in report
+    assert "more human-like" not in report
+
+
+def test_output_separates_paper_result_from_setec_adaptation():
+    """The paper scores one paragraph-preserving shuffle. This audit averages two
+    passage-wide shuffles, so the paper's result must not read as its validation."""
+    results = ss.audit(
+        "x", backend=StubBackend(), injected_perplexities=(2.0, 3.0, 4.0),
+    )
+    env = ss.compose_envelope(
+        target_path=Path("/tmp/x.txt"), target_words=300, results=results,
+    )
+    for text in (env["claim_license"]["licenses"], ss.render_markdown(env).split("## Claim license")[0]):
+        assert "inside each paragraph" in text
+        assert "that adaptation is unvalidated" in text
 
 
 # ============================================================
@@ -413,7 +444,7 @@ def test_claim_license_refuses_verdict():
     dnl = cl["does_not_license"].lower()
     assert "verdict" in dnl
     assert "threshold" in dnl
-    # References cite the (provisional) Luminol arXiv id + the DetectGPT fallback.
+    # References cite the Luminol arXiv id and DetectGPT, the paradigm it extends.
     refs = " ".join(cl["references"])
     assert "2604.25860" in refs
     assert "DetectGPT" in refs or "2301.11305" in refs
@@ -432,7 +463,8 @@ def test_claim_license_esl_failure_mode():
 
 def test_claim_license_does_not_assert_paper_fpr():
     """The paper's news-domain 0.001 FPR must NOT be carried as fact in the
-    licenses block (it is UNVERIFIED). It may only be named as not-carried."""
+    licenses block (it is the paper's own benchmark, not a SETEC result). It may
+    only be named as not-carried."""
     results = ss.audit(
         "x", backend=StubBackend(), injected_perplexities=(2.0, 3.0, 4.0),
     )

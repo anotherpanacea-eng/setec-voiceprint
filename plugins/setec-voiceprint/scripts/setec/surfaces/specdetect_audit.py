@@ -16,10 +16,11 @@ gate, and the no-verdict / orthogonality / stdlib-import posture guards).
 
 Two reads
 ---------
-* **SpecDetect** — Yang et al., *SpecDetect: Spectral Analysis for Robust and
-  Efficient Zero-Shot Detection of LLM-Generated Text* (arXiv:2508.11343). A
-  real-input DFT of the (mean-removed) log-probability sequence; machine text
-  concentrates spectral energy differently from human text. Read off as
+* **SpecDetect** — Luo et al., *SpecDetect: Simple, Fast, and Training-Free
+  Detection of LLM-Generated Text via Spectral Analysis* (arXiv:2508.11343). A
+  real-input DFT of the (mean-removed) log-probability sequence. The paper's
+  detector uses the DFT total energy, which this surface does NOT report; the
+  descriptors below are our own reads of the same spectrum. Read off as
   spectral descriptors: centroid, low-frequency energy fraction, flatness,
   peak bin (+ its normalized magnitude), and the human-readable
   ``dominant_period_tokens``.
@@ -141,11 +142,13 @@ PROVISIONAL_BAND_THRESHOLDS: dict[str, dict[str, float]] = {
 DEFAULT_LICENSES = (
     "Reports spectral (DFT) descriptors of the per-token log-probability "
     "sequence of the target under a single scoring causal LM (SpecDetect, "
-    "Yang et al., arXiv:2508.11343): the spectral centroid, low-frequency "
+    "Luo et al., arXiv:2508.11343): the spectral centroid, low-frequency "
     "energy fraction, spectral flatness, peak frequency bin (+ its normalized "
     "magnitude), and the dominant period in tokens. These are a measurement of "
     "the sequential/spectral structure of the predictability signal — the "
-    "shape over time of how surprise rises and falls. The descriptors are a "
+    "shape over time of how surprise rises and falls. The paper's own "
+    "detection feature, DFT total energy, is not reported here. The "
+    "descriptors are a "
     "numeric measurement against the chosen model M; they are not a verdict. "
     "The read is orthogonal to Binoculars' cross-perplexity ratio, "
     "Fast-DetectGPT curvature, and the DivEye surprisal moments "
@@ -181,6 +184,7 @@ DEFAULT_DOES_NOT_LICENSE = (
 
 
 from setec.core.textprims import _WORD_RE
+from setec.core.hermetic import stub_active
 
 
 from setec.core.textprims import count_words_alpha_lower as count_words
@@ -693,8 +697,8 @@ def compose_envelope(
         },
         additional_caveats=caveats,
         references=[
-            "Yang et al. 2025, 'SpecDetect: Spectral Analysis for Robust and "
-            "Efficient Zero-Shot Detection of LLM-Generated Text' "
+            "Luo et al. 2025, 'SpecDetect: Simple, Fast, and Training-Free "
+            "Detection of LLM-Generated Text via Spectral Analysis' "
             "(arXiv:2508.11343)",
             "Xu et al. 2024, 'Training-free LLM-generated Text Detection by "
             "Mining Token Probability Sequences (Lastde / Lastde++)' "
@@ -808,7 +812,7 @@ def render_markdown(envelope: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "SpecDetect spectral audit (Yang et al. 2025) — Surface-5 "
+            "SpecDetect spectral audit (Luo et al. 2025) — Surface-5 "
             "discrimination evidence, uncalibrated, non-verdict."
         )
     )
@@ -866,6 +870,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     target_words = count_words(target_text)
+
+    # Under setec_hermetic_backend=stub, refuse before the torch probe below, on
+    # the existing backend-construction error line and exit code.
+    if stub_active():
+        from surprisal_backend import HERMETIC_REFUSAL  # type: ignore
+        print(
+            f"error: backend construction failed ({args.model}): "
+            f"{HERMETIC_REFUSAL}",
+            file=sys.stderr,
+        )
+        return 3
 
     # Fail cleanly when the surprisal tier (torch) is absent — a clean install
     # hint, no traceback (the fast_detect_curvature main() precedent). The real

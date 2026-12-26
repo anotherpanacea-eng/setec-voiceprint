@@ -1,0 +1,71 @@
+{
+  "arguments": "first.txt --inputs-json pair.json --json",
+  "tool": "embedding_attribution",
+  "version": "0.1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Paragraph windows 1 and 12 of public-domain Federalist No. 70, with the LuAR cosine 0.959613 stored from the earlier measured run (built as in the cosine replay)",
+  "demonstration": "Injected inputs: the cosine is replayed from a stored LuAR run, not computed here, and no attribution model was fitted.",
+  "reading": "The two windows share a high stored cosine while function-word ratio and dependency distance diverge; with no fitted model the tool attributes nothing numerically and the coverage band stays indeterminate.",
+  "task_surface": "embedding_attribution",
+  "available": true,
+  "results_excerpt": {
+    "luar_cosine": 0.959613,
+    "inputs_source": "injected",
+    "coverage_band": "indeterminate",
+    "divergent_features": [
+      "function_word_ratio",
+      "mean_dependency_distance"
+    ],
+    "named_feature_comparison.3": {
+      "feature": "function_word_ratio",
+      "target_value": 0.5135135135135135,
+      "comparison_value": 0.5805084745762712,
+      "feature_similarity": 0.3301,
+      "agreement": "diverges"
+    },
+    "decomposition.fit_provenance.fit_source": "unfit"
+  },
+  "warnings": [
+    "inputs_source is `injected` (precomputed --inputs-json): this run carries no text, rides no privacy gate, and is NOT a production interpretation.",
+    "An ATTRIBUTION for human review, not a verdict. The DEFAULT view is the side-by-side + per-feature agreement; the numeric explained_fraction is surfaced as calibrated only when calibration_status warrants it (ships `uncalibrated`). The residual is a COVERAGE quantity (the part the named lens does not capture), NOT a measure of authenticity / AI-ness and NOT a suspicion score. The named feature set is a chosen lens, not ground truth. Inherits authorship_embedding's no-author/no-AI refusals. Consciously extends spec 27 Open-Q1 (ships the withheld explained_fraction, reconciled by the calibration-gate + side-by-side-default)."
+  ],
+  "claim_license": {
+    "task_surface": "embedding_attribution",
+    "licenses": "A faithful decomposition of the authorship_embedding LUAR cosine (from voice_fingerprint) into named interpretable-feature contributions (Latent-Space Interpretation, arXiv:2409.07072) and an interpretable residual (Residualized Similarity, arXiv:2510.05362). Reports, per named feature, its signed contribution to the modeled similarity and whether the pair reads as shared/divergent on it; and the explained vs residual split of the cosine with explicit fit provenance. The DEFAULT/headline view is the side-by-side + per-feature agreement; the numeric explained_fraction is carried but surfaced as calibrated only when calibration_status warrants it. An interpretation aid that makes the opaque cosine inspectable; the embedding and feature values are sourced from existing audits (read results.provenance).",
+    "does_not_license": "Does NOT license any same-author / different-author / AI-generated or human-written determination — it inherits and re-states authorship_embedding's refusals and adds none. The residual does not measure authenticity or AI-ness and is not a suspicion score: the residual and the `largely-unnamed` band are an inspection pointer (the neural signal does work the named lens does not capture, inspect it on its own terms), never a verdict. A negative signed contribution means the named feature reads as divergent for this pair, NOT 'less likely same author'. The named feature set is a chosen lens, not ground truth. There is no threshold; the operator reads the decomposition. The numeric explained/residual fraction is honest about its fit provenance but is NOT a shipped per-pair operating point — it is surfaced as calibrated only when calibration_status warrants it (ships `uncalibrated`). An inputs_source `injected` run (precomputed --inputs-json) is NOT a production interpretation — it carries no text and rides no privacy gate. This consciously extends spec 27 Open-Q1: it ships the explained_fraction the side-by-side withheld, reconciled by the calibration-gate + side-by-side-default (the number is honest, the framing forbids reading it as a verdict).",
+    "comparison_set": {
+      "embedding": "LUAR cosine via voice_fingerprint (authorship_embedding)",
+      "named_features": [
+        "burstiness_B",
+        "mattr",
+        "mtld",
+        "function_word_ratio",
+        "mean_dependency_distance"
+      ],
+      "inputs_source": "injected",
+      "fit_source": "unfit"
+    },
+    "length_range_words": [
+      0,
+      100000
+    ],
+    "register_match": [
+      "register-general (the named scales are provisional)"
+    ],
+    "language_match": [],
+    "fpr_target": null,
+    "confidence_interval_95": null,
+    "additional_caveats": [
+      "inputs_source is `injected` (precomputed --inputs-json): this run carries no text, rides no privacy gate, and is NOT a production interpretation.",
+      "An ATTRIBUTION for human review, not a verdict. The DEFAULT view is the side-by-side + per-feature agreement; the numeric explained_fraction is surfaced as calibrated only when calibration_status warrants it (ships `uncalibrated`). The residual is a COVERAGE quantity (the part the named lens does not capture), NOT a measure of authenticity / AI-ness and NOT a suspicion score. The named feature set is a chosen lens, not ground truth. Inherits authorship_embedding's no-author/no-AI refusals. Consciously extends spec 27 Open-Q1 (ships the withheld explained_fraction, reconciled by the calibration-gate + side-by-side-default)."
+    ],
+    "references": [
+      "Alshomary, Ri, Apidianaki, Patel, Muresan & McKeown 2024, 'Latent Space Interpretation for Stylistic Analysis and Explainable Authorship Attribution' (arXiv:2409.07072, IARPA HIATUS / AUTHOR consortium)",
+      "Zeng, Alipoormolabashi, Mun, Dey, Soni, Balasubramanian, Rambow & Schwartz 2025, 'Residualized Similarity for Faithfully Explainable Authorship Verification' (arXiv:2510.05362, EMNLP 2025 Findings)",
+      "Rivera-Soto et al. 2021, LUAR (EMNLP 2021, rrivera1849/LUAR-MUD)",
+      "specs/02 (voice_fingerprint / authorship_embedding)",
+      "specs/27-embedding-explanation.md (cosine_explanation)",
+      "spec: explainable-embedding-attribution"
+    ]
+  }
+}

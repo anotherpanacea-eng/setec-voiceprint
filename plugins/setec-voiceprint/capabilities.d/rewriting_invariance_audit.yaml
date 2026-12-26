@@ -9,18 +9,19 @@ entries:
   purpose: 'Raidar-style rewriting-invariance discrimination evidence: prompt an LLM
     to "rewrite to improve clarity," then measure how much it changed the text (edit-distance
     / token-overlap) averaged over N trials. Low change ⇒ more AI-like, high ⇒ more
-    human-like. A paraphrase-robust axis orthogonal to perplexity. Uncalibrated: emits
+    human-like. The paper reports it robust to prompts written to evade it. It does
+    not read perplexity. Uncalibrated: emits
     the distance + provenance only (no band, no verdict); strongly dependent on the
     judge model + exact prompt (both pinned in provenance). Clean-room implementation
     of the published idea (Mao et al., ICLR 2024) — no Raidar repo code/data vendored.
 
     '
   use_when:
-  - You want a discrimination signal that survives paraphrase attacks on perplexity
-    detectors
+  - You want a discrimination signal that does not depend on perplexity (the paper reports
+    robustness to prompts written to evade it; paraphrase robustness is untested here)
   - You have an operator-supplied LLM (API key or local instruct model) to do the
     rewriting
-  - You're stacking signals and want an axis orthogonal to surprisal / Binoculars
+  - You're stacking signals and want one that does not read surprisal, unlike Binoculars
   do_not_use_when:
   - You want an AI/human verdict (this surface is uncalibrated and ships no threshold)
   - You cannot pin a single judge model + prompt (the distance is meaningless without

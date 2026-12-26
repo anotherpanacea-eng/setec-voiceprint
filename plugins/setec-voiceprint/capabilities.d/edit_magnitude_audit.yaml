@@ -13,8 +13,9 @@ entries:
     band); a calibrated model is operator-supplied via --model and applies only to
     the corpus it was calibrated on. The claim-license refuses an absolute %-AI /
     dosage claim, cross-corpus generalization, and per-sentence localization, and
-    states the OOD-collapse caveat (degree estimation works in-distribution, collapses
-    toward binary out-of-distribution).
+    states the out-of-distribution caveat (read the score only within the calibration
+    corpus; Saha & Feizi 2025 found that existing detectors struggle to tell degrees
+    of AI involvement apart).
 
     '
   use_when:

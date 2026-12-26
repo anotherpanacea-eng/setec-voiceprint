@@ -205,6 +205,34 @@ def test_validate_result_drops_span_with_mismatched_quote():
     assert any("quote does not match" in w for w in warns)
 
 
+@pytest.mark.parametrize("query, kept", [
+    ("the river runs", [{"side": "query", "start": 4, "end": 9, "quote": "river"}]),
+    ("the river meets a river", []),  # which one was meant is not known
+])
+def test_validate_result_corrects_offset_of_a_quote_found_once(query, kept):
+    span = {"side": "query", "start": 0, "end": 5, "quote": "river"}
+    res = vv.VerifierResult(band="consistent", feature_judgements=_full_features(spans=[span]),
+                            rationale="", judge_identity={})
+    cleaned, warns = vv.validate_result(res, query=query, reference="ref")
+    assert all(fj["spans"] == kept for fj in cleaned.feature_judgements.values())
+    assert any("span" in w for w in warns)
+    assert not any("hallucinated" in w for w in warns)
+
+
+def test_api_answer_without_a_band_is_a_refusal(tmp_path, monkeypatch, capsys):
+    from setec.core import judge_backends as jb
+    monkeypatch.setattr(jb, "_HOST_JUDGE_OVERRIDE",
+                        lambda *a, **k: json.dumps({"feature_judgements": {}, "rationale": "r"}))
+    q, r = tmp_path / "q.txt", tmp_path / "r.txt"
+    q.write_text("The river runs past the mill.", encoding="utf-8")
+    r.write_text("The mill stands by the river.", encoding="utf-8")
+    assert vv.main(["--query", str(q), "--reference", str(r),
+                    "--judge", "agent_host", "--json"]) == 3
+    env = json.loads(capsys.readouterr().out)
+    assert env["available"] is False
+    assert "band" in env["reason"]
+
+
 def test_validate_result_keeps_valid_span_and_fills_quote():
     query = "Hello world."
     span = {"side": "query", "start": 0, "end": 5}  # no quote — filled from offsets

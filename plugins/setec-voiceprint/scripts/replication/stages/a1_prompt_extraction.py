@@ -48,6 +48,7 @@ from manifest_format import (  # type: ignore  # noqa: E402
     utc_now, write_jsonl,
 )
 from narrative_judge import JudgeError  # type: ignore  # noqa: E402
+from setec.core.hermetic import disabled_message, stub_active  # noqa: E402
 
 SCRIPT_VERSION = "0.1.0"
 
@@ -109,8 +110,13 @@ def _build_mock_call():
 
 
 def _build_api_call(args):
-    """Lazy-import the SDK only when needed."""
+    """Lazy-import the SDK only when needed.
+
+    Under setec_hermetic_backend=stub it refuses with ``JudgeError`` before any SDK
+    import."""
     kind = args.judge
+    if stub_active():
+        raise JudgeError(disabled_message(f"the {kind} prompt-extraction judge"))
     model = args.judge_model
     if not model:
         raise ValueError(f"--judge-model is required for {kind}")
@@ -243,7 +249,15 @@ def main(argv: list[str] | None = None) -> int:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     template = load_prompt_template()
-    runner = build_a1_judge(args)
+    try:
+        runner = build_a1_judge(args)
+    except JudgeError as exc:
+        # Only the hermetic refusal exits cleanly here, before any story is read;
+        # any other construction failure propagates.
+        if not stub_active():
+            raise
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
     rows_out: list[PromptRow] = []
     counts = {"ok": 0, "judge_error": 0, "skipped": 0}

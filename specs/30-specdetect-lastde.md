@@ -39,8 +39,8 @@ both-goldens registration discipline (`_golden_capabilities.json` count + `_gold
 Two zero-shot detectors that read the **same per-token sequence** SETEC already computes,
 through two lenses the existing moments (mean / SD / ACF / skew / kurtosis) don't:
 
-- **SpecDetect** — Yang et al., *SpecDetect: Spectral Analysis for Robust and Efficient
-  Zero-Shot Detection of LLM-Generated Text* ([arXiv:2508.11343](https://arxiv.org/abs/2508.11343)).
+- **SpecDetect** — Luo et al., *SpecDetect: Simple, Fast, and Training-Free
+  Detection of LLM-Generated Text via Spectral Analysis* ([arXiv:2508.11343](https://arxiv.org/abs/2508.11343)).
   A **DFT** (discrete Fourier transform) of the log-probability sequence: machine text
   concentrates spectral energy differently from human text (periodic / low-frequency
   structure in the predictability signal), read off the magnitude spectrum.
@@ -472,7 +472,7 @@ refactor.
 
 ## arXiv roots (cite in the PR body + the `changelog.d/` fragment, not only here)
 
-- **SpecDetect:** Yang et al., *SpecDetect: Spectral Analysis for Robust and Efficient
-  Zero-Shot Detection of LLM-Generated Text* — [arXiv:2508.11343](https://arxiv.org/abs/2508.11343).
+- **SpecDetect:** Luo et al., *SpecDetect: Simple, Fast, and Training-Free
+  Detection of LLM-Generated Text via Spectral Analysis* — [arXiv:2508.11343](https://arxiv.org/abs/2508.11343).
 - **Lastde / Lastde++:** Xu et al., *Training-free LLM-generated Text Detection by Mining Token
   Probability Sequences* — [arXiv:2410.06072](https://arxiv.org/abs/2410.06072).

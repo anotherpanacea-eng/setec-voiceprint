@@ -61,4 +61,4 @@ entries:
       --report-threshold 0.85 --json
   references:
   - specs/28-cross-doc-originality.md
-  - 'QUDsim — Quantifying Discourse Template Reuse in LLM-generated text (arXiv:2504.09373): https://arxiv.org/abs/2504.09373'
+  - 'QUDsim: Quantifying Discourse Similarities in LLM-Generated Text (arXiv:2504.09373): https://arxiv.org/abs/2504.09373'

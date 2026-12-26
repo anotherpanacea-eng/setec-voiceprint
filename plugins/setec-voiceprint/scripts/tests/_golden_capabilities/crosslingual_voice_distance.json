@@ -6,7 +6,7 @@
   "handoff": "experimental",
   "consumers": [],
   "family": "voice-coherence",
-  "purpose": "A language-agnostic, parser-free stylometric distance between a target and a baseline corpus \u2014 character n-grams, punctuation profile, token-/sentence- length distributions, and script statistics. No spaCy, no English assumption; runs on any Unicode script with zero model dependencies. Honest about its ceiling: language-agnostic, NOT language-aware (no morphology, no function-word list), so it refuses morphology-dependent voice claims and refuses cross-language comparison (the --lang tag is provenance).\n",
+  "purpose": "A language-agnostic, parser-free stylometric distance between a target and a baseline corpus over character n-grams. Punctuation, token-/sentence-length and script profiles of each side are reported beside the distance and do not enter it. No spaCy, no English assumption; runs on any Unicode script with zero model dependencies. Honest about its ceiling: language-agnostic, NOT language-aware (no morphology, no function-word list), so it refuses morphology-dependent voice claims and refuses cross-language comparison (the --lang tag is provenance).\n",
   "use_when": [
     "You want a voice distance for non-English prose, or any language without an English parser",
     "You have a register-matched, same-language baseline corpus and a target in the same language",

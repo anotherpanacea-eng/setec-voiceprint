@@ -33,7 +33,7 @@ Two modes:
 
 If --original-text and --revised-text are supplied alongside an
 idiolect packet, the script also checks preservation-list survival
-in the revised text (case-insensitive substring search).
+in the revised text (case-insensitive whole-phrase search).
 
 Usage:
 
@@ -72,6 +72,7 @@ ROOT = scripts_dir()
 from claim_license import ClaimLicense, from_legacy  # type: ignore
 from output_schema import build_output  # type: ignore
 from setec.core.compression_thresholds import COMPRESSION_HEURISTICS  # type: ignore
+from setec.core.phrase_survival import preservation_phrases, split_by_survival  # type: ignore
 
 
 TASK_SURFACE = "craft_restoration"
@@ -557,22 +558,16 @@ def detect_gaming(
 def check_preservation(
     revised_text: str, preservation_list: Sequence[str],
 ) -> dict[str, Any]:
-    """Case-insensitive substring search for each preservation phrase
-    in the revised text. Returns a dict reporting survival rate +
-    missing phrases. Caps the missing-phrase list at 30 entries to
-    keep the report bounded."""
+    """Case-insensitive whole-phrase search for each preservation phrase
+    in the revised text: "men" does not survive because "government"
+    contains it. Punctuation and line breaks between words are ignored.
+    Returns a dict reporting survival rate + missing phrases. Caps the
+    missing-phrase list at 30 entries to keep the report bounded."""
     if not preservation_list:
         return {"checked": False, "reason": "no preservation list supplied"}
-    revised_lower = revised_text.lower()
-    survived: list[str] = []
-    missing: list[str] = []
-    for phrase in preservation_list:
-        if not isinstance(phrase, str):
-            continue
-        if phrase.lower() in revised_lower:
-            survived.append(phrase)
-        else:
-            missing.append(phrase)
+    survived, missing = split_by_survival(
+        [p for p in preservation_list if isinstance(p, str)], revised_text,
+    )
     n_total = len(survived) + len(missing)
     return {
         "checked": True,
@@ -790,7 +785,12 @@ def render_markdown(
             )
         lines.append("")
 
-    if preservation_check and preservation_check.get("checked"):
+    if preservation_check and not preservation_check.get("checked"):
+        lines.append("## Idiolect preservation list")
+        lines.append("")
+        lines.append(f"- Not checked: {preservation_check.get('reason')}.")
+        lines.append("")
+    elif preservation_check:
         lines.append("## Idiolect preservation list")
         lines.append("")
         rate = preservation_check["survival_rate"]
@@ -939,18 +939,26 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     # JSON when supplied; fall back to the packet's preview.
     if before_idiolect:
         pl = before_idiolect.get("preservation_list") or before_idiolect.get("preserve") or []
-        if isinstance(pl, list):
-            preservation_list = [s for s in pl if isinstance(s, str)]
+        preservation_list = preservation_phrases(pl)
     elif packet:
         for p in packet.get("packets", []):
             if p.get("id") == "idiolect_preservation":
                 ev = p.get("evidence") or {}
                 preview = ev.get("phrases_preview") or []
-                if isinstance(preview, list):
-                    preservation_list = [s for s in preview if isinstance(s, str)]
+                preservation_list = preservation_phrases(preview)
                 break
-    if revised_text and preservation_list:
+    if revised_text is not None and preservation_list:
         preservation_check = check_preservation(revised_text, preservation_list)
+    elif before_idiolect:
+        # Asked for but not possible: say why instead of returning null.
+        preservation_check = {
+            "checked": False,
+            "reason": (
+                "the idiolect report has no readable preservation-list phrases"
+                if not preservation_list
+                else "--revised-text was not supplied"
+            ),
+        }
 
     # Diff-only mode (always computed; surfaced in the report when the
     # packet is absent OR --include-diff is set).

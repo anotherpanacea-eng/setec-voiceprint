@@ -1,0 +1,78 @@
+{
+  "arguments": "--pairs meaning_pairs.jsonl --channels sbert --device cuda --json",
+  "tool": "meaning_preservation",
+  "version": "1.0",
+  "voiceprint_version": "2.1.0",
+  "inputs": "Two passages from the public-domain Federalist No. 70 with five rewrites made for this example, embedded with mxbai-embed-large-v1 (Apache-2.0, cached revision b33106f585b9) on a GPU; the mutual-implication channel was not run because its weights are licensed for non-commercial use only",
+  "reading": "The rewrite that reversed the meaning scored higher (0.93) than the faithful paraphrase (0.90). Changing the numbers (two ways to five, two magistrates to ten), or dropping the second way, scored higher still (0.95 and 0.94). Only the unrelated text stood out (0.37). A high cosine is no evidence that a rewrite kept the facts.",
+  "task_surface": "craft_restoration",
+  "available": true,
+  "results_excerpt": {
+    "meaning_preservation.n_pairs": 5,
+    "meaning_preservation.per_pair": [
+      {
+        "id": "paraphrase",
+        "length_ratio": 0.9487179487179487,
+        "rewrite_words": 37,
+        "sbert_cosine": 0.8967107800316088,
+        "source_words": 39
+      },
+      {
+        "id": "negation_flip",
+        "length_ratio": 1.0769230769230769,
+        "rewrite_words": 42,
+        "sbert_cosine": 0.926093684526816,
+        "source_words": 39
+      },
+      {
+        "id": "quantity_change",
+        "length_ratio": 1.0,
+        "rewrite_words": 51,
+        "sbert_cosine": 0.9451320551249552,
+        "source_words": 51
+      },
+      {
+        "id": "dropped_clause",
+        "length_ratio": 0.37254901960784315,
+        "rewrite_words": 19,
+        "sbert_cosine": 0.937402593306874,
+        "source_words": 51
+      },
+      {
+        "id": "different_subject",
+        "length_ratio": 0.7435897435897436,
+        "rewrite_words": 29,
+        "sbert_cosine": 0.3722736959836375,
+        "source_words": 39
+      }
+    ],
+    "meaning_preservation.channels": {
+      "sbert_cosine": {
+        "mean": 0.8155225617947783,
+        "median": 0.926093684526816,
+        "min": 0.3722736959836375,
+        "n": 5,
+        "quartiles": [
+          0.8967107800316088,
+          0.926093684526816,
+          0.937402593306874
+        ]
+      }
+    },
+    "meaning_preservation.calibration_status": "provisional"
+  },
+  "warnings": [],
+  "claim_license": {
+    "additional_caveats": [],
+    "comparison_set": {},
+    "confidence_interval_95": null,
+    "does_not_license": "This does NOT say a rewrite is good or bad, faithful in every detail, or fit to publish: both models miss small factual changes, negation and named-entity swaps (use semantic_preservation_check for those), and both truncate at 512 tokens. No cut-off is calibrated; calibration is PROVISIONAL.",
+    "fpr_target": null,
+    "language_match": [],
+    "length_range_words": null,
+    "licenses": "Per-pair Mutual Implication Score and sentence-embedding cosine between a source and its rewrite, with per-channel summaries, as a read of how much meaning the rewrite kept.",
+    "references": [],
+    "register_match": [],
+    "task_surface": "craft_restoration"
+  }
+}

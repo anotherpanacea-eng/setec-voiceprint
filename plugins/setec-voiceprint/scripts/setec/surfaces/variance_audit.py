@@ -66,6 +66,7 @@ from preprocessing import (
 )
 from setec.core.textprims import FUNCTION_WORDS  # type: ignore
 from setec.core import dependency_primitives as _dependency_primitives
+from setec.core.hermetic import stub_active
 from setec.core.compression_thresholds import (  # noqa: F401 -- re-exported
     COMPRESSION_HEURISTICS,
     POS_BIGRAM_KL_HEURISTIC,
@@ -101,12 +102,7 @@ except ImportError:
 HAS_SPACY = _dependency_primitives.HAS_SPACY
 _NLP = _dependency_primitives._NLP
 
-try:
-    from sentence_transformers import SentenceTransformer  # type: ignore
-    _ST_MODEL = None
-    HAS_ST = True
-except ImportError:
-    HAS_ST = False
+_ST_MODEL = None
 
 try:
     from sklearn.feature_extraction.text import TfidfVectorizer  # type: ignore
@@ -491,12 +487,26 @@ def _get_embedding_backend(
     return backend
 
 
+def _st_available() -> bool:
+    """Whether the legacy MiniLM path is usable. Probed when Tier 3 runs, so importing
+    this module loads no model library. Under setec_hermetic_backend=stub it is false,
+    and every Tier 3 field equals a run without sentence-transformers."""
+    if stub_active():
+        return False
+    try:
+        import sentence_transformers  # type: ignore  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _get_st_model():
     global _ST_MODEL
+    # Checked before the module cache, so a cached model is not reused under the mode.
+    if not _st_available():
+        return None
     if _ST_MODEL is not None:
         return _ST_MODEL
-    if not HAS_ST:
-        return None
     try:
         from sentence_transformers import SentenceTransformer
         _ST_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
@@ -583,7 +593,7 @@ def adjacent_sentence_cosine(  # noqa: PLR0913
     # compat with operators who haven't migrated to --embedding-model
     # and any prior cached survey JSON that pins the "all-MiniLM-L6-v2"
     # method string.
-    model = _get_st_model() if HAS_ST else None
+    model = _get_st_model()
     if model is not None:
         try:
             import numpy as np  # type: ignore
@@ -1138,8 +1148,9 @@ def audit_text(
             "mdd": mdd_stats(text) if HAS_SPACY else None,
         }
     if do_tier3:
+        tier3_available = HAS_SKLEARN or _st_available()
         out["tier3"] = {
-            "available": HAS_ST or HAS_SKLEARN,
+            "available": tier3_available,
             "adjacent_cosine": (
                 adjacent_sentence_cosine(
                     sentences,
@@ -1148,7 +1159,7 @@ def audit_text(
                     embedding_dtype=embedding_dtype,
                     embedding_device=embedding_device,
                 )
-                if (HAS_ST or HAS_SKLEARN) else None
+                if tier3_available else None
             ),
         }
     if do_tier4:

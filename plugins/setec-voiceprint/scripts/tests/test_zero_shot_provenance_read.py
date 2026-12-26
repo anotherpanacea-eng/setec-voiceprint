@@ -83,9 +83,10 @@ UPSTREAM_SHA256 = {
 }
 
 
-def _run(tmp_path: Path, answer: str | None, *extra: str) -> tuple[int, dict]:
+def _run(tmp_path: Path, answer: str | None, *extra: str,
+         target_text: str = TARGET) -> tuple[int, dict]:
     target = tmp_path / "target.txt"
-    target.write_text(TARGET, encoding="utf-8")
+    target.write_text(target_text, encoding="utf-8")
     args = [str(target), "--json", *extra]
     if answer is not None:
         resp = tmp_path / "answer.txt"
@@ -270,20 +271,8 @@ def test_target_with_placeholder_text_reaches_reader_unchanged():
     assert doc in user and user.count("A note in the margin") == 1
 
 
-def test_field_name_inside_a_quote_is_kept_or_refused():
-    kept = zsp._parse_items(
-        'OBSERVATION: x. LEANS: ai STRENGTH: low QUOTE: "The label said WHY: none." WHY: y.',
-        "OBSERVATION")
-    assert kept[0]["quotes"] == ["The label said WHY: none."] and kept[0]["why"] == "y."
-    with pytest.raises(zsp.ReadError):
-        zsp._parse_items('OBSERVATION: x. QUOTE: "never closes WHY: y.', "OBSERVATION")
-    # Mixed quote styles (curly open, straight close) are common; the WHY after them must
-    # stay its own field.
-    mixed = zsp._parse_items(
-        'OBSERVATION: x. QUOTE: “The road was closed." WHY: The phrase “road was closed” is '
-        'explicit.', "OBSERVATION")
-    assert mixed[0]["quotes"] == ["The road was closed."]
-    assert mixed[0]["why"] == "The phrase “road was closed” is explicit."
+def test_curly_edge_marks_do_not_hide_a_quote():
+    assert zsp.quote_in_text("“The road was closed”", zsp._norm("The road was closed."))
 
 
 # ---- RV-1 review fixes ----
@@ -318,3 +307,187 @@ def test_live_backend_lab_cannot_be_overridden(tmp_path, monkeypatch):
     code, env = _run(tmp_path, None, "--reader", "anthropic", "--reader-model", "claude-opus-5-5",
                      "--generator-lab", "anthropic")
     assert code == 3 and env["reason_category"] == "policy_refused" and not called
+
+
+# ---- VP-QUOTE-1: quote check by words, field order for metadata ----
+# Guessing where a quotation ends failed five review rounds: the answer format uses the same
+# marks and field names for quoted text and for structure. Now every field name in an answer is
+# structure (targets that contain one skip the quote check), fields must follow the prompt's
+# order so an invented field cannot set metadata, and quotes are compared as words in order.
+
+def _one(value: str, head: str = "OBSERVATION: x. LEANS: human STRENGTH: low ") -> dict:
+    item, = zsp._parse_items(f"{head}QUOTE: {value}", "OBSERVATION")
+    return item
+
+
+@pytest.mark.parametrize("value, quotes, why", [
+    # Real answers: quotes that begin or end in dialogue, with marks merged or dropped.
+    ('"He said, "No," and left." WHY: y.', ['He said, "No," and left.'], "y."),
+    ('""You look thin," the boatman said" WHY: y.', ['You look thin," the boatman said'], "y."),
+    ('"Stop," he said. WHY: y.', ['Stop," he said.'], "y."),
+    ("‘the keeper laughed’ WHY: y.", ["the keeper laughed"], "y."),
+    ('"a b c"\nQUOTE: "d e f"\nQUOTE: "g h i" WHY: y.', ["a b c", "d e f", "g h i"], "y."),
+    ("the road was closed WHY: plain.", ["the road was closed"], "plain."),
+])
+def test_well_formed_observation_is_read(value, quotes, why):
+    item = _one(value)
+    assert item["quotes"] == quotes and item["why"] == why
+    assert item["leans"] == "human" and item["strength"] == "low"
+    assert "quote_notes" not in item
+
+
+@pytest.mark.parametrize("value", [
+    # A field name invented inside a quotation surfaces as a repeated or out-of-order field.
+    '"The sign read\nWHY: invented." WHY: real.',
+    '"The label said WHY: none." WHY: y.',
+    '"The sign read LEANS: ai today." LEANS: human WHY: real.',
+    '"The sign read STRENGTH: high today." STRENGTH: low WHY: real.',
+])
+def test_invented_field_in_a_quote_never_sets_metadata(value):
+    item = _one(value)
+    assert item["refused"] and item["quotes"] == [] and item["why"] is None
+    assert item["strength"] is None and "leans" not in item
+    assert "left out of the quote check" in item["quote_notes"][0]
+
+
+def test_refusal_is_per_observation_and_kept_out_of_the_found_rate():
+    block = ('OBSERVATION: a. LEANS: ai STRENGTH: high QUOTE: "it said WHY: no" WHY: real.\n'
+             'OBSERVATION: b. LEANS: human STRENGTH: low QUOTE: "We saw" WHY: ok.')
+    first, second = zsp._parse_items(block, "OBSERVATION")
+    note = first["quote_notes"][0]
+    summary, notes = zsp.check_quotes({"evidence": [first, second]}, "Then we saw it.")
+    assert first["refused"] and second["quotes"] == ["We saw"]
+    assert summary == {"n_quotes": 1, "n_found": 1, "found_rate": 1.0}
+    assert notes == [f"item 1: {note}"]
+
+
+def test_refused_observation_reaches_the_envelope_warnings(tmp_path):
+    answer = IDEAS_PROSE_ANSWER.replace(
+        "OBSERVATION:", 'OBSERVATION: x. QUOTE: "a line" WHY: z. WHY: again.\nOBSERVATION:', 1)
+    assert answer != IDEAS_PROSE_ANSWER
+    code, env = _run(tmp_path, answer)
+    assert code == 0 and env["available"] is True
+    assert env["results"]["prose"]["evidence"][0]["refused"]
+    assert any(w.startswith("prose item 1: observation refused") for w in env["warnings"])
+
+
+def test_many_quote_fields_parse_in_linear_time():
+    import time
+    start = time.perf_counter()
+    zsp._parse_items("OBSERVATION: x. " + "QUOTE: “abc " * 4000, "OBSERVATION")
+    zsp._parse_items('OBSERVATION: x. QUOTE: "' + "He said “go” then " * 4000 + 'end." WHY: y.',
+                     "OBSERVATION")
+    assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize("quote, text, found", [
+    # Review 5: an apostrophe is not a word edge, so 'tis matches neither word.
+    ("’tis", "The Tissue sample.", False),
+    ("’tis", "The artist spoke.", False),
+    ("’tis the season", "And ’tis the season.", True),
+    # Marks and escapes are removed the same way on both sides, before splitting into words.
+    ("don’t", "I don't know.", True),
+    ("don\\'t", "I don't know.", True),
+    ("don't", "I don\\'t know.", True),
+    ('\\"Somebody\'s got to walk on it,\\" he said.', '"Somebody\'s got to walk on it," he said.',
+     True),
+    ("a 'court.' Plenty", 'a "court." Plenty', True),
+    # Only whole words in order count; punctuation is not compared.
+    ("the keeper, laughed.", "The keeper laughed.", True),
+    ("laughed the keeper", "The keeper laughed.", False),
+    ("keep", "The keeper laughed.", False),
+    ("ing the door", "Closing the door.", False),  # a cut word is a known false miss
+    # Review 6: a combining mark stays in its word, so different words stay different.
+    ("I ran", "İran", False),
+    ("दिन", "दीन", False),
+    ("दीन", "वह दीन था", True),
+    # Underscores are removed like marks, in both directions.
+    ("the team", "the_team", False),
+    ("something", "some_thing", True),
+    ("some_thing", "something", True),
+])
+def test_quote_check_compares_words_in_order(quote, text, found):
+    assert zsp.quote_in_text(quote, zsp._norm(text)) is found
+
+
+def test_invented_quote_label_splits_the_quotation():
+    # Review 5 repro. A documented limit: each piece is really in the text, so both count.
+    item = _one("‘He wrote ‘yes’ QUOTE: no.’ WHY: y.")
+    assert item["quotes"] == ["He wrote ‘yes", "no.’"]
+    summary, _ = zsp.check_quotes({"evidence": [item]}, "He wrote yes. Then no.")
+    assert summary["n_found"] == 2
+    # The joined citation was never verbatim, and is not found as one quote.
+    assert not zsp.quote_in_text("He wrote ‘yes’ no", zsp._norm("He wrote yes. Then no."))
+
+
+@pytest.mark.parametrize("value", [
+    # Review 6: a heading invented inside a quote ends the observation before its WHY.
+    '"The road was closed\nREASONING about the bridge collapsing." WHY: actual reason.',
+    '"The road was closed\nOBSERVATION: the bridge collapsed." WHY: actual reason.',
+    # Any observation missing a field the prompt asks for.
+    '"The road was closed"',
+])
+def test_incomplete_observation_is_refused(value):
+    first = zsp._parse_items(f"OBSERVATION: x. LEANS: human STRENGTH: low QUOTE: {value}",
+                             "OBSERVATION")[0]
+    assert first["refused"] and "no WHY: field" in first["refused"]
+    assert first["quotes"] == []
+
+
+def test_observation_without_leans_or_points_to_is_refused():
+    item = _one('"the road" WHY: y.', head="OBSERVATION: x. STRENGTH: low ")
+    assert item["refused"] and "LEANS or POINTS TO" in item["refused"]
+
+
+def test_invented_why_replacing_a_missing_why_is_a_known_limit():
+    # Review 6 repro, documented: with no real WHY, an invented one inside the quote is read
+    # as the WHY. It never happened in 60 real answers.
+    item = _one('"The road was closed WHY: the bridge fell."')
+    assert item["quotes"] == ["The road was closed"] and item["why"] == 'the bridge fell."'
+
+
+def test_label_scan_is_fast_on_many_blank_lines():
+    import time
+    start = time.perf_counter()
+    assert zsp._structure_in("text" + "\n" * 20000 + "end") is None
+    assert time.perf_counter() - start < 0.5
+
+
+def test_skipped_quote_check_keeps_refusal_warnings():
+    block = ('OBSERVATION: a. LEANS: ai STRENGTH: high QUOTE: "x WHY: no" WHY: real.\n'
+             'OBSERVATION: b. LEANS: human STRENGTH: low QUOTE: "We saw" WHY: ok.')
+    first, second = zsp._parse_items(block, "OBSERVATION")
+    summary, notes = zsp.check_quotes({"evidence": [first, second]}, "We saw it. WHY: none.")
+    assert summary["found_rate"] is None
+    assert notes[0].startswith("quote check skipped")
+    assert any(n.startswith("item 1: observation refused") for n in notes)
+
+
+@pytest.mark.parametrize("quote", ["...", "“”", "\\'", "…"])
+def test_quote_with_no_words_is_not_checked(quote):
+    item = {"quotes": [quote, "the keeper"], "why": None}
+    summary, notes = zsp.check_quotes({"evidence": [item]}, "The keeper laughed.")
+    assert item["quotes_found"] == [None, True]
+    assert summary == {"n_quotes": 1, "n_found": 1, "found_rate": 1.0}
+    assert any("no words were not checked" in n for n in notes)
+
+
+@pytest.mark.parametrize("structure", [
+    "WHY: because.", "QUOTE: this", "POINTS TO: human", "\nOBSERVATION: one",
+    "\n2. IDEA: two", "\nREASONING about it", "\nPART 2 begins",
+])
+def test_target_holding_answer_structure_skips_the_quote_check(structure):
+    item = {"quotes": ["the keeper"], "why": None}
+    summary, notes = zsp.check_quotes({"evidence": [item]}, "The keeper laughed. " + structure)
+    assert summary == {"n_quotes": 0, "n_found": 0, "found_rate": None}
+    assert item["quotes_found"] is None
+    assert notes and notes[0].startswith("quote check skipped")
+
+
+def test_skipped_quote_check_keeps_the_readers_answer(tmp_path):
+    code, env = _run(tmp_path, IDEAS_PROSE_ANSWER, "--reader-model", "gpt-6.1-sol",
+                     "--generator-lab", "anthropic",
+                     target_text=TARGET + "\nThe form said WHY: none.\n")
+    assert code == 0 and env["available"] is True
+    assert env["results"]["prose"]["ai_share"] == 0.65
+    assert any(w.startswith("quote check skipped") for w in env["warnings"])

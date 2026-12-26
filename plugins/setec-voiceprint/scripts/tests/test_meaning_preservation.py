@@ -123,6 +123,26 @@ class TestCli:
         rc, env = self._main(["--pairs", str(p), "--json"])
         assert rc == 3 and env["reason_category"] == "bad_input"
 
+    def test_pair_line_that_is_not_an_object_is_bad_input(self, tmp_path):
+        p = tmp_path / "bad.jsonl"
+        p.write_text('["a", "b"]\n', encoding="utf-8")
+        rc, env = self._main(["--pairs", str(p), "--json"])
+        assert rc == 3 and env["reason_category"] == "bad_input"
+
+    @pytest.mark.parametrize("limit, warned", [(256, True), (512, False)])
+    def test_truncation_warning_follows_the_encoder_limit(self, tmp_path, monkeypatch, limit, warned):
+        def encoder(texts):
+            return _bag_encoder(texts)
+        encoder.max_tokens = limit
+        monkeypatch.setattr(mp, "_load_sbert", lambda model, device: encoder)
+        p = tmp_path / "pairs.jsonl"
+        text = "the river runs past the old mill " * 43  # 301 words
+        p.write_text(json.dumps({"source": text, "rewrite": text}) + "\n", encoding="utf-8")
+        rc, env = self._main(["--pairs", str(p), "--channels", "sbert", "--json"])
+        assert rc == 0
+        assert any("truncated" in w for w in env.get("warnings") or []) is warned
+        assert str(limit) in env["results"]["meaning_preservation"]["assumptions"]["truncation"]
+
     def test_detached_launcher_abstains_cleanly_without_models(self, tmp_path):
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "meaning_preservation.py"), "--pairs",

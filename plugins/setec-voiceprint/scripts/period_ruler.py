@@ -78,6 +78,7 @@ from typing import Any, Callable, Iterable
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
 
 TASK_SURFACE = "period_register"
 TOOL_NAME = "period_ruler"
@@ -639,7 +640,7 @@ def build_windows(rows, *, scene_words: tuple[int, int], feature_fn: FeatureFn |
             else:
                 feats = feature_fn(t)
             out.append({"id": f"{r['id']}#{i}", "group": r.get("group"), "block": r.get("block", r.get("group")),
-                        "n_words": count_words(t),
+                        "n_words": count_words(t), "cut": not given,
                         "features": feats, **degradation_signals(t), **narrative_strata(t)})
     return out
 
@@ -874,6 +875,11 @@ def run_architecture_band(
     if uncut:
         warnings.append(f"{uncut} candidate passage(s) yielded no {scene_words[0]}-{scene_words[1]}-word "
                         "scene window and were left out of the architecture band")
+    for kind, windows in (("candidate", cand_w), ("reference", ref_w)):
+        n_short = sum(1 for w in windows if w["cut"] and w["n_words"] < scene_words[0])
+        if n_short:
+            warnings.append(f"{n_short} {kind} window(s) hold fewer than {scene_words[0]} words: the "
+                            "passage gave no full scene window, so only those words were scored")
     edges = fit_length_edges((w["n_words"] for w in ref_w), n_length_bins)
     shares = sorted(w["dialogue_share"] for w in ref_w)
     d_edges = sorted({_percentile(shares, i / DIALOGUE_BINS) for i in range(1, DIALOGUE_BINS)})
@@ -1232,8 +1238,8 @@ def run_period_ruler(
         block["channels"]["architecture"] = arch_block
         warnings.extend(arch_warnings)
         block.setdefault("assumptions", {})["architecture"] = (
-            "primary channel (p22 panel): Spec 99-style syntax features of complete 500-800-word "
-            "scene windows as mid-rank percentiles against real windows matched on length, "
+            "primary channel (p22 panel): Spec 99-style syntax features of scene windows "
+            f"({scene_words[0]}-{scene_words[1]} words, or fewer when a passage gives no full window) as mid-rank percentiles against real windows matched on length, "
             "dialogue share and narrative mode (leave-one-group-out for the reference), 10-90 "
             "band, signed displacement, energy distance against a work-disjoint human band, "
             "stdlib degradation veto; pool-wide, no date window")
@@ -1299,7 +1305,12 @@ class _ChronologicAuthenticity:
 
 
 def _load_scorers(channels, device):
-    """Return {channel: scorer} or None when torch/transformers are absent."""
+    """Return {channel: scorer} or None when torch/transformers are absent.
+
+    Under setec_hermetic_backend=stub it returns None before any import, exactly as
+    when they are absent; rows with precomputed scores still run."""
+    if stub_active():
+        return None
     try:
         import torch  # type: ignore  # noqa: F401
         import transformers  # type: ignore  # noqa: F401
@@ -1321,9 +1332,9 @@ def _claim_license() -> dict[str, str]:
     return {
         "licenses": (
             "A model-level description of how a SET of candidate passages, each written for a "
-            "target year, sits against length-matched real passages from within the date window, "
+            "target year, sits against length-matched real passages: from within the date window "
             "on a date channel (W1 of percentiles from uniform) and an authenticity channel (mean "
-            "percentile) and an architecture band (share of syntax-feature percentiles inside the "
+            "percentile), and from the whole reference pool on an architecture band (share of syntax-feature percentiles inside the "
             "10-90 band of length-matched real windows, with signed displacement), each read "
             "against a pseudo-model noise floor drawn from the reference. "
             "Fidelity scores are relative to the supplied reference corpus and instruments."
@@ -1368,13 +1379,17 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
                      for ch in args.channels if ch in MODEL_CHANNELS for r in candidates + reference)
     scorers: dict[str, ScorerFn] = {}
     if need_model:
-        loaded = _load_scorers(args.channels, args.device)
+        try:
+            loaded = _load_scorers(args.channels, args.device)
+        except (OSError, RuntimeError, ValueError) as exc:
+            return _error(f"cannot load the date or authenticity model: {exc}",
+                          "missing_dependency", args.candidates)
         if loaded is None:
-            return _error(
+            return _error(absent_reason(
                 "Some passages carry no precomputed scores and torch + transformers are not "
                 "installed. Install the surprisal tier (pip install -r requirements-surprisal.txt) "
                 f"to load {DATE_MODEL_ID} / {AUTH_MODEL_ID}, or supply date_estimate_year / "
-                "p_synthetic on every row (or a --score-cache).",
+                "p_synthetic on every row (or a --score-cache)."),
                 "missing_dependency", args.candidates)
         scorers = loaded
 

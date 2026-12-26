@@ -97,6 +97,7 @@ from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_output  # type: ignore
 from surprisal_backend import (  # type: ignore
     DEFAULT_MODEL,
+    HERMETIC_REFUSAL,
     SurprisalBackend,
     SurprisalBackendError,
     resolve_model_arg,
@@ -173,6 +174,7 @@ DEFAULT_DOES_NOT_LICENSE = (
 
 
 from setec.core.textprims import _WORD_RE
+from setec.core.hermetic import stub_active
 
 
 from setec.core.textprims import count_words_alpha_lower as count_words
@@ -665,6 +667,16 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     target_words = count_words(target_text)
+
+    # Under setec_hermetic_backend=stub, refuse before the torch probe below, on
+    # the existing backend-construction error line and exit code.
+    if stub_active():
+        print(
+            f"error: backend construction failed ({args.model}): "
+            f"{HERMETIC_REFUSAL}",
+            file=sys.stderr,
+        )
+        return 3
 
     # Fail cleanly when torch (the surprisal tier) is absent — a
     # dependency_check-style install hint, no traceback. We probe before

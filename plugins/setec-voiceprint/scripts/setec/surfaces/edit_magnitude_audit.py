@@ -32,10 +32,10 @@ POSTURE
   the corpus provenance recorded with that model — the band means "edit
   magnitude relative to THIS corpus," never an absolute fraction of AI
   authorship and never a cross-corpus claim.
-* **OOD collapse caveat is load-bearing.** Degree estimation only works
-  in-distribution; APT-Eval / Guo et al. show it collapses toward a binary
-  edited/not-edited signal out-of-distribution (research brief §C). The
-  claim-license states this explicitly.
+* **Out-of-distribution caveat is load-bearing.** Read a degree estimate only
+  within its calibration corpus. APT-Eval (Saha & Feizi 2025,
+  arXiv:2502.15666) found that existing detectors struggle to tell degrees of
+  AI involvement apart. The claim-license states this explicitly.
 
 The scoring/model call is **injectable**: pass ``score_fn`` (a callable
 ``score_fn(model, text) -> float``) and/or a ``model`` object, exactly as
@@ -76,6 +76,7 @@ DEFAULT_BASE_MODEL = "roberta-large"
 DEFAULT_BASE_MODEL_LICENSE = "MIT"
 
 from setec.core.textprims import _WORD_RE
+from setec.core.hermetic import disabled_message, stub_active
 
 
 from setec.core.textprims import count_words_alpha_lower as count_words
@@ -109,7 +110,12 @@ def default_load_model(model_path: str) -> Any:
     (``provenance.json``) written by ``train_edit_magnitude.py`` describing
     the non-NC corpus the regressor was calibrated on; the audit surfaces
     that provenance so the band is never read out of its corpus context.
+
+    Under setec_hermetic_backend=stub it refuses before the path check and the
+    ``transformers`` import; the CLI prints it and exits 3.
     """
+    if stub_active():
+        raise EditMagnitudeModelError(disabled_message("the calibrated edit-magnitude model"))
     path = Path(model_path)
     if not path.exists():
         raise EditMagnitudeModelError(
@@ -307,13 +313,14 @@ def audit(
                 "could not be assigned."
             )
 
-    # The OOD-collapse caveat is load-bearing on every run, calibrated or
+    # The out-of-distribution caveat is load-bearing on every run, calibrated or
     # not — it is the central honesty constraint of this surface.
     caveats.append(
-        "ood_collapse: degree estimation works in-distribution and "
-        "collapses toward a binary edited/not-edited signal "
-        "out-of-distribution (APT-Eval / Guo et al.). Read the band only "
-        "within the corpus the model was calibrated on."
+        "ood_collapse: degree estimates are not established outside the "
+        "calibration corpus; existing detectors struggle to tell degrees "
+        "of AI involvement apart (APT-Eval, Saha & Feizi 2025, "
+        "arXiv:2502.15666). Read the band only within the corpus the "
+        "model was calibrated on."
     )
 
     return {
@@ -371,10 +378,11 @@ def _claim_license(results: dict[str, Any]) -> ClaimLicense:
             "cross-corpus generalization (a band calibrated on one corpus "
             "does not transfer). Does not license any per-sentence or "
             "per-span localization of edits (this is a document-level "
-            "magnitude regressor, not a span detector). OOD-collapse caveat: "
-            "degree estimation works in-distribution and collapses toward a "
-            "binary edited/not-edited signal out-of-distribution (APT-Eval / "
-            "Guo et al.), so the band is only interpretable within the "
+            "magnitude regressor, not a span detector). Out-of-distribution "
+            "caveat: degree estimates are not established outside the "
+            "calibration corpus, and existing detectors struggle to tell "
+            "degrees of AI involvement apart (APT-Eval, Saha & Feizi 2025, "
+            "arXiv:2502.15666), so the band is only interpretable within the "
             "calibration corpus."
         ),
         comparison_set=comparison_set,

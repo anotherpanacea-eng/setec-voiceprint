@@ -97,7 +97,7 @@ from claim_license import (  # type: ignore
     ClaimLicense,
     with_state_caveats,
 )
-from output_schema import build_output  # type: ignore
+from output_schema import build_output, unwrap_envelope  # type: ignore
 
 
 TASK_SURFACE = "voice_coherence"
@@ -541,6 +541,7 @@ def build_audit_payload(
         baseline=None,
         results=results,
         claim_license=lic,
+        warnings=audit.get("input_warnings"),
         ai_status=audit.get("ai_status"),
     )
 
@@ -554,6 +555,13 @@ _VERDICT_GLYPH = {
     "cosplay_suspected": "✗",
     "unknown": "—",
 }
+
+
+def _input_warning_lines(report: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for warning in report.get("input_warnings") or []:
+        lines += [f"**Input warning:** {warning}", ""]
+    return lines
 
 
 def render_report(audit: dict[str, Any]) -> str:
@@ -571,6 +579,7 @@ def render_report(audit: dict[str, Any]) -> str:
         f"**Tool:** `{TOOL_NAME}` v{SCRIPT_VERSION}",
         f"**Verdict:** `{verdict}` {glyph}",
         "",
+        *_input_warning_lines(audit),
         "## Per-axis evidence",
         "",
         f"- **Idiolect-phrase survival:** "
@@ -657,6 +666,25 @@ def _read_json_or_none(path: str | None) -> dict[str, Any] | None:
         raise ValueError(
             f"User-supplied JSON input {path} is not valid JSON: {exc}"
         ) from exc
+
+
+def _drop_unavailable(
+    name: str, doc: dict[str, Any] | None, warnings: list[str],
+) -> dict[str, Any] | None:
+    """Flatten an audit's ``--json`` envelope, or discard it.
+
+    An envelope marked ``available: false`` may still hold partial results,
+    and reading them would turn a failed audit into evidence."""
+    doc = unwrap_envelope(doc)
+    if not isinstance(doc, dict) or doc.get("available") is not False:
+        return doc
+    message = f"{name} input is marked unavailable and was not read"
+    reasons = doc.get("warnings")
+    if isinstance(reasons, list) and reasons:
+        message += ": " + "; ".join(str(r) for r in reasons)
+    warnings.append(message)
+    sys.stderr.write(f"Warning: {message}\n")
+    return None
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -756,17 +784,22 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"Input error: {exc}\n")
         return 2
 
+    warnings: list[str] = []
     audit = audit_cosplay(
         target_text=target_text,
-        idiolect=idiolect,
-        voice_distance=voice_distance,
-        variance=variance,
+        idiolect=_drop_unavailable("idiolect", idiolect, warnings),
+        voice_distance=_drop_unavailable(
+            "voice_distance", voice_distance, warnings,
+        ),
+        variance=_drop_unavailable("variance", variance, warnings),
         baseline_density_per_1k=args.baseline_density_per_1k,
         high_survival_threshold=args.high_survival_threshold,
         high_delta_threshold=args.high_delta_threshold,
         over_preservation_factor=args.over_preservation_factor,
         target_ai_status=args.ai_status,
     )
+    if warnings:
+        audit["input_warnings"] = warnings
 
     if args.json:
         payload = build_audit_payload(

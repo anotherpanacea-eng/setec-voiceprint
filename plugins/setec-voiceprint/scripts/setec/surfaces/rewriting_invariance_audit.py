@@ -66,7 +66,7 @@ from output_schema import build_output  # type: ignore
 
 TASK_SURFACE = "rewriting_invariance"
 TOOL_NAME = "rewriting_invariance_audit"
-SCRIPT_VERSION = "1.0"
+SCRIPT_VERSION = "1.1"
 LENGTH_FLOOR_WORDS = 50
 
 # The exact rewrite prompt. Pinned and fingerprinted in provenance: the
@@ -91,6 +91,7 @@ class RewriteError(RuntimeError):
 
 
 from setec.core.textprims import count_words_unicode_hyphen as count_words
+from setec.core.hermetic import disabled_message, stub_active
 
 
 def _tokenize(text: str) -> list[str]:
@@ -116,10 +117,15 @@ def edit_distance_ratio(original: str, rewrite: str) -> float:
     0.0 == identical; 1.0 == maximally different. We use difflib's similarity
     ratio (stdlib, deterministic) and report 1 - ratio so that *higher means
     more changed*, matching the Raidar intuition (high distance ⇒ more
-    human-like)."""
+    human-like).
+
+    ``autojunk`` is off: difflib's default ignores common characters once the
+    text reaches 200 characters, which reports light edits as heavy ones."""
     if not original and not rewrite:
         return 0.0
-    sim = difflib.SequenceMatcher(None, original, rewrite).ratio()
+    sim = difflib.SequenceMatcher(
+        None, original, rewrite, autojunk=False,
+    ).ratio()
     return round(1.0 - sim, 6)
 
 
@@ -202,7 +208,7 @@ def audit_rewriting_invariance(
             "rewrite_prompt": prompt_template,
             "prompt_fingerprint_sha256": prompt_fingerprint(prompt_template),
             "distance_metrics": [
-                "edit_distance (1 - difflib char-ratio)",
+                "edit_distance (1 - difflib char-ratio, autojunk off)",
                 "token_overlap_distance (1 - Jaccard over token sets)",
             ],
             "computed_at": utc_now(),
@@ -223,7 +229,12 @@ def _api_rewrite_fn(model: str, *, prompt_template: str = REWRITE_PROMPT,
     Mirrors narrative_judge's pluggable-client pattern: the SDK is
     lazy-imported on first construction and credentials come from the
     environment. This exists so an operator can spot-check a document; it is
-    NEVER exercised in tests (tests inject a stub instead)."""
+    NEVER exercised in tests (tests inject a stub instead).
+
+    Under setec_hermetic_backend=stub it refuses with ``RewriteError`` before the
+    SDK import."""
+    if stub_active():
+        raise RewriteError(disabled_message("the anthropic rewrite backend"))
     try:
         import anthropic  # type: ignore
     except ImportError as exc:
@@ -258,6 +269,12 @@ def _api_rewrite_fn(model: str, *, prompt_template: str = REWRITE_PROMPT,
             raise RewriteError(
                 f"anthropic rewrite call failed (trial {trial}): {exc}"
             ) from exc
+        if getattr(msg, "stop_reason", None) == "max_tokens":
+            raise RewriteError(
+                f"rewrite stopped at the {max_tokens}-token output cap "
+                f"(trial {trial}), so its distance would measure the cut and "
+                "not the edit; audit a shorter passage."
+            )
         return "".join(
             block.text
             for block in msg.content
@@ -452,9 +469,17 @@ def main(argv: list[str] | None = None,
             ],
         )
     else:
-        fn = rewrite_fn if rewrite_fn is not None else build_rewrite_fn(
-            args.judge
-        )
+        try:
+            fn = rewrite_fn if rewrite_fn is not None else build_rewrite_fn(
+                args.judge
+            )
+        except RewriteError as exc:
+            # Only the hermetic refusal is reported here; any other construction
+            # failure propagates.
+            if not stub_active():
+                raise
+            sys.stderr.write(f"Rewrite backend error: {exc}\n")
+            return 1
         try:
             results = audit_rewriting_invariance(
                 text, fn, n=args.n, judge_model=args.judge,

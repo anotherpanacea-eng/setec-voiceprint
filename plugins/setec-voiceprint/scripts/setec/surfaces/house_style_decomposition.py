@@ -21,7 +21,7 @@ Posture: descriptive / no-verdict / anti-Goodhart / calibration PROVISIONAL.
 
 References:
   * Burrows (2002) — "'Delta': a Measure of Stylistic Difference and a Guide to Likely
-    Authorship", *Computers and the Humanities* 37(3). The per-family Burrows-Delta engine
+    Authorship", *Literary and Linguistic Computing* 17(3):267-287. The per-family Burrows-Delta engine
     is ``stylometry_core.compare_to_baseline(..., include_spacy=False)``.
   * Biber (1988) — register variation as the framing context for the idiolect / house partition.
   * This spec: setec-scratch/spec-wave-4/tier4a-house-style-decomposition.md
@@ -39,6 +39,8 @@ from typing import Any
 from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import ClaimLicense  # noqa: E402
 from stylometry_core import compare_to_baseline, word_tokens  # noqa: E402
+from preprocessing import strip_non_prose  # noqa: E402
+from setec.core.textprims import fingerprint_nfc_whitespace  # noqa: E402
 
 TASK_SURFACE = "house_style_decomposition"
 TOOL_NAME = "house_style_decomposition"
@@ -56,6 +58,12 @@ BASELINE_LEVELS: tuple[str, ...] = (
     "broad_reference",            # broad reference corpus (outermost shell)
 )
 assert len(BASELINE_LEVELS) == 5  # count invariant
+
+# Appended to an org refusal when the entry carries no organization at all.
+_ORG_FILE_HINT = (
+    ". Name the organization in <baseline-set>/{level}/_org.txt (--baseline-set) or "
+    "in each row's org_id (--baseline-manifest)"
+)
 
 # The two isolating levels that define the contrast.  Both MUST be present.
 _ISOLATING_LEVEL_IDIOLECT = "different_context"
@@ -139,7 +147,7 @@ ORIENTATION = "positive_idiolect_borne"  # the only M1 orientation
 DEFAULT_MARGIN = 0.15      # operator knob on the Delta scale
 DEFAULT_MIN_AUTHORS = 3    # floor for multi-author levels
 DEFAULT_MIN_WORDS = 2000   # per-level total-word floor
-DEFAULT_MIN_VARIANCE_DOCS = 2  # per multi-author level doc floor
+DEFAULT_MIN_VARIANCE_DOCS = 2  # per-level doc floor
 TARGET_FLOOR_WORDS = 300   # target document minimum
 
 
@@ -269,7 +277,8 @@ def _load_manifest_entries(
 def _load_dir_entries(baseline_dir: Path) -> list[BaselineEntry]:
     """Load from a directory tree: DIR/<level>/<author_id>/*.txt|*.md
 
-    org_id is read from DIR/<level>/_org.txt if present (optional).
+    org_id is read from DIR/<level>/_org.txt. Every level except broad_reference
+    needs it: the membership gate refuses an entry with no organization.
     """
     entries: list[BaselineEntry] = []
     valid_levels = frozenset(BASELINE_LEVELS)
@@ -314,6 +323,12 @@ def _load_dir_entries(baseline_dir: Path) -> list[BaselineEntry]:
 # Curation / leakage gate
 # ---------------------------------------------------------------------------
 
+def _measured_text(text: str) -> str:
+    """The text the distance reads: ``compare_to_baseline`` strips non-prose with its
+    default rules, so a copy wrapped in markup is still a copy."""
+    return strip_non_prose(text)[0]
+
+
 def _validate_baseline_set(
     entries: list[BaselineEntry],
     target_path: Path | None,
@@ -323,8 +338,12 @@ def _validate_baseline_set(
     min_authors: int = DEFAULT_MIN_AUTHORS,
     min_words: int = DEFAULT_MIN_WORDS,
     min_variance_docs: int = DEFAULT_MIN_VARIANCE_DOCS,
+    target_text: str | None = None,
 ) -> None:
     """Enforce all acceptance gates.  Raises ``HouseStyleError`` on violation.
+
+    ``target_text`` lets the leakage gate also refuse a copy of the target stored
+    under another file name.
 
     ``target_author`` and ``target_org`` are the target writer's and target house's
     identities.  BOTH are REQUIRED (fail-loud): the leakage guard and the per-level
@@ -360,7 +379,30 @@ def _validate_baseline_set(
                 f"have at least one entry (the idiolect-vs-house contrast is undefined without them)"
             )
 
+    target_fingerprint = (
+        fingerprint_nfc_whitespace(_measured_text(target_text)) if target_text else None)
+    fingerprints: dict[int, str] = {}
+    for e in entries:
+        measured = _measured_text(e.text)
+        # An empty document would count as a second document and lend the level a spread.
+        if not word_tokens(measured):
+            raise HouseStyleError(
+                f"baseline entry '{e.id}' at level '{e.level}' has no words to measure "
+                f"once non-prose is removed; remove it from the baseline set"
+            )
+        fingerprints[id(e)] = fingerprint_nfc_whitespace(measured)
+
     for level, level_entries in by_level.items():
+        # Gate 0a — leakage: a copy of the target under another name (ALL levels).
+        if target_fingerprint is not None:
+            for e in level_entries:
+                if fingerprints[id(e)] == target_fingerprint:
+                    raise HouseStyleError(
+                        f"leakage: baseline entry '{e.id}' at level '{level}' has the "
+                        f"same text as the target; the decomposition cannot compare a "
+                        f"document to itself"
+                    )
+
         # Gate 0b — leakage: content path-identity check (applies to ALL levels).
         # Gate 0 guarantees every entry has a resolved_path.
         if target_path is not None:
@@ -415,6 +457,7 @@ def _validate_baseline_set(
                     f"membership: level '{level}' must belong to the target house "
                     f"'{target_org}', but entry '{e.id}' has org_id {e.org_id!r}; "
                     f"the {level} level must represent the target's own house"
+                    + (_ORG_FILE_HINT.format(level=level) if not e.org_id else "")
                 )
             if org_rule is False:
                 # Fail-CLOSED: a must-differ level needs a NON-BLANK org that is
@@ -427,6 +470,7 @@ def _validate_baseline_set(
                         f"house from the target's '{target_org}', but entry '{e.id}' has "
                         f"a missing/blank org_id; a null org cannot PROVE a different "
                         f"house, so it is refused (fail-closed)"
+                        + _ORG_FILE_HINT.format(level=level)
                     )
                 if entry_org == target_org:
                     raise HouseStyleError(
@@ -453,13 +497,17 @@ def _validate_baseline_set(
                 f"at least {min_words} required for stable Delta"
             )
 
-        # Gate 4 — variance floor.
-        if level in {"different_authors_same_org", "same_genre_outside_org", "broad_reference"}:
-            if len(level_entries) < min_variance_docs:
-                raise HouseStyleError(
-                    f"level '{level}' has {len(level_entries)} doc(s); "
-                    f"at least {min_variance_docs} required per multi-author level"
-                )
+    for level, level_entries in by_level.items():
+        # Gate 4 — variance floor (ALL levels). One document has no spread, so every
+        # family's Delta would come out as 0.0 and read as a perfect match. The same
+        # document listed twice is still one document.
+        n_distinct = len({fingerprints[id(e)] for e in level_entries})
+        if n_distinct < min_variance_docs:
+            raise HouseStyleError(
+                f"level '{level}' has {n_distinct} distinct doc(s) in "
+                f"{len(level_entries)} row(s); at least {min_variance_docs} required per "
+                f"level (one document has no variance to measure a distance against)"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -482,7 +530,10 @@ def decompose(
 ) -> dict[str, Any]:
     """Core M1 decomposition over the nested baseline ladder.
 
-    Returns a ``results`` dict ready for ``build_output``.
+    Returns a ``results`` dict ready for ``build_output``. Raises ``HouseStyleError``
+    when a level's documents differ but no measured feature varies across them, or
+    when no family has a distance at both isolating levels. A family without both
+    distances is absent from the contrast and the attributions.
     """
     by_level: dict[str, list[BaselineEntry]] = {}
     for e in entries:
@@ -511,8 +562,16 @@ def decompose(
         families = result.get("families", {})
         level_deltas: dict[str, float] = {}
         for fam in M1_FAMILIES:
-            if fam in families:
-                level_deltas[fam] = float(families[fam].get("burrows_delta", 0.0))
+            # An undefined z-score means nothing varied, and the Delta of 0.0 beside it
+            # is a placeholder. Leave that family out of the contrast.
+            if any(d["z"] is not None
+                   for d in families.get(fam, {}).get("top_deviations", [])):
+                level_deltas[fam] = float(families[fam]["burrows_delta"])
+        if not level_deltas:
+            raise HouseStyleError(
+                f"no measured feature varies across the {len(level_entries)} doc(s) at "
+                f"level '{level}', so no distance to that level can be computed"
+            )
 
         per_level_family_delta[level] = level_deltas
 
@@ -544,9 +603,11 @@ def decompose(
                 attribution[fam] = "house_borne"
             else:
                 attribution[fam] = CENTER_ATTRIBUTION
-        else:
-            idiolect_house_contrast[fam] = 0.0
-            attribution[fam] = CENTER_ATTRIBUTION
+    if not attribution:
+        raise HouseStyleError(
+            f"no feature family varies at both '{_ISOLATING_LEVEL_IDIOLECT}' and "
+            f"'{_ISOLATING_LEVEL_HOUSE}', so there is no contrast to report"
+        )
 
     # Attribution summary — grouping by band.
     attribution_summary: dict[str, list[str]] = {
@@ -565,7 +626,7 @@ def decompose(
         "assumptions": {
             "method": (
                 "nested-baseline Burrows-Delta (Burrows 2002, 'Delta': "
-                "a Measure of Stylistic Difference, Computers and the Humanities 37(3))"
+                "a Measure of Stylistic Difference, Literary and Linguistic Computing 17(3):267-287)"
             ),
             "lens": "delta",
             "orientation": ORIENTATION,
@@ -586,7 +647,7 @@ def decompose(
                 "levels_checked": sorted(_AUTHOR_LEAK_CHECKED_LEVELS),
                 "rule": (
                     "entries at these levels must not carry the target author_id; "
-                    "every entry's resolved_path must differ from the target file"
+                    "every entry's resolved_path and text must differ from the target's"
                 ),
             },
             "calibration": {
@@ -644,7 +705,7 @@ def _build_claim_license() -> ClaimLicense:
         ],
         references=[
             "Burrows (2002) 'Delta': a Measure of Stylistic Difference and a Guide to "
-            "Likely Authorship, Computers and the Humanities 37(3)",
+            "Likely Authorship, Literary and Linguistic Computing 17(3):267-287",
             "setec-scratch/spec-wave-4/tier4a-house-style-decomposition.md",
         ],
     )
@@ -910,11 +971,18 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
         "--baseline-set",
-        help="Directory: <level>/<author_id>/*.txt|*.md",
+        help=(
+            "Directory: <level>/<author_id>/*.txt|*.md, plus <level>/_org.txt holding "
+            "the organization ID for that level (needed at every level except "
+            "broad_reference)."
+        ),
     )
     group.add_argument(
         "--baseline-manifest",
-        help="JSONL manifest with level + author_id + text_path per entry.",
+        help=(
+            "JSONL manifest with level + author_id + org_id + text_path per entry "
+            "(org_id is optional only at broad_reference)."
+        ),
     )
     parser.add_argument(
         "--min-authors", type=int, default=DEFAULT_MIN_AUTHORS,
@@ -1054,7 +1122,7 @@ def main(argv: list[str] | None = None) -> int:
         _emit(err, args)
         return 1
 
-    # Acceptance + leakage + identity-membership gates.
+    # Acceptance + leakage + identity-membership gates, then the decomposition.
     try:
         _validate_baseline_set(
             entries,
@@ -1063,7 +1131,9 @@ def main(argv: list[str] | None = None) -> int:
             args.target_org,
             min_authors=args.min_authors,
             min_words=args.min_words,
+            target_text=target_text,
         )
+        results = decompose(target_text, entries, margin=args.margin)
     except HouseStyleError as exc:
         err = build_error_output(
             task_surface=TASK_SURFACE,
@@ -1076,9 +1146,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         _emit(err, args)
         return 1
-
-    # Decompose.
-    results = decompose(target_text, entries, margin=args.margin)
 
     # Build baseline metadata for the envelope.
     level_stats: dict[str, Any] = results.pop("_level_stats", {})

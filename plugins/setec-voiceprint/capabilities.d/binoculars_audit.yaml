@@ -16,8 +16,9 @@ entries:
 
     '
   use_when:
-  - You want a discrimination-evidence signal that's close to the published 95% AUC
-    condition
+  - You want a discrimination-evidence signal built on a published method (the paper
+    reports over 90% detection at a 0.01% false positive rate, with a different model
+    pair from the default here)
   - You have access to a scorer + observer pair (default tinyllama + gpt2)
   - Target ≥ 50 tokens
   do_not_use_when:

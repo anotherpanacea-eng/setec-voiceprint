@@ -13,8 +13,8 @@ make it atypical*). M1 is **model-free** (robust z-scores over the stdlib
 ``extract_features(include_spacy=False)`` families — the ``style_vectorizer`` precedent), so it is
 CI-runnable with torch/transformers/spaCy absent.
 
-Clean-room of the per-feature-vs-population position read from **GENIE: Generative Note Information
-Extraction** (arXiv:2606.12790) — which decomposes novelty into named task-specific features —
+Clean-room of the per-feature-vs-population position read from **GENIE: A Fine-Grained Measure for
+Novelty** (arXiv:2606.12790) — which decomposes novelty into named task-specific features —
 combined with the no-single-scalar / distribution-is-the-read posture from **NoveltyBench:
 Evaluating Language Models for Humanlike Diversity** (arXiv:2504.05228).
 

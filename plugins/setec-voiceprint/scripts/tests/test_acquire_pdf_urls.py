@@ -216,6 +216,19 @@ def test_discover_date_window():
     assert dated == {"https://ex.test/grant1.pdf"}
 
 
+def test_discover_keeps_a_bare_year_apart_from_january_1(tmp_path):
+    urls = tmp_path / "urls.jsonl"
+    urls.write_text(
+        '{"url": "https://ex.test/a.pdf", "date": "2022"}\n'
+        '{"url": "https://ex.test/b.pdf", "date": "2022-01-01"}\n',
+        encoding="utf-8",
+    )
+    options = pu.parse_options(make_args(urls_file=str(urls)))
+    eras = [pu.el.resolve_era(it.date, None)
+            for it in pu.discover_items(urls, options)]
+    assert eras == ["undated", "pre_chatgpt"]
+
+
 def test_discover_tolerates_utf8_bom(tmp_path):
     """A BOM-prefixed list (Windows editors) parses the same as plain utf-8:
     the leading ``#`` comment is skipped, not misread as a bare URL."""

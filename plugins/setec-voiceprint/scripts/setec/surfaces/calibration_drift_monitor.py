@@ -34,6 +34,9 @@ Usage:
         --snapshot snapshots/v1.39.0.json \\
         --json --out drift-report.json
 
+Tier 1 and Tier 2 signals are compared by default. Add ``--tier3`` to both
+commands to cover sentence cohesion as well.
+
 The benchmark directory contains a small fixed set of `.txt` /
 `.md` files. The snapshot is byte-stable per (dependency stack,
 benchmark set, framework code); any difference is a drift signal
@@ -204,6 +207,10 @@ def _walk_signals(audit: dict[str, Any]) -> dict[str, float]:
     The keys mirror the ``signal_path`` registry in
     variance_audit (``tier1.sentence_length.burstiness_B`` etc.)
     so a snapshot reads the same paths a calibration step would.
+    Tier 1 keys keep their historical unprefixed form; Tier 2 and
+    Tier 3 keys carry their tier. Per-bigram POS counts are left out:
+    rare bigrams come and go with any retagging, and the entropy and
+    totals beside them already move when the tagging does.
     """
     out: dict[str, float] = {}
     tier1 = audit.get("tier1", {})
@@ -211,11 +218,15 @@ def _walk_signals(audit: dict[str, Any]) -> dict[str, float]:
     def _walk(prefix: str, node: Any) -> None:
         if isinstance(node, dict):
             for k, v in node.items():
+                if prefix == "tier2.pos_bigrams" and k in ("top_20", "counts"):
+                    continue
                 _walk(f"{prefix}.{k}" if prefix else k, v)
         elif isinstance(node, (int, float)) and not isinstance(node, bool):
             out[prefix] = float(node)
 
     _walk("", tier1)
+    for tier in ("tier2", "tier3"):
+        _walk(tier, audit.get(tier) or {})
     return out
 
 
@@ -1021,6 +1032,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Skip tier-2 (spaCy) signals in the snapshot.",
     )
     snap.add_argument(
+        "--tier3", action="store_true",
+        help=(
+            "Also record tier-3 (sentence cohesion) signals. Needs "
+            "sentence-transformers or scikit-learn. Off by default."
+        ),
+    )
+    snap.add_argument(
         "--include-filenames", action="store_true",
         help="Use filenames as benchmark IDs (default: anonymize).",
     )
@@ -1050,6 +1068,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Skip tier-2 (spaCy) signals at check time.",
     )
     chk.add_argument(
+        "--tier3", action="store_true",
+        help="Also compare tier-3 signals (must match snapshot).",
+    )
+    chk.add_argument(
         "--relative-threshold", type=float,
         default=_DEFAULT_RELATIVE_THRESHOLD,
         help=(
@@ -1071,6 +1093,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _warn_if_tier3_missing(snapshot: dict[str, Any]) -> None:
+    """``--tier3`` was asked for; say so if no Tier 3 value was measured."""
+    if not any(
+        key.startswith("tier3.")
+        for bench in snapshot["benchmarks"].values()
+        for key in bench.get("signals", {})
+    ):
+        sys.stderr.write(
+            "Warning: --tier3 measured nothing; install "
+            "sentence-transformers or scikit-learn.\n"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
 
@@ -1086,11 +1121,14 @@ def main(argv: list[str] | None = None) -> int:
                 Path(args.benchmark_dir).expanduser(),
                 benchmark_label=args.snapshot_label,
                 do_tier2=not args.no_tier2,
+                do_tier3=args.tier3,
                 include_filenames=args.include_filenames,
             )
         except (FileNotFoundError, NotADirectoryError, ValueError) as exc:
             sys.stderr.write(f"--benchmark-dir: {exc}\n")
             return 2
+        if args.tier3:
+            _warn_if_tier3_missing(snapshot)
         out_path = Path(args.out).expanduser()
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(
@@ -1119,12 +1157,15 @@ def main(argv: list[str] | None = None) -> int:
                 Path(args.benchmark_dir).expanduser(),
                 benchmark_label=snapshot.get("snapshot_label"),
                 do_tier2=not args.no_tier2,
+                do_tier3=args.tier3,
                 include_filenames=args.include_filenames,
             )
         except (FileNotFoundError, NotADirectoryError, ValueError) as exc:
             sys.stderr.write(f"--benchmark-dir: {exc}\n")
             return 2
 
+        if args.tier3:
+            _warn_if_tier3_missing(current)
         try:
             report = detect_drift(
                 snapshot=snapshot,

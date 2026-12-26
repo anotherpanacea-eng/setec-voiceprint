@@ -205,7 +205,7 @@ def test_audit_text_threads_embedding_model_through(monkeypatch):
     into the adjacent_cosine call. We spy via monkeypatch.
 
     The Tier-3 path inside ``audit_text`` is gated on
-    ``HAS_ST or HAS_SKLEARN``; we patch ``HAS_ST=True`` so the gate
+    ``HAS_SKLEARN or _st_available()``; we patch the latter so the gate
     opens regardless of host deps. The spy is a complete replacement
     for ``adjacent_sentence_cosine``, so it never reaches the real
     function's internal ``import numpy``; the gate-patch is enough.
@@ -230,7 +230,7 @@ def test_audit_text_threads_embedding_model_through(monkeypatch):
             "min": 0.5, "max": 0.5,
         }
 
-    monkeypatch.setattr(va, "HAS_ST", True)
+    monkeypatch.setattr(va, "_st_available", lambda: True)
     with mock.patch.object(va, "adjacent_sentence_cosine", _spy):
         va.audit_text(
             "Sentence one. " * 60,  # enough words to pass the 50-word floor

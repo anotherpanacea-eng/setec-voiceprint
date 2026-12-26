@@ -28,6 +28,29 @@ evidence it cited, and a mechanical check of whether each cited quote occurs in 
 paper's 0.5 cut is NOT applied. A reader from the same lab as a model that wrote or edited the
 target is refused when the operator declares ``--generator-lab`` (self-assessment). Naming a human
 author (the paper's RQ3) is deliberately not wired.
+
+Reading the cited evidence: field names (QUOTE:, WHY: and the rest), the line that starts each
+observation, and the REASONING and PART 2 lines are the answer's structure. If the target itself
+contains any of them, a quote could hold one, so the quote check is skipped for that read, with a
+warning; the reader's stated answer still stands. Otherwise every field name in the answer is
+structure, and an observation is read only when it is complete and its fields follow the prompt's
+order (LEANS or POINTS TO, STRENGTH, one or more QUOTEs, WHY), each but QUOTE once. A field name
+invented inside a quote therefore cannot change LEANS, STRENGTH or WHY, and a heading invented
+inside one leaves an observation without its WHY; any such observation is refused whole, with a
+warning. A quote counts as found when its words occur in the target as an unbroken run, in order
+(fragments split at an ellipsis must also come in order). Quotation marks, apostrophes,
+backslashes, underscores and punctuation are not compared; a combining mark stays part of its word.
+Known limits, in plain words:
+
+* A reader that invents "QUOTE:" inside a quotation splits it in two, and each piece is checked on
+  its own, so two real pieces of an unreal citation both count as found.
+* "its" and "it's", or "No, I won't" and "No I won't", count as the same.
+* A one-word quote of a common word is found easily.
+* A quote cut in the middle of a word is not found.
+* A quote left with no words (an ellipsis alone) is not checked and not counted.
+* A reader that leaves out its own WHY: and invents one inside the last quotation is read as if
+  the quotation ended there, so its invented words become the WHY. This never happened in 60
+  real answers (1,190 observations).
 """
 
 from __future__ import annotations
@@ -133,20 +156,28 @@ def lab_of(model_name: str | None) -> str | None:
     return None
 
 
+_NO_WORD = re.compile(r"""["'“”‘’\\`_]""")
+
+
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKC", s)
-    s = s.translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"',
-                                   "—": "-", "–": "-", " ": " "}))
-    return re.sub(r"\s+", " ", s).strip().lower()
+    """The text's words in order, joined by single spaces and padded with one at each end.
+
+    Quotation marks, apostrophes and backslashes are dropped before splitting into words, so a
+    reader's choice of mark style, its escapes, and 'tis versus ’tis do not matter, and only
+    whole words can match ('tis cannot match inside "artist"). Punctuation is not compared, and
+    "its" and "it's" count as the same word."""
+    s = _NO_WORD.sub("", unicodedata.normalize("NFKC", s).lower())
+    # A combining mark belongs to its word (Hindi vowel signs, the dot of a lowercased "İ").
+    s = "".join(c if c.isalnum() or unicodedata.category(c)[0] == "M" else " " for c in s)
+    words = s.split()
+    return " " + " ".join(words) + " " if words else ""
 
 
 def quote_in_text(quote: str, norm_text: str) -> bool:
-    """True when the fragments of ``quote`` (split at ellipses) occur in the target in order.
-
-    Each fragment must start after the end of the one before, so reversed or repeated fragments
-    do not pass."""
-    parts = [p.strip(" .\"'") for p in re.split(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…", quote)]
-    parts = [_norm(p) for p in parts if p.strip(" .\"'")]
+    """True when the fragments of ``quote`` (split at ellipses) occur in the target in order,
+    each as a run of whole words. Each fragment must start after the end of the one before, so
+    reversed or repeated fragments do not pass."""
+    parts = [n for n in (_norm(p) for p in re.split(r"\.\.\.|…", quote)) if n]
     if not parts:
         return False
     pos = 0
@@ -154,47 +185,89 @@ def quote_in_text(quote: str, norm_text: str) -> bool:
         found = norm_text.find(part, pos)
         if found < 0:
             return False
-        pos = found + len(part)
+        pos = found + len(part) - 1
     return True
 
 
-_FIELD_RE = r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):"
-_CLOSERS = {'"': ('"',), "“": ("”", '"')}
+def _as_shown(value: str) -> str:
+    """A QUOTE value without its outer marks, for display; the quote check ignores marks."""
+    value = value.strip().strip('"“”').strip()
+    if len(value) > 1 and value[0] + value[-1] in ("‘’", "''"):
+        value = value[1:-1].strip()
+    return value
 
 
-def _quote_open(value: str) -> bool:
-    """True when a QUOTE value opens with a quotation mark that has not closed yet."""
-    value = value.lstrip()
-    if not value or value[0] not in _CLOSERS:
-        return False
-    return not any(c in value[1:] for c in _CLOSERS[value[0]])
+_FIELD_RE = re.compile(r"(LEANS|POINTS TO|STRENGTH|QUOTE|WHY):\s*")
+# Everything else the parser reads as structure. check_quotes looks for the same patterns in the
+# target, so the two cannot drift apart.
+# Only spaces and tabs may come before a heading: "\s*" with a line anchor rescans every blank
+# line that follows, which is quadratic on a target with many of them.
+_REASONING_RE = re.compile(r"(?m)^[ \t]*REASONING\b")
+_PART2_RE = re.compile(r"(?mi)^[ \t]*PART 2\b")
+_ITEM_HEADS = ("IDEA", "OBSERVATION")
+
+
+def _item_head_re(head: str) -> re.Pattern[str]:
+    return re.compile(rf"(?m)^[ \t]*(?:\d+[.)][ \t]*)?{head}:")
+
+
+def _structure_in(text: str) -> str | None:
+    """The first piece of answer structure that also occurs in ``text``, if any."""
+    patterns = [_FIELD_RE, _REASONING_RE, _PART2_RE, *map(_item_head_re, _ITEM_HEADS)]
+    hits = [m for m in (p.search(text) for p in patterns) if m]
+    return min(hits, key=lambda m: m.start()).group().strip() if hits else None
+# The order the prompt asks for; QUOTE may repeat, the others appear at most once.
+_RANK = {"LEANS": 1, "POINTS TO": 1, "STRENGTH": 2, "QUOTE": 3, "WHY": 4}
+
+
+def _split_fields(chunk: str) -> tuple[dict[str, list[str]] | None, str | None]:
+    """Split one observation into its fields, or refuse it; return ``(fields, reason)``.
+
+    Every field name is structure here (check_quotes skips targets that contain one), so an
+    observation is accepted only when its fields come in the prompt's order (LEANS or POINTS TO,
+    STRENGTH, one or more QUOTEs, WHY), each but QUOTE at most once, and none is missing. A field
+    name invented inside a quote then shows up as a repeated or out-of-order field, and a heading
+    invented inside one leaves an observation without its WHY; either way the whole observation,
+    metadata included, is refused.
+    """
+    found = list(_FIELD_RE.finditer(chunk))
+    fields: dict[str, list[str]] = {"CLAIM": [chunk[:found[0].start() if found else None].strip()]}
+    last = 0
+    for j, m in enumerate(found):
+        key, rank = m.group(1), _RANK[m.group(1)]
+        if rank < last or (rank == last and key != "QUOTE"):
+            return None, f"{key}: is repeated or out of order"
+        last = rank
+        value = chunk[m.end():found[j + 1].start() if j + 1 < len(found) else None]
+        fields.setdefault(key, []).append(value.strip())
+    # A cut-off observation (a heading or REASONING line invented inside a quote ends it early)
+    # lacks a field; all 1,190 observations in 60 real answers had every one.
+    missing = [k for k in ("LEANS", "STRENGTH", "QUOTE", "WHY")
+               if k not in fields and not (k == "LEANS" and "POINTS TO" in fields)]
+    if missing:
+        names = "LEANS or POINTS TO" if missing[0] == "LEANS" else missing[0]
+        return None, f"it has no {names}: field, so it may be cut off"
+    return fields, None
 
 
 def _parse_items(block: str, head: str) -> list[dict[str, Any]]:
     # Items end where the reasoning section begins, so the last item's WHY stays its own.
-    end = re.search(r"(?m)^\s*REASONING\b", block)
+    end = _REASONING_RE.search(block)
     block = block[: end.start()] if end else block
-    starts = list(re.finditer(rf"(?m)^\s*(?:\d+[.)]\s*)?{head}:", block))
+    starts = list(_item_head_re(head).finditer(block))
     items = []
     for i, m in enumerate(starts):
         chunk = block[m.end(): starts[i + 1].start() if i + 1 < len(starts) else len(block)]
-        fields: dict[str, list[str]] = {"CLAIM": []}
-        key = "CLAIM"
-        pos = 0
-        for fm in re.finditer(_FIELD_RE, chunk):
-            # A field name inside a quoted QUOTE value ("... WHY: ...") is part of the quote.
-            if key == "QUOTE" and _quote_open(chunk[pos: fm.start()]):
-                continue
-            fields.setdefault(key, []).append(chunk[pos: fm.start()].strip())
-            key, pos = fm.group(1), fm.end()
-        if key == "QUOTE" and _quote_open(chunk[pos:]):
-            raise ReadError("a QUOTE in the reader answer never closes its quotation mark")
-        fields.setdefault(key, []).append(chunk[pos:].strip())
-        quotes = [q.strip().strip('"“”').strip() for q in fields.get("QUOTE", [])]
+        fields, reason = _split_fields(chunk)
+        if fields is None:
+            note = f"observation refused and left out of the quote check ({reason})"
+            items.append({"claim": None, "strength": None, "quotes": [], "why": None,
+                          "refused": reason, "quote_notes": [note]})
+            continue
         item: dict[str, Any] = {
             "claim": " ".join(fields["CLAIM"]).strip(),
             "strength": (fields.get("STRENGTH", [""])[0].split() or [None])[0],
-            "quotes": [q for q in quotes if q],
+            "quotes": [q for q in map(_as_shown, fields.get("QUOTE", [])) if q],
             "why": " ".join(fields.get("WHY", [])).strip() or None,
         }
         if "LEANS" in fields:
@@ -238,7 +311,7 @@ def _label(block: str, key: str) -> str:
 
 
 def parse_ideas_prose(answer: str) -> dict[str, Any]:
-    split = re.search(r"(?mi)^\s*PART 2\b", answer)
+    split = _PART2_RE.search(answer)
     if not split:
         raise ReadError("reader answer has no 'PART 2' section (refusal or format drift)")
     ideas_block, prose_block = answer[: split.start()], answer[split.start():]
@@ -270,16 +343,39 @@ def parse_which_model(answer: str) -> dict[str, Any]:
     }
 
 
-def check_quotes(parsed: dict[str, Any], text: str) -> dict[str, Any]:
+def check_quotes(parsed: dict[str, Any], text: str) -> tuple[dict[str, Any], list[str]]:
+    """Check each cited quote against the target; return the summary and the parse notes."""
     norm_text = _norm(text)
-    blocks = [parsed[k] for k in ("ideas", "prose") if k in parsed] or [parsed]
+    blocks = [(k, parsed[k]) for k in ("ideas", "prose") if k in parsed] or [(None, parsed)]
     n = found = 0
-    for b in blocks:
-        for item in b.get("evidence", []):
-            item["quotes_found"] = [quote_in_text(q, norm_text) for q in item["quotes"]]
-            n += len(item["quotes"])
-            found += sum(item["quotes_found"])
-    return {"n_quotes": n, "n_found": found, "found_rate": (found / n) if n else None}
+    notes = []
+    label = _structure_in(text)
+    if label:
+        # A quote of this target could hold a field name, so the answer's field names cannot
+        # all be taken as structure; no quote is checked.
+        notes.append(f"quote check skipped: the target itself contains {label!r}, which the "
+                     "answer format uses as structure, so quotes from it cannot be told apart "
+                     "from the answer's fields; the reader's overall answer still stands")
+        for name, b in blocks:
+            for i, item in enumerate(b.get("evidence", []), 1):
+                item["quotes_found"] = None
+                where = f"{name} item {i}" if name else f"item {i}"
+                notes += [f"{where}: {note}" for note in item.pop("quote_notes", [])]
+        return {"n_quotes": 0, "n_found": 0, "found_rate": None}, notes
+    for name, b in blocks:
+        for i, item in enumerate(b.get("evidence", []), 1):
+            where = f"{name} item {i}" if name else f"item {i}"
+            # A quote with no words left (an ellipsis alone) is not checked, never found.
+            item["quotes_found"] = [quote_in_text(q, norm_text) if _norm(q) else None
+                                    for q in item["quotes"]]
+            checked = [f for f in item["quotes_found"] if f is not None]
+            if len(checked) < len(item["quotes"]):
+                notes.append(f"{where}: {len(item['quotes']) - len(checked)} quote(s) with no "
+                             "words were not checked")
+            n += len(checked)
+            found += sum(checked)
+            notes += [f"{where}: {note}" for note in item.pop("quote_notes", [])]
+    return {"n_quotes": n, "n_found": found, "found_rate": (found / n) if n else None}, notes
 
 
 # ----------------------------------------------------------------- running --------------------
@@ -408,7 +504,7 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
                   else parse_which_model(answer))
     except ReadError as exc:
         return _error(str(exc), "bad_input", target, words)
-    quote_check = check_quotes(parsed, text)
+    quote_check, quote_notes = check_quotes(parsed, text)
 
     warnings = []
     if provenance == "unverified":
@@ -422,7 +518,9 @@ def build_envelope(args: argparse.Namespace) -> dict[str, Any]:
                         "heuristic for 'short', so read the result with extra caution")
     if quote_check["n_quotes"] and quote_check["n_found"] < quote_check["n_quotes"]:
         warnings.append(f"{quote_check['n_quotes'] - quote_check['n_found']} of "
-                        f"{quote_check['n_quotes']} cited quotes do not occur in the target")
+                        f"{quote_check['n_quotes']} cited quotes checked do not occur in the target"
+                        " (quotes in refused observations are not counted)")
+    warnings += quote_notes
     if not generator_labs:
         warnings.append("no --generator-lab declared: if the reader's own lab wrote or edited "
                         "this text, the read is self-assessment")
