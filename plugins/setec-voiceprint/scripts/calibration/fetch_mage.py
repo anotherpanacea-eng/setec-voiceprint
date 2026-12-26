@@ -88,20 +88,22 @@ def _check_huggingface_hub() -> bool:
         return False
 
 
-def _license(info) -> str | None:
+def _license(info) -> tuple[str, dict] | None:
     """Read the declaration on this snapshot. A tag cannot override a card."""
     card = info.card_data.get("license") if info.card_data else None
     if card is not None and not isinstance(card, str):
         return None
-    tags = [tag.partition(":")[2].strip().lower() for tag in (info.tags or [])
-            if tag.lower().startswith("license:")]
+    if info.tags is not None and not isinstance(info.tags, (list, tuple)):
+        return None
+    tags = [tag for tag in (info.tags or []) if tag.lower().startswith("license:")]
     if len(tags) > 1:
         return None
     declared = (card or "").strip().lower()
-    selected = LICENSES.get(declared or (tags[0] if tags else ""))
-    if tags and LICENSES.get(tags[0]) != selected:
+    tag = tags[0].partition(":")[2].strip().lower() if tags else ""
+    selected = LICENSES.get(declared or tag)
+    if not selected or (tags and LICENSES.get(tag) != selected):
         return None
-    return selected
+    return selected, {"card": card, "tags": tags}
 
 
 def _select_files(
@@ -157,10 +159,15 @@ def _identity(entry) -> tuple[int, str, str]:
     if type(size) is not int or size < 0:
         raise ValueError("missing size")
     if entry.lfs is not None:
-        if (type(entry.lfs["size"]) is not int or entry.lfs["size"] != size
-                or not re.fullmatch("[0-9a-f]{64}", entry.lfs["sha256"])):
+        try:
+            payload_size, digest = entry.lfs.size, entry.lfs.sha256
+        except AttributeError:
+            # Older Hub clients return a plain mapping.
+            payload_size, digest = entry.lfs["size"], entry.lfs["sha256"]
+        if (type(payload_size) is not int or payload_size != size
+                or not re.fullmatch("[0-9a-f]{64}", digest)):
             raise ValueError("invalid LFS metadata")
-        return size, "sha256", entry.lfs["sha256"]
+        return size, "sha256", digest
     if not re.fullmatch("[0-9a-f]{40}", entry.blob_id):
         raise ValueError("invalid Git identity")
     return size, "git", entry.blob_id
@@ -203,6 +210,10 @@ source before sharing data or derived material.
     )
 
 
+class _SnapshotError(ValueError):
+    """A user-facing message built only from local constants and checked names."""
+
+
 def _redirected(target: Path) -> bool:
     # Directory junctions can resolve elsewhere without being symlinks.
     return target.is_symlink() or target.resolve() != target.parent.resolve() / target.name
@@ -210,7 +221,7 @@ def _redirected(target: Path) -> bool:
 
 def _install_snapshot(stage: Path, target: Path, *, windows: bool) -> None:
     if _redirected(target):
-        raise ValueError("destination changed")
+        raise _SnapshotError("Snapshot destination changed.")
     if windows and target.exists():
         # Windows cannot rename onto an empty directory. rmdir fails if
         # another fetch has already published its nonempty result here.
@@ -228,15 +239,22 @@ def _publish(target: Path, record: dict, identities: dict, token: str | None,
     try:
         stage = tmp / "snapshot"
         for name in record["files"]:
-            fetched = hf_hub_download(
-                repo_id=HF_REPO_ID, filename=name, repo_type="dataset",
-                revision=record["revision"], local_dir=str(tmp / "download"),
-                token=token, force_download=refresh,
-            )
+            try:
+                fetched = hf_hub_download(
+                    repo_id=HF_REPO_ID, filename=name, repo_type="dataset",
+                    revision=record["revision"], local_dir=str(tmp / "download"),
+                    token=token, force_download=refresh,
+                )
+            except Exception:
+                # Even a Hub ValueError can expose private request details.
+                raise _SnapshotError(f"Could not download {name}.") from None
             dst = stage / name
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(fetched, dst)
-            _verify(dst, identities[name])
+            try:
+                _verify(dst, identities[name])
+            except ValueError:
+                raise _SnapshotError(f"Could not verify size or digest of {name}.") from None
         _write_receipts(stage, record)
         _install_snapshot(stage, target, windows=os.name == "nt")
     finally:
@@ -317,12 +335,14 @@ def _fetch(args: argparse.Namespace, target: Path) -> int:
         sys.stderr.write("Could not read the Hub dataset metadata.\n")
         return 3
     try:
-        observed = "skipped" if args.skip_license_check else _license(info)
+        decision = ("skipped", None) if args.skip_license_check else _license(info)
     except (AttributeError, TypeError, ValueError):
-        observed = None
-    if not observed:
+        decision = None
+    if not decision:
         sys.stderr.write("Expected one unambiguous MIT or Apache-2.0 declaration.\n")
         return 2
+
+    observed, declaration = decision
 
     try:
         revision = info.sha
@@ -352,6 +372,7 @@ def _fetch(args: argparse.Namespace, target: Path) -> int:
         "fetch_date": _dt.date.today().isoformat(),
         "split": args.split,
         "license": observed,
+        "license_observed": declaration,
         "files": names,
         "inventory": {
             name: {"size": size, "kind": kind, "digest": digest}
@@ -360,9 +381,11 @@ def _fetch(args: argparse.Namespace, target: Path) -> int:
     }
     try:
         _publish(target, record, identities, token, args.refresh)
-    except Exception:
-        # Hub exception strings can include request details.
-        sys.stderr.write("Could not download, verify or publish the MAGE snapshot.\n")
+    except _SnapshotError as error:
+        sys.stderr.write(f"{error}\n")
+        return 5
+    except Exception as error:
+        sys.stderr.write(f"Could not stage or publish the snapshot ({type(error).__name__}).\n")
         return 5
     print(f"Fetched {len(names)} verified files into {target}")
     print(f"  HF revision: {revision}\n  License check: {observed}\n  Split: {args.split}")

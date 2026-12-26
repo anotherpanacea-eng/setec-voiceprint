@@ -64,8 +64,10 @@ class Hub:
         header = f"blob {len(data)}\0".encode()
         blob = hashlib.sha1(header + data, usedforsecurity=False).hexdigest()
         lfs = None
-        if name == "valid.csv":
-            lfs = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        if name in {"valid.csv", "valid.parquet"}:
+            lfs = types.SimpleNamespace(
+                size=len(data), sha256=hashlib.sha256(data).hexdigest(), pointer_size=125,
+            )
             blob = "b" * 40  # A pointer, not an identity for the downloaded bytes.
         return types.SimpleNamespace(
             rfilename=name, blob_id=blob, size=len(data), lfs=lfs,
@@ -196,13 +198,14 @@ def test_full_flow_uses_checked_commit_and_exact_bytes(client):
     assert record["repo_id"] == "yaful/MAGE" and record["split"] == "all"
     assert record["revision"] == hub.sha and record["fetch_date"]
     assert record["license"] == "apache-2.0"
+    assert record["license_observed"] == {"card": hub.license, "tags": hub.tags}
     assert record["files"] == sorted(hub.files)
     assert set(record["inventory"]) == set(hub.files)
     for entry in hub.siblings:
         identity = record["inventory"][entry.rfilename]
         assert identity == {
             "size": entry.size, "kind": "sha256" if entry.lfs else "git",
-            "digest": entry.lfs["sha256"] if entry.lfs else entry.blob_id,
+            "digest": entry.lfs.sha256 if entry.lfs else entry.blob_id,
         }
     published = {p.relative_to(fm.TARGET_DIR).as_posix()
                  for p in fm.TARGET_DIR.rglob("*") if p.is_file()}
@@ -217,6 +220,7 @@ def test_skip_does_not_assert_rights_or_skip_pinning(client):
     record = json.loads((fm.TARGET_DIR / ".fetch_record.json").read_bytes())
     notice = (fm.TARGET_DIR / "NOTICE.md").read_text(encoding="utf-8")
     assert record["license"] == "skipped" and "skipped" in notice
+    assert record["license_observed"] is None
     assert "MIT" not in notice and "Permissive" not in notice
 
 
@@ -232,11 +236,11 @@ def test_invalid_snapshot_never_publishes(client, fault, capsys):
     elif fault == "missing-identity":
         hub.siblings[0].blob_id = None
     elif fault == "lfs-size":
-        hub.siblings[1].lfs["size"] += 1
+        hub.siblings[1].lfs.size += 1
     elif fault == "bad-size":
         hub.siblings[0].size = "5"
     elif fault == "missing-sha256":
-        del hub.siblings[1].lfs["sha256"]
+        del hub.siblings[1].lfs.sha256
     elif fault == "missing-both":
         hub.siblings[1].lfs = hub.siblings[1].blob_id = None
     elif fault == "stale-cache":
@@ -259,9 +263,44 @@ def test_invalid_snapshot_never_publishes(client, fault, capsys):
     assert fm.main(["--skip-license-check"]) != 0
     assert not fm.TARGET_DIR.exists()
     assert not list(fm.REPO_ROOT.rglob("*.csv"))
-    assert "synthetic transport detail" not in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "synthetic transport detail" not in err
+    if fault in {"git-content", "lfs-content"}:
+        assert "verify" in err and ("test.csv" if fault == "git-content" else "valid.csv") in err
+    if fault == "late-error":
+        assert "download" in err and "valid.csv" in err
     if fault in {"traversal", "case-alias", "windows-name", "short-revision"}:
         assert not hub.calls
+
+
+def test_binary_snapshots_with_legacy_lfs_metadata(client):
+    fm, hub = client
+    hub.license, hub.tags = "Apache 2.0", ["other", "license:apache2.0"]
+    hub.files = {
+        "train.parquet": b"PAR1\x00\xff\r\nGitPAR1",
+        "valid.parquet": b"PAR1\x00\xff\r\nLFSPAR1",
+    }
+    hub.siblings = [hub.entry(k, v) for k, v in hub.files.items()]
+    hub.siblings[1].lfs = vars(hub.siblings[1].lfs)
+    assert fm.main([]) == 0
+    for name, data in hub.files.items():
+        assert (fm.TARGET_DIR / name).read_bytes() == data
+    rec = json.loads((fm.TARGET_DIR / ".fetch_record.json").read_bytes())
+    assert rec["license"] == "apache-2.0"
+    assert rec["license_observed"] == {"card": "Apache 2.0", "tags": ["license:apache2.0"]}
+
+
+def test_untrusted_download_error_is_never_echoed(client, capsys):
+    fm, hub = client
+
+    def bad_request(name):
+        raise ValueError("private URL details")
+
+    hub.before_download = bad_request
+    assert fm.main([]) == 5
+    err = capsys.readouterr().err
+    assert "download" in err and "data/train.csv" in err
+    assert "private URL details" not in err and not fm.TARGET_DIR.exists()
 
 
 def test_refresh_protects_nonempty_directory_and_allows_fresh_split(client):
