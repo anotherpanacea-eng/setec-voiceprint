@@ -607,8 +607,48 @@ def dedup_records(
 # --------------- Manifest I/O (stdlib) ----------------------------
 
 
-def _load_manifest_records(path: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
-    """Return ``(rows, (id, text) records)`` from a JSONL manifest.
+class SourceReplacedError(RuntimeError):
+    """The manifest to rewrite in place is no longer the file that was read."""
+
+
+def _open_output(path: Path):
+    """Open ``path`` for writing UTF-8/LF, creating it 0600 whatever the umask.
+
+    Outputs carry rows or ids from corpora that may be private, and who could
+    read the source does not say who can reach the output. An existing file
+    keeps its permissions.
+    """
+    return open(path, "w", encoding="utf-8", newline="\n",
+                opener=lambda name, flags: os.open(name, flags, 0o600))
+
+
+def _open_in_place(path: Path, source: os.stat_result):
+    """Open the manifest at ``path`` for rewriting, only if it is still ``source``.
+
+    The check is on the open file and precedes truncation, so a file swapped in
+    since the read is neither overwritten nor given the rows.
+    """
+    try:
+        f = open(path, "r+", encoding="utf-8", newline="\n")
+    except FileNotFoundError as exc:
+        raise SourceReplacedError("the manifest was removed while it was being processed") from exc
+    try:
+        if not os.path.samestat(os.fstat(f.fileno()), source):
+            raise SourceReplacedError("the manifest was replaced while it was being processed")
+        f.truncate(0)
+    except BaseException:
+        f.close()
+        raise
+    return f
+
+
+def _load_manifest_records(
+    path: Path,
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]], os.stat_result]:
+    """Return ``(rows, (id, text) records, source)`` from a JSONL manifest.
+
+    ``source`` identifies the file the rows were read from, taken from the open
+    descriptor so that replacing the path afterwards cannot change it.
 
     Text is taken from an inline ``text`` field, else resolved from a
     ``text_path`` / ``path`` relative to the manifest's directory. Rows without
@@ -619,7 +659,10 @@ def _load_manifest_records(path: Path) -> tuple[list[dict[str, Any]], list[tuple
     rows: list[dict[str, Any]] = []
     records: list[tuple[str, str]] = []
     base = path.resolve().parent
-    for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    with path.open(encoding="utf-8") as f:
+        source = os.fstat(f.fileno())
+        text = f.read()
+    for line_no, raw in enumerate(text.splitlines(), 1):
         raw = raw.strip()
         if not raw:
             continue
@@ -643,7 +686,7 @@ def _load_manifest_records(path: Path) -> tuple[list[dict[str, Any]], list[tuple
                 records.append((rid, fp.read_text(encoding="utf-8", errors="replace")))
             else:
                 sys.stderr.write(f"  manifest line {line_no}: {fp} not found; not compared\n")
-    return rows, records
+    return rows, records, source
 
 
 def dedup_manifest(
@@ -660,9 +703,12 @@ def dedup_manifest(
     Every row whose id is in ``result.dropped`` is removed; all other rows —
     including rows the loader couldn't resolve to text — pass through in their
     original order. When ``out_path`` is None the input is rewritten in place
-    (unless ``dry_run``). Returns the :class:`DedupResult` for reporting.
+    (unless ``dry_run``), and refused if it is no longer the file that was read.
+    A new output is owner-only. Returns the :class:`DedupResult` for reporting.
     """
-    rows, records = _load_manifest_records(manifest_path)
+    # Settled before the read: the path may name another file, or none, afterwards.
+    in_place = out_path is None or (out_path.exists() and out_path.samefile(manifest_path))
+    rows, records, source = _load_manifest_records(manifest_path)
     result = dedup_records(
         records, threshold=threshold, num_perm=num_perm, shingle_size=shingle_size,
     )
@@ -672,7 +718,7 @@ def dedup_manifest(
     kept_rows = [r["_row"] for r in rows if r["_id"] not in drop_ids]
     target = out_path or manifest_path
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w", encoding="utf-8", newline="\n") as f:
+    with _open_in_place(target, source) if in_place else _open_output(target) as f:
         for row in kept_rows:
             f.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
     return result
@@ -2229,7 +2275,7 @@ def run(args: argparse.Namespace) -> int:
             sys.stderr.write("[near_dup_dedup] verification requires --dry-run --json, both verify paths, and no --out/--passages.\n")
             return 2
         try:
-            rows, _ = _load_manifest_records(args.manifest)
+            rows, _, _ = _load_manifest_records(args.manifest)
             result = dedup_manifest(args.manifest, threshold=args.threshold,
                                     num_perm=args.num_perm, shingle_size=args.shingle_size,
                                     dry_run=True)
@@ -2251,14 +2297,18 @@ def run(args: argparse.Namespace) -> int:
         return 2
     if getattr(args, "passages", False):
         return _run_passages(args)
-    result = dedup_manifest(
-        args.manifest,
-        out_path=args.out,
-        threshold=args.threshold,
-        num_perm=args.num_perm,
-        shingle_size=args.shingle_size,
-        dry_run=args.dry_run,
-    )
+    try:
+        result = dedup_manifest(
+            args.manifest,
+            out_path=args.out,
+            threshold=args.threshold,
+            num_perm=args.num_perm,
+            shingle_size=args.shingle_size,
+            dry_run=args.dry_run,
+        )
+    except SourceReplacedError as exc:
+        sys.stderr.write(f"[near_dup_dedup] {exc}; nothing was written.\n")
+        return 2
     if args.json:
         _write_data_stdout(json.dumps(result.to_dict(), indent=2) + "\n")
     else:
@@ -2370,7 +2420,8 @@ def _run_passages(args: argparse.Namespace) -> int:
             return 2
     elif args.report_out:
         args.report_out.parent.mkdir(parents=True, exist_ok=True)
-        args.report_out.write_text(text + "\n", encoding="utf-8", newline="\n")
+        with _open_output(args.report_out) as f:
+            f.write(text + "\n")
     if args.json:
         _write_data_stdout(text + "\n")
     else:
