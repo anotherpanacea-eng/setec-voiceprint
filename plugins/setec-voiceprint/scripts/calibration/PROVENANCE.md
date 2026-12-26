@@ -48,7 +48,9 @@ python3 plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py \
   --out "local results/fresh audit.json"
 ```
 
-Fresh publication requires a filesystem that supports hard links. An
+On Windows use `py -3.12` or the Python interpreter in your environment
+and pass the same arguments on one line. Fresh publication requires a
+filesystem that supports hard links. An
 existing destination is refused before scoring. To append deliberately,
 use `--update-ledger` on an existing private JSON list of calibration
 entries with unique slugs. Replacing a matching slug also requires
@@ -56,6 +58,8 @@ entries with unique slugs. Replacing a matching slug also requires
 replacing the file. Keep other writers away during an update. If a process
 dies with a lock, verify ownership and the saved ledger before recovery.
 The CLI protects the bundled ledger and the obsolete root default location.
+An update replaces the file with a private temporary file. On POSIX this
+also resets its mode to owner-only.
 Review any proposed public entry separately under the audit policy above.
 
 New entries have a versioned `replay` object. The historical
@@ -88,7 +92,8 @@ record before attempting a legacy replay.
    ```
 
 5. Use `subprocess.run(command, shell=False, check=True)` after inspection.
-   The replay verifies manifest and routing digests and ordered label/score pairs.
+   The replay checks the manifest and settings before scoring. A change to
+   the ordered label/score pairs also aborts publication.
    When a records cache was used, it requires a compatible complete cache
    and never refreshes it. Cache fingerprints include resolved paths.
    Stick to the original data location for cached work. Choose a fresh cache path
@@ -99,8 +104,12 @@ record before attempting a legacy replay.
 
 Treat the ledger and caches as private. Slugs and simple routing identifiers
 are public labels. Keep operator notes separately. Private paths become
-input slots. Private routing values have a shared digest so a different
-binding will fail even if it would produce the same scores. The
+input slots. A settings digest checks model identifiers, revisions, tiers, the
+embedding device and precision requests, routing, sampling and statistical settings
+before scoring. The resolved bootstrap device and chunk size are recorded
+separately. Keep the original bindings. This check cannot pin the contents of a
+moving alias or a local model. A records-only entry lists withheld routing
+fields under `redacted_routing`. Keep those labels separately. The
 `calibration.bootstrap_confidence` field applies to
 `tpr_ci`, `fpr_ci` and `precision_ci`. The older `*_ci_95` fields carry
 values only at 95% confidence.
@@ -178,6 +187,9 @@ To populate this ledger:
          --out ai-prose-baselines-private/editlens/_survey_2026-XX-XX.json
      ```
 5. Pick the signals whose calibration entries pass the **Selection criteria**.
+   For each one, use a separate fresh private `--out` for the single-signal
+   command as shown in [Replaying a calibration safely](#replaying-a-calibration-safely).
+   Review the resulting entry before proposing any change to the bundled ledger.
 6. **Document the run as an audit entry in this file.** Use the **Template for new entries** below, tag with `[POLICY: AUDIT-ONLY]`, and reference the synthesis doc (a sibling of `references/calibration-findings-2026-05-10.md`) where the cross-signal narrative and any polarity-inversion findings get the longer treatment. The corresponding entry in `scripts/calibration/thresholds_calibrated.json` is the calibrator's audit ledger; under the Stylometry-to-the-people policy this is the load-bearing artifact for the run.
 7. **Do NOT edit `scripts/variance_audit.py`'s `COMPRESSION_HEURISTICS`** to set `provenance=<slug>`, `provisional=False`, and `value=<derived>` as a framework commit. The pre-policy workflow (in place through v1.42.3) did exactly that and produced a single committed EditLens-anchored threshold that was rolled back in v1.42.6 when the MAGE calibration surfaced the cross-corpus polarity-inversion finding. The framework's shipped `COMPRESSION_HEURISTICS` values stay at the pre-calibration heuristic level (`provisional=True`, `provenance=None`) regardless of how many corpora the calibration toolchain has run against.
 8. **Two legitimate next moves**, depending on what you want from the calibration:

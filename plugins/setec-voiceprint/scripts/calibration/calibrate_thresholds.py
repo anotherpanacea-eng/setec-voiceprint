@@ -1211,10 +1211,21 @@ def _pairs_fingerprint(pairs: Sequence[tuple[int, float]]) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def _routing_fingerprint(args: argparse.Namespace) -> str:
-    """Keep user-defined IDs distinct even when their literal text is private."""
-    settings = [getattr(args, field, None) for field in ("use", *_ROUTING_AXES)]
-    return "sha256:" + hashlib.sha256(json.dumps(settings).encode()).hexdigest()
+def _settings_fingerprint(args: argparse.Namespace) -> str:
+    """Reject changed inputs before model work, even if scores would match."""
+    fields = (
+        "signal", "use", *_ROUTING_AXES, "tier2", "tier3", "tier4",
+        "embedding_model", "embedding_revision", "embedding_device", "embedding_dtype",
+        "surprisal_model", "surprisal_revision", "surprisal_dtype", "surprisal_batch_size",
+        "max_entries", "max_entries_seed", "fpr_target", "bootstrap_seed",
+        "bootstrap_resamples", "bootstrap_confidence", "bootstrap_engine",
+        "allow_polarity_inversion", "polarity_inversion_margin",
+    )
+    settings = {key: getattr(args, key, None) for key in fields}
+    if settings["max_entries"] is not None and settings["max_entries_seed"] is None:
+        settings["max_entries_seed"] = settings["bootstrap_seed"] or 42
+    payload = json.dumps(settings, sort_keys=True, default=str).encode()
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
 def _public_id(value: str | None) -> str | None:
@@ -1258,7 +1269,7 @@ def _replay(
         value = getattr(args, axis, None)
         option(axis, value, private=_public_id(value) != value)
     models = {}
-    for name in ("embedding", "surprisal"):
+    for name in (("embedding", "surprisal") if standalone else ()):
         # Only known public aliases and pinned commit IDs are inline. Do not
         # copy model paths, private repositories or authentication parameters.
         model = getattr(args, name + "_model", None)
@@ -1272,7 +1283,7 @@ def _replay(
             else:
                 from setec.core.surprisal_backend import DEFAULT_MODEL, MODEL_ALIASES as aliases
                 default = aliases[DEFAULT_MODEL]
-        if enabled and standalone:
+        if enabled:
             # This names the selected configuration, not evidence that a
             # backend loaded or that a remote model revision was pinned.
             models[name] = (default if model is None else
@@ -1305,10 +1316,12 @@ def _replay(
         # model scoring when a previously complete cache becomes unavailable.
         argv.extend(["--records-cache", {"input": "records_cache"}, "--require-cache-hit"])
     option("expect_manifest_sha256", meta.get("manifest_sha256") if standalone else None)
-    option("expect_routing_sha256", _routing_fingerprint(args) if standalone else None)
+    settings_hash = _settings_fingerprint(args)
+    option("expect_settings_sha256", settings_hash if standalone else None)
     option("expect_pairs_sha256", pair_hash)
     replay = {
-        "routing_sha256": _routing_fingerprint(args),
+        "settings_sha256": settings_hash,
+        "redacted_routing": [axis for axis in _ROUTING_AXES if entry[axis] == "<operator-input>"],
         "version": 1, "scope": scope, "origin": origin,
         "entrypoint": "plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py",
         "argv": argv if standalone else None,
@@ -3025,8 +3038,8 @@ def _require_cache_shape(payload: Any) -> None:
 
 def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
     """Preflight before scoring, cache refresh or creation of any directory."""
-    if args.expect_routing_sha256 is not None and args.expect_routing_sha256 != _routing_fingerprint(args):
-        raise SystemExit("Routing inputs differ from the replay record.")
+    if args.expect_settings_sha256 is not None and args.expect_settings_sha256 != _settings_fingerprint(args):
+        raise SystemExit("Settings differ from the replay record.")
     if not 0 < args.bootstrap_confidence < 1 or not 0 <= args.fpr_target <= 1:
         raise SystemExit("Expected confidence in (0, 1) and FPR target in [0, 1].")
     _validate_polarity_margin(args.polarity_inversion_margin)
@@ -3159,7 +3172,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-cache-hit", action="store_true",
                         help="Read a compatible complete cache without falling back to scoring.")
     parser.add_argument("--expect-manifest-sha256", help="Require this replay manifest digest.")
-    parser.add_argument("--expect-routing-sha256", help="Require these exact routing inputs.")
+    parser.add_argument("--expect-settings-sha256", help="Require the saved model, routing and calibration settings.")
     parser.add_argument("--expect-pairs-sha256", help="Require these ordered replay inputs.")
     parser.add_argument("--bootstrap-resamples", type=int, default=2000)
     parser.add_argument("--bootstrap-confidence", type=float, default=0.95)
@@ -3444,6 +3457,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         _check_scoring_signal(args)
+        args.manifest = str(Path(args.manifest).expanduser())
         out_path, prior = _check_destinations(args)
         if args.expect_manifest_sha256 is not None and (
             _manifest_content_hash(Path(args.manifest)) != args.expect_manifest_sha256

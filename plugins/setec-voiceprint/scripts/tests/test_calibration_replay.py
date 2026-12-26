@@ -251,6 +251,26 @@ def test_model_settings_and_private_slots(tmp_path, monkeypatch):
     ]:
         assert argv[argv.index("--" + key) + 1] == value
 
+    fresh = tmp_path / "verified.json"
+    original = _materialize(entry, manifest=manifest, fresh_output=fresh,
+                            embedding_model=tmp_path / "fixture_model", embedding_revision="fixture_private")
+    assert ct.main(original) == 0
+    assert _one(fresh)["calibration"] == entry["calibration"]
+    monkeypatch.setattr(ct, "load_or_score_corpus", lambda *a, **kw: pytest.fail("started scoring"))
+    for key, bad in [
+        ("embedding-model", "fixture/other"), ("embedding-revision", "other-revision"),
+        ("embedding-device", "cuda"), ("embedding-dtype", "fp32"),
+        ("surprisal-model", "fixture/other"), ("surprisal-revision", "b" * 40),
+        ("surprisal-dtype", "bf16"), ("surprisal-batch-size", "8"),
+        ("bootstrap-seed", "90"), ("bootstrap-resamples", "100"),
+    ]:
+        wrong = original.copy()
+        wrong[wrong.index("--out") + 1] = str(tmp_path / "unused.json")
+        wrong[wrong.index("--" + key) + 1] = bad
+        with pytest.raises(SystemExit, match="Settings differ"):
+            ct.main(wrong)
+        assert not (tmp_path / "unused.json").exists()
+
 
 def _rows():
     column = ct.COMPRESSION_HEURISTICS["surprisal_sd"].signal_path
@@ -360,7 +380,7 @@ def test_no_standalone_command_for_records_or_pairs(tmp_path, fast):
     args = argparse.Namespace(
         signal="surprisal_sd", use="validation", fpr_target=.01, bootstrap_resamples=10,
         bootstrap_confidence=.95, bootstrap_seed=91, manifest=str(tmp_path / "fixture.jsonl"),
-        notes="fixture_caveat", slug="sharded_fixture",
+        notes="fixture_caveat", slug="sharded_fixture", tier3=True, tier4=True,
     )
     entry = ct.derive_threshold_from_records(
         [] if fast else _rows(), args=args, scoring_meta={},
@@ -368,6 +388,7 @@ def test_no_standalone_command_for_records_or_pairs(tmp_path, fast):
     )
     assert entry["replay"]["scope"] == ("pairs_only" if fast else "records_only")
     assert entry["replay"]["argv"] is None
+    assert entry["replay"]["redacted_routing"] == []
     assert "No standalone replay" in entry["harness_command"]
     assert "fixture_caveat" not in json.dumps(entry)
 
@@ -440,6 +461,7 @@ def test_private_routing_is_bound_without_copying_ids(tmp_path):
     assert run.returncode == 0, run.stderr
     entry = _one(out)
     assert private_id not in json.dumps(entry)
+    assert entry["replay"]["redacted_routing"] == ["generator"]
     dest = tmp_path / "result.json"
     for value in ("fixture/different-model", private_id):
         flags = _materialize(entry, manifest=manifest, fresh_output=dest, generator=value)
@@ -447,7 +469,7 @@ def test_private_routing_is_bound_without_copying_ids(tmp_path):
         if value == private_id:
             assert replay.returncode == 0 and _one(dest)["calibration"] == entry["calibration"]
         else:
-            assert replay.returncode and "Routing inputs differ" in replay.stderr
+            assert replay.returncode and "Settings differ" in replay.stderr
             assert not dest.exists()
 
 
@@ -487,3 +509,32 @@ def test_fpr_upper_endpoint_is_replayable(tmp_path, monkeypatch):
     argv = _materialize(_one(out), manifest=flags[1], fresh_output=tmp_path / "again.json")
     assert argv[argv.index("--fpr-target") + 1] == "1.0"
     assert ct.main(argv) == 0
+
+
+def test_each_cli_option_has_an_explicit_replay_policy(tmp_path, monkeypatch):
+    flags = _mock_cli(tmp_path, monkeypatch)
+    parsed = set()
+    check = ct._check_destinations
+
+    def inspect_options(args):
+        parsed.update(vars(args))
+        return check(args)
+
+    monkeypatch.setattr(ct, "_check_destinations", inspect_options)
+    out = tmp_path / "new.json"
+    assert ct.main([*flags, "--out", str(out)]) == 0
+    replay = _one(out)["replay"]
+    literal_flags = {
+        item[2:].replace("-", "_").removeprefix("no_")
+        for item in replay["argv"] if isinstance(item, str) and item.startswith("--")
+    }
+    conditional = {
+        "max_entries", "max_entries_seed", "bootstrap_device", "bootstrap_chunk_size",
+        "embedding_model", "embedding_revision", "embedding_device",
+        "surprisal_model", "surprisal_revision", "comparator_class", "judge", "generator",
+        "records_cache", "require_cache_hit", "allow_polarity_inversion",
+    }
+    # Omit free text, write permissions and cache management on every replay.
+    omit = {"notes", "replace", "update_ledger", "refresh_cache", "records_cache_flush_every"}
+    assert not literal_flags & omit
+    assert parsed == literal_flags | conditional | omit
