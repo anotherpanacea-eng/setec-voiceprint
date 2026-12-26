@@ -1,0 +1,9 @@
+### Fixed
+
+- Single-signal calibration requires a fresh explicit `--out`. Use
+  `--update-ledger` for deliberate private updates. New audit records
+  identify required local inputs and preserve scoring and bootstrap
+  settings in a versioned argument list. Cached replays require the
+  original compatible cache, including the seeded sample. Source and
+  license stay unknown without a matching declaration. See the
+  calibration provenance guide for legacy entries and privacy details.
