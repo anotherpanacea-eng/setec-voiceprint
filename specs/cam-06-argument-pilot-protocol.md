@@ -370,13 +370,18 @@ Per calibration spec §3.3, applied to the pilot:
   the named reader has seen unit-level labels (trial output or label runs), the owner names an
   unexposed replacement reader, who reads the whole sample; the sample is not narrowed. If no
   unexposed reader is available, what follows depends on when that is known:
-  - **Before decision 10:** no label run starts. Decision 10 needs a named unexposed reader (§16).
-  - **After labeling starts:** the audit for each population the reader had not locked is recorded
-    as **not done**, an explicit entry in the audit answers rather than a missing file. Answers
-    already locked stand. Stage 1 accepts the entry and gives the eligible and sampled counts and
-    no rate. Adjudication, applicability and the descriptive report go ahead. The write-up says
-    that agreed units had no check in that population, and the post-labeling go or no-go (§13) on
-    it cannot be a go.
+  - **Before the first call of the label runs** (§10 step 11), including after decision 10: no
+    label run starts until an unexposed reader is named. Decision 10 needs one (§16).
+  - **From that call on:** the audit for each affected population is recorded as **not done**, an
+    explicit entry in the audit answers rather than a missing file. Stage 1 accepts the entry and
+    gives the eligible and sampled counts and no rate. Adjudication, applicability and the
+    descriptive report go ahead. The write-up says that agreed units had no check in that
+    population, and the post-labeling go or no-go (§13) on it cannot be a go.
+- **Which locked answers stand:** a population's locked answers stand only if the reader was
+  unexposed until that lock. If it is found at any later time that the reader was exposed before
+  it, those answers are set aside: kept in private custody, marked as such, and used for nothing.
+  An unexposed replacement then reads that population's whole sample, or its audit is recorded as
+  not done as above. Any stage 1, applicability or report output that used the answers is redone.
 - **Scoring:** a reader abstention or a skipped unit counts as a disagreement. Below 10 eligible
   units the report gives the count only. With six works per population no interval is reported.
 
@@ -523,6 +528,8 @@ None of these exist today. Each is its own reviewed change; this protocol does n
    - a population with no jointly assigned role, and one where both labelers used a single value
      throughout, with agreement and kappa unavailable where §13 says so;
    - an audit recorded as not done, with stage 1, applicability and the report still completing;
+   - exposure before a lock, found only after it: the locked answers set aside, then a
+     replacement's reading used in one run and the audit recorded as not done in another;
    - an empty population with its applicability record;
    - a `B2_only` population with its role measures suppressed, and a row 2 population with every
      measure suppressed;
