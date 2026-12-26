@@ -1386,8 +1386,12 @@ class CalibrationRoutingError(SystemExit):
 _ROUTING_AXES = ("comparator_class", "judge", "generator")
 
 
-def require_matching_routing(args: argparse.Namespace, meta: dict[str, Any]) -> None:
+def require_matching_routing(
+    args: argparse.Namespace, meta: dict[str, Any] | None,
+) -> None:
     """Missing keys identify legacy defaults only. Never infer a non-default axis."""
+    if meta is None:
+        meta = {}
     if not isinstance(meta, dict):
         raise CalibrationRoutingError("Invalid calibration routing metadata.")
     for axis in _ROUTING_AXES:
@@ -2491,7 +2495,7 @@ def derive_threshold_from_records(
     records: list[dict[str, Any]],
     *,
     args: argparse.Namespace,
-    scoring_meta: dict[str, Any],
+    scoring_meta: dict[str, Any] | None,
     pre_extracted_pairs: list[tuple[int, float]] | None = None,
 ) -> dict[str, Any]:
     """Per-signal threshold sweep + provenance entry composition.

@@ -952,7 +952,7 @@ def survey_one_signal(
     """
     spec = COMPRESSION_HEURISTICS[signal]
     direction = ct.calibration_direction(signal, parent_args)
-    if cached_scoring_meta is not None:
+    if cached_records is not None:
         ct.require_matching_routing(parent_args, cached_scoring_meta)
     heuristic_value = getattr(spec, "value", None)
     if not isinstance(heuristic_value, (int, float)):
@@ -965,7 +965,7 @@ def survey_one_signal(
         heuristic_value=heuristic_value,
     )
     try:
-        if cached_records is not None and cached_scoring_meta is not None:
+        if cached_records is not None:
             entry = ct.derive_threshold_from_records(
                 cached_records,
                 args=inner,
@@ -1176,7 +1176,9 @@ def _load_survey_cache(
         return {}
     out: dict[str, SurveyRow] = {}
     for sig, row_d in (payload.get("rows") or {}).items():
-        if isinstance(row_d, dict):
+        # Older incomplete rows cannot establish a direction. Re-sweep
+        # these as we already do when a required field is missing.
+        if isinstance(row_d, dict) and row_d.get("direction") not in (None, ""):
             try:
                 out[sig] = SurveyRow.from_dict(row_d)
             except (KeyError, TypeError):
@@ -1260,6 +1262,8 @@ def run_survey(
         raise
 
     ct.require_matching_routing(parent_args, cached_scoring_meta)
+    if cached_scoring_meta is None:
+        cached_scoring_meta = {}
     workers = max(1, int(getattr(parent_args, "aggregate_workers", 1)))
 
     # Survey-level per-signal checkpoint (#133): load any compatible cached

@@ -1439,8 +1439,6 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
             all_records.extend(cache.get("records") or [])
             if cache.get("meta"):
                 meta_list.append(cache["meta"])
-            elif state_task == "calibration_survey" and cache.get("scoring_meta"):
-                meta_list.append(cache["scoring_meta"])
         contributing.append(sid)
     integrity_failures = (
         len(missing_done_shards)

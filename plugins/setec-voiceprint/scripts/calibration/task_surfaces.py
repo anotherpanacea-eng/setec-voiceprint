@@ -196,7 +196,7 @@ def _score_shard_calibration_survey(
     sigterm_event: Any,
     flush_every: int,
     task_params: dict[str, Any],
-    run_context: dict[str, Any],
+    run_context: dict[str, Any] | None,
 ) -> ShardResult:
     """Wrap shard_runner.DEFAULT_SCORER's existing signature into
     the new task-surface contract.
@@ -207,6 +207,8 @@ def _score_shard_calibration_survey(
     monkeypatches ``shard_runner.DEFAULT_SCORER`` to inject a
     stub.
     """
+    if run_context is None:
+        run_context = {}
     require_default_shard_routing(task_params, run_context)
     # Lazy import so this module imports cleanly even when
     # shard_runner itself is mid-initialization (it imports us at
@@ -795,7 +797,10 @@ def _aggregate_calibration_records(
     has already validated for existence + SHA. Required for
     streaming mode; ignored otherwise.
     """
-    require_default_shard_routing(vars(args), state, *meta_list)
+    require_default_shard_routing(vars(args), state)
+    for meta in meta_list:
+        if meta is not None:
+            require_default_shard_routing(meta)
     if not getattr(args, "no_derive", False):
         try:
             import calibrate_thresholds as ct  # type: ignore
@@ -896,7 +901,7 @@ def _aggregate_calibration_records(
     has_input = streaming or bool(all_records)
 
     if ct is not None and has_input:
-        merged_meta = meta_list[0] if meta_list else {}
+        merged_meta = (meta_list[0] or {}) if meta_list else {}
         fpr_target = state.get("fpr_target")
         if fpr_target is None:
             fpr_target = state.get("task_params", {}).get(

@@ -262,3 +262,50 @@ def test_legacy_cache_cannot_supply_an_unrecorded_axis(tmp_path, monkeypatch, st
     with pytest.raises(SystemExit, match="routing"):
         ct.load_or_score_corpus(args, cache_path=cache)
     assert cache.read_bytes() == before
+
+
+def test_missing_metadata_only_identifies_defaults(tmp_path, monkeypatch):
+    expected = ct.derive_threshold_from_records(_records(), args=_args(tmp_path), scoring_meta={})
+    entry = ct.derive_threshold_from_records(_records(), args=_args(tmp_path), scoring_meta=None)
+    assert entry == expected
+    monkeypatch.setattr(ct, "derive_threshold", lambda *_: pytest.fail("rescored"))
+    for expected_axes in ({}, {"comparator_class": "raid"}):
+        args = _args(tmp_path, **expected_axes)
+        if expected_axes:
+            with pytest.raises(SystemExit, match="routing"):
+                cs.survey_one_signal(
+                    SIGNAL, args, tpr_floor=.2, aggressiveness_tolerance=.1,
+                    cached_records=_records(), cached_scoring_meta=None,
+                )
+        else:
+            row = cs.survey_one_signal(
+                SIGNAL, args, tpr_floor=.2, aggressiveness_tolerance=.1,
+                cached_records=_records(), cached_scoring_meta=None,
+            )
+            assert row.direction == "lt" and row.threshold == expected["derived_value"]
+    monkeypatch.setattr(sr, "DEFAULT_SCORER", lambda *a, **kw: {"records": [], "meta": None})
+    result = ts._score_shard_calibration_survey(
+        shard_manifest_path=tmp_path / "fixture.jsonl", cache_path=tmp_path / "scores.json",
+        sigterm_event=None, flush_every=100, task_params={}, run_context=None,
+    )
+    assert result["meta"] == {}
+
+
+@pytest.mark.parametrize("missing", ["absent", None, ""])
+def test_legacy_survey_row_without_direction_is_reswept(tmp_path, monkeypatch, missing):
+    path = tmp_path / "survey.json"
+    args = _args(tmp_path, survey_cache=str(path))
+    monkeypatch.setattr(cs.ct, "load_or_score_corpus", lambda *a, **kw: (_records(), None, True))
+    first = cs.run_survey(args, signals=[SIGNAL])
+    saved = json.loads(path.read_bytes())
+    row = saved["rows"][SIGNAL]
+    if missing == "absent":
+        del row["direction"]
+    else:
+        row["direction"] = missing
+    row["threshold"] = -1
+    path.write_text(json.dumps(saved), encoding="utf8")
+    resumed = cs.run_survey(args, signals=[SIGNAL])
+    assert resumed["rows"] == first["rows"]
+    assert resumed["rows"][0]["direction"] == "lt"
+    assert resumed["rows"][0]["threshold"] > 0
