@@ -335,39 +335,57 @@ def _under_common_umask(call):
 
 @_needs_datasketch
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
-@pytest.mark.parametrize("source_mode, expected", [(0o600, 0o600), (0o640, 0o600), (0o644, 0o644)])
-def test_new_manifest_is_owner_only_unless_its_source_is_public(tmp_path, source_mode, expected):
-    """Under umask 022 a private Gmail manifest used to yield a world-readable one.
-
-    A group-readable source must not pass its group bits on: the new file can
-    belong to a different, broader group.
-    """
+@pytest.mark.parametrize("source_mode", [0o600, 0o640, 0o604, 0o644])
+def test_new_manifest_is_owner_only(tmp_path, source_mode):
+    """Source permissions never widen a new manifest: 0604 excludes its own group,
+    and a 0644 file may sit in a private folder."""
     manifest, out = tmp_path / "draft.jsonl", tmp_path / "deduped.jsonl"
     manifest.write_text(json.dumps({"id": "a", "path": "a.txt"}) + "\n", encoding="utf-8")
     manifest.chmod(source_mode)
     _under_common_umask(lambda: ndd.dedup_manifest(manifest, out_path=out))
-    assert stat.S_IMODE(out.stat().st_mode) == expected
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
 
 
 @_needs_datasketch
-@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
-def test_source_swapped_for_a_public_file_does_not_publish_private_rows(tmp_path, monkeypatch):
-    manifest, out = tmp_path / "draft.jsonl", tmp_path / "deduped.jsonl"
+def test_in_place_rewrite_keeps_only_the_kept_rows(tmp_path):
+    manifest = tmp_path / "draft.jsonl"
+    rows = [{"id": "base", "text": BASE}, {"id": "near_dup", "text": NEAR_DUP}]
+    manifest.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert ndd.dedup_manifest(manifest, threshold=0.6).dropped == ["base"]
+    assert [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()] == rows[1:]
+
+
+@_needs_datasketch
+@pytest.mark.parametrize("explicit_out", [False, True])
+@pytest.mark.parametrize("swap", ["replaced", "removed"])
+def test_in_place_rewrite_refuses_a_manifest_swapped_mid_run(
+    tmp_path, monkeypatch, swap, explicit_out,
+):
+    """Private rows must not land in, or destroy, a file that took the path."""
+    manifest = tmp_path / "draft.jsonl"
     manifest.write_text(json.dumps({"id": "private", "text": BASE}) + "\n", encoding="utf-8")
-    manifest.chmod(0o600)
+    public_bytes = b'{"id": "public"}\n'
     dedup_records = ndd.dedup_records
 
     def swap_then_dedup(*args, **kwargs):
-        public = tmp_path / "public.jsonl"
-        public.write_text(json.dumps({"id": "public"}) + "\n", encoding="utf-8")
-        public.chmod(0o644)
-        public.replace(manifest)
+        if swap == "removed":
+            manifest.unlink()
+        else:
+            public = tmp_path / "public.jsonl"
+            public.write_bytes(public_bytes)
+            public.replace(manifest)
         return dedup_records(*args, **kwargs)
 
     monkeypatch.setattr(ndd, "dedup_records", swap_then_dedup)
-    _under_common_umask(lambda: ndd.dedup_manifest(manifest, out_path=out))
-    assert json.loads(out.read_text(encoding="utf-8"))["id"] == "private"
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    argv = [str(manifest)] + (["--out", str(manifest)] if explicit_out else [])
+    stderr = io.StringIO()
+    with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+        assert ndd.main(argv) == 2
+    assert "nothing was written" in stderr.getvalue()
+    if swap == "replaced":
+        assert manifest.read_bytes() == public_bytes
+    else:
+        assert not manifest.exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
