@@ -34,6 +34,113 @@ Format: one section per threshold, in chronological order. New
 entries land via PR. Slugs match the keys in
 `scripts/calibration/thresholds_calibrated.json`.
 
+## Replaying a calibration safely
+
+Use a private, fresh `--out`. Both relative input and output paths are
+relative to the process working directory. From the repository root, a
+model-free check with a local synthetic manifest looks like this.
+
+```sh
+python3 plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py \
+  --manifest "fixtures/example manifest.jsonl" --signal burstiness_B \
+  --fpr-target 0.01 --bootstrap-seed 91 --bootstrap-resamples 10 \
+  --no-tier2 --no-tier3 --no-tier4 --slug fixture_only \
+  --out "local results/fresh audit.json"
+```
+
+On Windows use `py -3.12` or the Python interpreter in your environment
+and pass the same arguments on one line. Fresh publication requires a
+filesystem that supports hard links. An
+existing destination is refused before scoring. To append deliberately,
+use `--update-ledger` on an existing private JSON list of calibration
+entries with unique slugs. Invalid JSON and nonfinite values block an
+update. Preserve the original and choose a fresh path. Replacing a matching slug also requires
+`--replace`. Updates check the original bytes under a sibling lock before
+replacing the file. Keep other writers away during an update. If a process
+dies with a lock, verify ownership and the saved ledger before recovery.
+The CLI protects the bundled ledger and the obsolete root default location.
+Fresh files and replacements come from private temporary files. On POSIX
+their permissions are owner-only, including after an update.
+Review any proposed public entry separately under the audit policy above.
+
+New entries have a versioned `replay` object. The historical
+`harness_command` field is display text only. Older commands can omit tier
+opt-outs, seeds and other settings. Recover those from the original run
+record before attempting a legacy replay.
+
+1. Check the calibrator digest, commit when available, runtime, selected
+   tiers, model revisions, precision and bootstrap settings. Reuse the
+   same environment. A moving model alias or an unpinned revision may
+   produce different scores. Only enable model tiers you intend to run.
+2. Use `replay.version == 1` and `scope` of `standalone` or `subsample`.
+   A sample remains a pipeline check. Library, survey and shard entries
+   based on records or pre-extracted pairs have no standalone argv.
+3. Resolve `replay.entrypoint` against the same repository root. For an
+   installed plugin, use its own `scripts/calibration/calibrate_thresholds.py`.
+   Review the options in `replay.argv` from a trusted ledger. Each
+   `{"input": "name"}` is one required local argument. Supply the original
+   manifest, a fresh output and any indicated models, revisions, routing
+   values or cache. Use absolute paths to change directories safely.
+   When `local_input_names` is nonempty, keep those original settings
+   separately in a trusted private JSON object. Use exactly the listed
+   names and their original string values. For example, the synthetic
+   slot `generator` could have the local record `{"generator": "fixture/example"}`.
+   Bind `expect_local_inputs` to that file's path and supply the values as
+   separate arguments. Never include credentials. The CLI compares these
+   values before scoring. The original local record is the source of truth.
+   Changing both the record and the supplied values defeats that check.
+4. Pass the resulting array as individual process arguments on Windows or
+   POSIX, with the Python executable and script path first. For example,
+   with a reviewed entry, local script path and private bindings in memory,
+   the following Python code creates the process argument list.
+
+   ```python
+   options = [bindings[item["input"]] if isinstance(item, dict) else item
+              for item in entry["replay"]["argv"]]
+   command = [sys.executable, str(script), *options]
+   ```
+
+5. Use `subprocess.run(command, shell=False, check=True)` after inspection.
+   The replay checks the manifest and settings before scoring. A change to
+   the ordered label/score pairs also aborts publication.
+   When a records cache was used, it requires a compatible complete cache
+   and never refreshes it. Cache fingerprints include resolved paths.
+   Stick to the original data location for cached work. Choose a fresh cache path
+   for new data or use `--refresh-cache` deliberately on a verified cache. On the same CPU
+   and Python loop engine, compare the threshold, rates and intervals
+   exactly. Investigate differing results before reuse. GPU and other
+   runtime changes can affect numeric reproducibility.
+
+`replay.score_request` records the configured Tier 4 batch size and the
+precision requests for active pluggable models. The batch size is a request,
+not a count of items actually scored together. A first cache hit checks the
+original requests as well as resolved precision. A missing setting on a
+complete legacy cache is recorded as `null`. Use the original cache for
+replay. A partial cache with an unknown active setting cannot safely resume.
+Choose a fresh path and retain the old file.
+
+Treat the ledger and caches as private. Slugs and simple routing identifiers
+are public labels. Keep operator notes separately. Private paths become
+input slots. The settings digest covers public settings and the names of
+private slots. It excludes the private values. Keep the original local
+record out of shared artifacts. A manifest, text or pair fingerprint may
+still identify data. Never publish the raw ledger or cache. Share only
+independently reviewed aggregate findings. The resolved bootstrap device
+and chunk size are separate. A moving alias or a local model may change
+even with the same identifier. A records-only entry lists withheld routing
+fields under `redacted_routing`. Keep those labels separately. The
+`calibration.bootstrap_confidence` field applies to
+`tpr_ci`, `fpr_ci` and `precision_ci`. The older `*_ci_95` fields carry
+values only at 95% confidence.
+
+Attribution defaults to `unknown`. A local `.fetch_record.json` must sit
+beside the manifest, name a supported public repository, contain a
+40-hex revision and bind the actual manifest via `manifest_sha256` in
+`sha256:<hex>` form. Only an explicit recognized license from a matching
+record is reported. This records a local declaration. Verify terms with
+the source before redistribution. A nearby or ancestor download receipt
+alone cannot establish the origin of a converted manifest.
+
 ## Status
 
 Under the "Stylometry to the people" policy stated above, **no
@@ -65,7 +172,9 @@ To populate this ledger:
      ```
      The HuggingFace path additionally verifies the dataset card declares CC BY-NC-SA 4.0 at fetch time. Use this path when the calibration run's provenance entry should reference an HF dataset revision rather than a GitHub commit.
 
-   Both fetchers write to `ai-prose-baselines-private/editlens/` and both produce CSVs the next step's preset shapes consume. `calibrate_thresholds.py` reads `.fetch_record.json` and writes the corpus pin into the provenance entry's `corpus` field; both fetcher records use a `revision` key (the GitHub fetcher's commit SHA aliases as `revision` for HF-compat) so the downstream calibrator doesn't care which fetcher produced the file.
+   Both fetchers write CSVs for the next step. Preserve their original revision
+   records separately. See [Replaying a calibration safely](#replaying-a-calibration-safely)
+   for the additional manifest binding needed to attribute a ledger entry.
 3. Convert to manifest: `python3 scripts/calibration/editlens_to_manifest.py --source <fetched-csv> --preset editlens_nonnative --out ai-prose-baselines-private/editlens/manifest_nonnative.jsonl --text-dir ai-prose-baselines-private/editlens/nonnative_text`
 4. **Survey** every signal in `COMPRESSION_HEURISTICS` (all 11) before picking the first to encode (see "Selection criteria" below — do not assume any specific signal is the first to land). The survey wrapper handles the loop, the aggregation, and the gate evaluation:
    ```
@@ -97,6 +206,9 @@ To populate this ledger:
          --out ai-prose-baselines-private/editlens/_survey_2026-XX-XX.json
      ```
 5. Pick the signals whose calibration entries pass the **Selection criteria**.
+   For each one, use a separate fresh private `--out` for the single-signal
+   command as shown in [Replaying a calibration safely](#replaying-a-calibration-safely).
+   Review the resulting entry before proposing any change to the bundled ledger.
 6. **Document the run as an audit entry in this file.** Use the **Template for new entries** below, tag with `[POLICY: AUDIT-ONLY]`, and reference the synthesis doc (a sibling of `references/calibration-findings-2026-05-10.md`) where the cross-signal narrative and any polarity-inversion findings get the longer treatment. The corresponding entry in `scripts/calibration/thresholds_calibrated.json` is the calibrator's audit ledger; under the Stylometry-to-the-people policy this is the load-bearing artifact for the run.
 7. **Do NOT edit `scripts/variance_audit.py`'s `COMPRESSION_HEURISTICS`** to set `provenance=<slug>`, `provisional=False`, and `value=<derived>` as a framework commit. The pre-policy workflow (in place through v1.42.3) did exactly that and produced a single committed EditLens-anchored threshold that was rolled back in v1.42.6 when the MAGE calibration surfaced the cross-corpus polarity-inversion finding. The framework's shipped `COMPRESSION_HEURISTICS` values stay at the pre-calibration heuristic level (`provisional=True`, `provenance=None`) regardless of how many corpora the calibration toolchain has run against.
 8. **Two legitimate next moves**, depending on what you want from the calibration:
@@ -244,7 +356,7 @@ Pre-registered. Each calibration commit should be a small reviewable diff coveri
 
 - One `COMPRESSION_HEURISTICS` registry edit (`value` + `provenance` + `provisional` flipped together — the `ThresholdSpec` dataclass enforces the `provisional` / `provenance` mutex in `__post_init__`).
 - One new section in this file using the **Template for new entries** below.
-- One element appended to `scripts/calibration/thresholds_calibrated.json` (the calibrator does this automatically; review the diff).
+- A separately reviewed audit entry prepared in a fresh private ledger with an explicit `--out`.
 - CHANGELOG entry + `plugin.json` version bump. PATCH if the calibration is documentation-shaped (no behavior change because the new value lands close to the old heuristic); MINOR if the band classifier's verdict will shift on borderline documents under realistic inputs.
 
 The 9 corpus-independent regression tests in `scripts/tests/test_calibration_provenance.py` will catch any drift across the four artifacts before the commit can land. The 10th test (corpus-dependent re-derive) will additionally re-run calibration in environments where the private corpus is available.
@@ -440,17 +552,17 @@ The `Polarity gate` bullet is required as of v1.59.0 — it reads `matched` for 
 Slugs follow the convention `<corpus>_<signal>_fpr<target>_<iso-date>`,
 e.g. `editlens_nonnative_burstiness_B_fpr0.01_2026-05-08`. The
 slug is the foreign key into
-`scripts/calibration/thresholds_calibrated.json`; matching slugs
-across the registry, the JSON ledger, and this Markdown ledger are
-what `scripts/tests/test_calibration_provenance.py` enforces.
+`scripts/calibration/thresholds_calibrated.json`. The tests in
+`scripts/tests/test_calibration_provenance.py` check the JSON ledger and
+its registry references. Check the corresponding Markdown entry separately.
 
 ## Reading this ledger
 
-- Every entry references the corpus by name + URL + revision SHA;
-  no entry quotes corpus content or per-row reference-detector
-  scores.
-- The `derived_value` is the floating-point threshold encoded in
-  `scripts/variance_audit.py`'s `COMPRESSION_HEURISTICS` registry.
+- New entries record the declared public source when it can be matched
+  to the manifest. Otherwise the attribution is unknown. Keep source
+  text and per-row reference scores out of public entries.
+- The `derived_value` records the fitted threshold for this run. The
+  shipped registry remains subject to the audit policy above.
 - The empirical metrics (AUC, AP, TPR, FPR, precision, CIs) are
   in-sample on the corpus the threshold was derived from. Heldout
   performance is roadmap.
