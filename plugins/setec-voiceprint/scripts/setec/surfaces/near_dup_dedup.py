@@ -672,7 +672,11 @@ def dedup_manifest(
     kept_rows = [r["_row"] for r in rows if r["_id"] not in drop_ids]
     target = out_path or manifest_path
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w", encoding="utf-8", newline="\n") as f:
+    # The kept rows are copied from the source manifest, so a new output is never
+    # readable by anyone who could not read the source. The umask still applies.
+    mode = 0o600 | (manifest_path.stat().st_mode & 0o066)
+    with open(target, "w", encoding="utf-8", newline="\n",
+              opener=lambda path, flags: os.open(path, flags, mode)) as f:
         for row in kept_rows:
             f.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
     return result

@@ -326,6 +326,22 @@ def test_dedup_manifest_round_trip(tmp_path):
 
 
 @_needs_datasketch
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+@pytest.mark.parametrize("source_mode, expected", [(0o600, 0o600), (0o640, 0o640), (0o644, 0o644)])
+def test_new_manifest_is_no_more_readable_than_its_source(tmp_path, source_mode, expected):
+    """A private Gmail manifest used to yield a world-readable one under umask 022."""
+    manifest, out = tmp_path / "draft.jsonl", tmp_path / "deduped.jsonl"
+    manifest.write_text(json.dumps({"id": "a", "path": "a.txt"}) + "\n", encoding="utf-8")
+    manifest.chmod(source_mode)
+    previous = os.umask(0o022)
+    try:
+        ndd.dedup_manifest(manifest, out_path=out)
+    finally:
+        os.umask(previous)
+    assert stat.S_IMODE(out.stat().st_mode) == expected
+
+
+@_needs_datasketch
 def test_dedup_manifest_dry_run_does_not_write(tmp_path):
     manifest = tmp_path / "m.jsonl"
     original = (
