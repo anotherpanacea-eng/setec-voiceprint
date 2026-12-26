@@ -538,7 +538,9 @@ class TestProvenanceEntryRecordsComparatorClass:
         ]
         args = argparse.Namespace(
             manifest="/tmp/x", use="validation",
-            signal="burstiness_B", fpr_target=0.01,
+            signal="burstiness_B",
+            # 15 negatives resolve no FPR finer than 1/15.
+            fpr_target=0.1,
             out=None, slug=None, replace=False,
             bootstrap_resamples=10, bootstrap_confidence=0.95,
             bootstrap_seed=42, tier2=False, tier3=False,
@@ -563,18 +565,9 @@ class TestProvenanceEntryRecordsComparatorClass:
         # derive_threshold_from_records returns the provenance entry
         # via the public path. We don't need to assert on the full
         # threshold math -- just on the new field's presence.
-        try:
-            entry = ct.derive_threshold_from_records(
-                records, args=args, scoring_meta=scoring_meta,
-            )
-        except (KeyError, ValueError, AttributeError, SystemExit):
-            # If the synthetic fixture is too minimal for the real
-            # sweep, fall back to confirming the structured field
-            # would be there by inspecting the builder.
-            pytest.skip(
-                "synthetic fixture too minimal for full sweep; "
-                "harness_command coverage above pins the contract"
-            )
+        entry = ct.derive_threshold_from_records(
+            records, args=args, scoring_meta=scoring_meta,
+        )
         assert entry.get("comparator_class") == "raid"
         # And the replay command surfaces it.
         assert "--comparator-class raid" in entry.get(
@@ -605,7 +598,9 @@ class TestProvenanceEntryRecordsComparatorClass:
         ]
         args = argparse.Namespace(
             manifest="/tmp/x", use="validation",
-            signal="burstiness_B", fpr_target=0.01,
+            signal="burstiness_B",
+            # 15 negatives resolve no FPR finer than 1/15.
+            fpr_target=0.1,
             out=None, slug=None, replace=False,
             bootstrap_resamples=10, bootstrap_confidence=0.95,
             bootstrap_seed=42, tier2=False, tier3=False,
@@ -625,14 +620,9 @@ class TestProvenanceEntryRecordsComparatorClass:
             "n_entries_full": 30, "n_entries_scored": 30,
             "scored_at": "2026-05-18T00:00:00Z",
         }
-        try:
-            entry = ct.derive_threshold_from_records(
-                records, args=args, scoring_meta=scoring_meta,
-            )
-        except (KeyError, ValueError, AttributeError, SystemExit):
-            pytest.skip(
-                "synthetic fixture too minimal for full sweep"
-            )
+        entry = ct.derive_threshold_from_records(
+            records, args=args, scoring_meta=scoring_meta,
+        )
         # The field is present and None.
         assert "comparator_class" in entry
         assert entry["comparator_class"] is None
