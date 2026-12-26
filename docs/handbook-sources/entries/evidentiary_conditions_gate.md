@@ -1,3 +1,3 @@
 # Which conditions would limit the use of the other results?
 
-Unverified prerequisites leave the proposed inference unsupported.
+Missing or weak evidence lowers the permitted use. Facts you declare, such as `--has-known-author`, are taken on trust and not checked.
