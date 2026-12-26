@@ -1,5 +1,10 @@
 # SETEC threshold calibration provenance
 
+> **MAGE correction, 2026-12-26.** Earlier imports reversed both classes.
+> Treat MAGE-derived thresholds, directions and cross-corpus conclusions
+> as unverified until replayed. See [Checking MAGE labels](#checking-mage-labels)
+> and the [corrected comparisons](../../references/calibration-findings-2026-05-11-mage.md).
+
 ## Policy: this ledger is an audit trail, not a registry of authoritative thresholds
 
 As of 2026-05-11, SETEC follows a **"Stylometry to the people"** posture: the framework ships methods, tooling, and PROVENANCE discipline. It does not ship per-signal decision thresholds derived from labeled corpora (EditLens, RAID, MAGE, or any other) as load-bearing defaults. Anchored thresholds derived from one corpus do not generalize to the user's register mix without local recalibration, and shipping them as defaults would constitute the implicit-generalization claim SETEC otherwise refuses to make.
@@ -11,7 +16,7 @@ What this means in practice:
 - **Users wanting a corpus-anchored threshold for their own context** should run `calibrate_thresholds.py` against their own labeled baseline. The PROVENANCE pattern is the methodology to follow; the entries below are illustrative examples of what a calibration run produces, not a registry of authoritative numbers.
 - **Entries pre-dating this policy** are tagged below with a `[POLICY: AUDIT-ONLY]` banner. The numbers stay in `thresholds_calibrated.json` for reproducibility, but `COMPRESSION_HEURISTICS` was reverted to its pre-calibration heuristic for the affected signals.
 
-The policy reflects the framework's claim-license discipline. Earlier turns of SETEC development treated EditLens-derived thresholds as the validation outcome that lets a signal "graduate" from heuristic to calibrated; the implicit assumption was that EditLens-anchored numbers would generalize to other registers and corpora. Surveying RAID and MAGE made that assumption visible and untenable. The cleaner posture: ship methods + tooling + provenance discipline, let users anchor against their own corpora.
+Calibration depends on the population, labels and operating point. Evidence on one corpus leaves transfer to other registers open. The framework ships methods and a provenance trail so users can validate against their own corpora.
 
 ---
 
@@ -111,7 +116,7 @@ Pre-registered before any data was inspected. A signal earns its first committed
 
 ## Polarity-inversion gate (v1.59.0+)
 
-The cross-corpus polarity-inversion finding (every Tier 1 signal flipped polarity between EditLens val and MAGE on consecutive days — see the **mage_full_tier1_fpr0.01_2026-05-11** entry below) was the empirical motivation for adding an automatic gate to the calibration toolchain. The README's "Why no verdict" section names this finding as load-bearing for the Stylometry-to-the-people posture; v1.59.0 wires the posture into code so the operator can't accidentally publish an inverted-polarity threshold.
+The historical EditLens/MAGE comparison motivated this gate. Its MAGE interpretation has since been withdrawn. The gate checks agreement with a declared direction. It cannot verify the labels supplied to it.
 
 ### How the gate fires
 
@@ -169,9 +174,8 @@ ledger cross-reference. RAID is large and adversarial-rich (12
 attack transforms × 11 models × 8 domains); the right corpus
 for R7's robustness card AND for threshold calibration that
 should generalize across decoding strategies. MAGE is the
-cross-check: 10 source datasets, binary labels, no adversarial
-variants, useful for confirming RAID-derived thresholds aren't
-overfit to RAID's generation distribution.
+cross-check across multiple source datasets. Keep the GPT paraphrase
+split separate from the other binary-labeled examples.
 
 **Recommended sequence for the first cross-corpus calibration:**
 
@@ -179,9 +183,36 @@ overfit to RAID's generation distribution.
 2. `python3 scripts/calibration/raid_to_manifest.py --no-adversarial --no-nonprose` — converts to manifest.
 3. Run `calibration_survey.py` against the RAID manifest; commit any signals whose RAID-derived threshold passes the five selection-criteria gates.
 4. `python3 scripts/calibration/fetch_mage.py` — pulls all of MAGE (~554 MB).
-5. `python3 scripts/calibration/mage_to_manifest.py` — converts MAGE.
+5. Convert the source files into a fresh manifest and [check MAGE labels](#checking-mage-labels).
 6. Run `calibration_survey.py` against the MAGE manifest. Confirm RAID-derived thresholds replicate. Where they don't, the divergence goes into the calibration *findings* (not the ledger) and becomes part of the next ledger entry's `notes`.
 7. For R7's adversarial robustness card: pull the adversarial variants (`fetch_raid.py` without `--no-adversarial`, ~17 GB total) and feed `adversarial_robustness_card.py` from the RAID adversarial-class slices.
+
+## Checking MAGE labels
+
+Use the [upstream binary convention](https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md).
+For a fresh import, point both destinations at a new private directory.
+For example, from the plugin root, with `MAGE` set to the source
+directory and `OUT` to a fresh directory under the private data root,
+
+```sh
+python3 scripts/calibration/mage_to_manifest.py --source-dir "$MAGE" \
+  --manifest "$OUT/manifest.jsonl" --text-dir "$OUT/text"
+```
+
+- Join each row to its original file, zero-based row position and source.
+  Compare `notes.label` and `ai_status`. A source label of `1` maps to
+  `pre_ai_human`. A `0` maps to `ai_generated` by default. Only machine
+  rows can receive outline or explicit paraphrase refinements. The
+  upstream `*_human_para` and `*_gpt4_para` rows carry `0` and retain
+  the default machine class. Their suffix does not establish a DIPPER attack.
+- New rows record `notes.label_convention` as `0=machine,1=human`. A
+  missing stamp leaves the orientation unknown. A filename, valid JSON
+  or successful schema check alone cannot establish the source mapping.
+  Check skips and split counts before using a new import.
+- Keep old inputs and outputs for audit. Rebuild any reversed or
+  unverifiable manifest, invalidate dependent caches for future runs,
+  and recompute class counts, metrics, gate decisions and intervals.
+  Check downstream references to May and June MAGE runs before reuse.
 
 ## In-sample calibration
 
@@ -235,6 +266,10 @@ The 9 corpus-independent regression tests in `scripts/tests/test_calibration_pro
 
 ## mage_full_tier1_fpr0.01_2026-05-11
 
+> **Superseded.** The following record preserves the original class
+> counts and conclusions for audit. The MAGE polarity and gate claims
+> are withdrawn. See [the correction](../../references/calibration-findings-2026-05-11-mage.md).
+
 > **[POLICY: AUDIT-ONLY]** Audit record under the "Stylometry to the people" policy stated at the top of this file. No threshold from this run is encoded in `COMPRESSION_HEURISTICS`. The empirical findings are recorded here for reproducibility and for the cross-corpus comparison documented in `references/calibration-findings-2026-05-11-mage.md`.
 
 - **Run type:** Full Tier-1 survey across all 11 SETEC signals (8 Tier 1 scored; Tier 2 / Tier 3 skipped via `--no-tier2 --no-tier3`)
@@ -277,7 +312,7 @@ The four-of-four passable gates are `polarity_matches`, `enough_negatives`, `int
 
 **0 of 11 signals passed all gates.** No signal earns a committed threshold under the framework's pre-registered selection criteria. Even if the framework's policy permitted shipping anchored thresholds (which it does not, per the "Stylometry to the people" posture), the MAGE results would not produce one.
 
-### Cross-corpus polarity inversion
+### Cross-corpus polarity inversion (withdrawn)
 
 Every Tier 1 signal that produced a comparable measurement on both EditLens (2026-05-10) and MAGE (2026-05-11) **flipped polarity between the two corpora**. The signals that matched the registry hypothesis on EditLens (`burstiness_B`, `sentence_length_sd`, `fkgl_sd`, `connective_density`) inverted on MAGE. The signals that inverted on EditLens (`mattr`, `mtld`, `yules_k`, `shannon_entropy`) matched polarity on MAGE. This is the load-bearing finding: stylometric signals do not have stable polarity across corpora because the polarity depends on what the human comparator looks like. EditLens's ESL-student-writing comparator and MAGE's adversarial-mixed comparator produce opposite-direction signals for the same underlying corpus property.
 
@@ -288,6 +323,12 @@ The MAGE result confirms the "Stylometry to the people" policy as load-bearing. 
 Full analysis in `references/calibration-findings-2026-05-11-mage.md`.
 
 ## raid_full_smoothing_fpr0.01_2026-06-03
+
+> **Partial correction.** The historical MAGE comparisons below are
+> withdrawn, including the three-corpus interpretation and the direction
+> comparison for adjacent cosine. Rejoining the MAGE source labels changes
+> its integrated AUC from 0.357 to 0.643 on the same 171 usable rows.
+> This label correction leaves the standalone RAID results unchanged.
 
 > **[POLICY: AUDIT-ONLY]** Audit record under the "Stylometry to the people" policy stated at the top of this file. No threshold from this run is encoded in `COMPRESSION_HEURISTICS`. Recorded for reproducibility and for the three-corpus (EditLens / MAGE / RAID) polarity comparison the 2026-05-11 MAGE entry predicted. Full analysis lives in the run summaries under `ai-prose-baselines-private/gi_runs/` (not in the plugin tree): `raid_calib_strongpair_2026-06-03/VALIDATION_smoothing_polarity_2026-06-03.md`, `mage_harness_2026-06-03/MAGE_SUMMARY_2026-06-03.md`, `raid_adversarial_R7_2026-06-03/R7_SUMMARY_2026-06-03.md`, `raid_bakeoff_FG_2026-06-03/BAKEOFF_SUMMARY_2026-06-03.md`.
 

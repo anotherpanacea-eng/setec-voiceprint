@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""mage_to_manifest.py — convert MAGE parquet files into a SETEC
+"""mage_to_manifest.py — convert MAGE CSV or parquet files into a SETEC
 manifest slice.
 
-Companion to `fetch_mage.py`. Walks the local MAGE parquet
+Companion to `fetch_mage.py`. Walks the local MAGE CSV or parquet
 files (under `ai-prose-baselines-private/mage/`), iterates
 rows, spills per-row text to bucketed dirs, and emits a
 manifest JSONL the harnesses consume.
 
-MAGE schema (per the HF on-disk CSVs, verified 2026-05-10):
+MAGE schema, as documented by the dataset authors:
+https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md
 
   - `text`    the text body (what SETEC's tools see)
-  - `label`   0 = human, 1 = machine
+  - `label`   0 = machine, 1 = human
   - `src`     source dataset / generator name (e.g.,
               "cmv_human", "xsum_machine_specified_GLM130B").
               (The HF dataset card calls this column `source`;
@@ -26,9 +27,9 @@ Manifest mapping (aligned with
   - `id`              mage_<split>_<row_index>
   - `path`            relative path under --text-dir to the
                       spilled text file
-  - `ai_status`       "pre_ai_human" if label == 0;
-                      "ai_generated" if label == 1.
-                      v1.50.0+ (B.4) refinements:
+  - `ai_status`       "pre_ai_human" if label == 1;
+                      "ai_generated" if label == 0.
+                      v1.50.0+ (B.4) refinements for machine rows only:
                       * `src` listed in --outline-sources →
                         "ai_generated_from_outline"
                       * `src` matches DIPPER paraphrase tokens
@@ -53,7 +54,7 @@ Manifest mapping (aligned with
                       generator / dataset name; the HF dataset
                       card calls this `source` but the on-disk
                       CSV uses `src`)
-  - `notes`           {label, original_source, split,
+  - `notes`           {label, label_convention, original_source, split,
                       source_file, hf_revision}
 
 Usage:
@@ -76,6 +77,8 @@ import csv
 import hashlib
 import json
 import sys
+from contextlib import ExitStack
+from numbers import Real
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -215,11 +218,11 @@ def _ai_status_for_label(
     *,
     outline_sources: frozenset[str] | set[str] = DEFAULT_OUTLINE_SOURCES,
 ) -> str:
-    """MAGE's label is binary: 0 = human, 1 = machine.
+    """MAGE encodes the human class as 1 and the machine class as 0.
 
     Maps to manifest_validator.ALLOWED_AI_STATUS:
-      0 → "pre_ai_human"
-      1 → "ai_generated" — unless the row's ``src`` is in
+      1 → "pre_ai_human"
+      0 → "ai_generated" — unless the row's ``src`` is in
            ``outline_sources``, in which case we emit
            "ai_generated_from_outline" per SPEC §7.2 (B.4).
       anything else → "unknown"
@@ -229,30 +232,30 @@ def _ai_status_for_label(
     outline-sources entry of ``"hello-simpleai/hc3"`` (and vice
     versa).
     """
-    try:
-        label_int = int(label)
-    except (TypeError, ValueError):
+    # CSV contains single digits. Parquet may expose numbers. Converting
+    # arbitrary inputs with int() would also turn 0.8 into a machine label.
+    if isinstance(label, str):
+        label = label.strip()
+        if label not in ("0", "1"):
+            return "unknown"
+        label = int(label)
+    elif isinstance(label, bool) or not isinstance(label, Real) or label not in (0, 1):
         return "unknown"
-    if label_int == 0:
+
+    if label == 1:
         return "pre_ai_human"
-    if label_int == 1:
-        if src is not None and outline_sources:
-            normalized = str(src).strip().lower()
-            if normalized in {s.lower() for s in outline_sources}:
-                return "ai_generated_from_outline"
-        return "ai_generated"
-    return "unknown"
+    if src is not None and outline_sources:
+        normalized = str(src).strip().lower()
+        if normalized in {s.lower() for s in outline_sources}:
+            return "ai_generated_from_outline"
+    return "ai_generated"
 
 
 def _is_paraphrase_src(src: Any) -> bool:
-    """B.4: heuristic for adversarial-paraphrase rows.
+    """B.4 heuristic for exports with explicit paraphrase markers.
 
-    Returns True when the row's ``src`` value contains one of the
-    documented paraphrase-attack tokens (e.g., MAGE's
-    ``OOD-set-gpt-paraphrased`` subset surfaces as ``src`` strings
-    containing 'paraphrase'). Caller pairs the True result with an
-    ``ai_status`` override to ``ai_edited`` and a
-    ``notes.attack: "dipper_paraphrase"`` annotation.
+    The original MAGE *_human_para and *_gpt4_para sources use a GPT
+    paraphraser. Keep their machine label without claiming a DIPPER attack.
     """
     if src is None:
         return False
@@ -314,7 +317,10 @@ def convert(args: argparse.Namespace) -> int:
     n_skipped_empty = 0
     n_skipped_unknown_label = 0
 
-    with manifest_path.open("w", encoding="utf-8") as fh_out:
+    # Delay opening the destination so an unusable export cannot
+    # truncate a previous manifest.
+    with ExitStack() as stack:
+        fh_out = None
         for source_file in source_files:
             if args.limit and n_written >= args.limit:
                 break
@@ -352,10 +358,12 @@ def convert(args: argparse.Namespace) -> int:
                     attack_label = "dipper_paraphrase"
                     ai_status = "ai_edited"
 
+                if fh_out is None:
+                    fh_out = stack.enter_context(manifest_path.open("w", encoding="utf-8"))
                 row_id = f"mage_{split}_{row_index:07d}"
                 text_path = _bucketed_text_path(text_dir, row_id)
                 text_path.parent.mkdir(parents=True, exist_ok=True)
-                text_path.write_text(text, encoding="utf-8")
+                text_path.write_text(text, encoding="utf-8", newline="")
 
                 # MAGE spans 10 source datasets with per-row
                 # source variation; no single `register` value
@@ -389,6 +397,7 @@ def convert(args: argparse.Namespace) -> int:
                     "source_id": src_value,
                     "notes": {
                         "label": row.get("label"),
+                        "label_convention": "0=machine,1=human",
                         "original_source": src_value,
                         "split": split,
                         "source_file": source_file.name,
@@ -411,6 +420,11 @@ def convert(args: argparse.Namespace) -> int:
                 )
                 n_written += 1
 
+    if not n_written:
+        sys.stdout.write(f"Skipped: {n_skipped_empty} empty, {n_skipped_unknown_label} unknown label\n")
+        sys.stderr.write("No nonempty MAGE rows with valid binary labels. Manifest unchanged.\n")
+        return 1
+
     sys.stdout.write(
         f"Wrote {n_written} manifest entries to {manifest_path}\n"
         f"  Text spilled to {text_dir}\n"
@@ -424,7 +438,7 @@ def convert(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Convert MAGE parquet files (in "
+            "Convert MAGE CSV or parquet files (in "
             "ai-prose-baselines-private/mage/) into a SETEC "
             "manifest slice."
         )
@@ -432,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--source-dir", default=str(DEFAULT_SOURCE_DIR),
         help=(
-            "Directory containing MAGE parquet files "
+            "Directory containing MAGE CSV or parquet files "
             "(default: ai-prose-baselines-private/mage/)."
         ),
     )
@@ -489,7 +503,7 @@ def main(argv: list[str] | None = None) -> int:
         default=False,
         help=(
             "Disable B.4 adversarial-paraphrase detection. Default: "
-            "rows whose `src` contains 'paraphrase' or 'dipper' are "
+            "machine rows whose `src` contains 'paraphrase' or 'dipper' are "
             "remapped to ai_status=ai_edited with "
             "notes.attack=dipper_paraphrase. See SPEC §7.2 bullet 4."
         ),
