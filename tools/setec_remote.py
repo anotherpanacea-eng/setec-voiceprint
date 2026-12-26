@@ -17,6 +17,7 @@ PLUGIN = REPO_ROOT / "plugins/setec-voiceprint"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
 from setec.core import remote_bundle as rb
+from setec.core.hermetic import stub_active
 from setec.core.surprisal_backend import SurprisalBackend
 
 
@@ -104,7 +105,7 @@ class JobBackend(SurprisalBackend):
 
 
 def prepare(job, texts, device):
-    rb.require(os.environ.get("setec_hermetic_backend") != "stub", "Hermetic mode disables scoring")
+    rb.require(not stub_active(), "Hermetic mode disables scoring")
     os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
     import torch
     import transformers

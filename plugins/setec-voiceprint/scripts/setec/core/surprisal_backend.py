@@ -57,6 +57,13 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
+from setec.core.hermetic import disabled_message, stub_active
+
+# The one refusal text for setec_hermetic_backend=stub. The backend raises it, and
+# launchers that refuse before building a backend (their torch probe comes first)
+# quote it, so every surprisal surface names the mode the same way.
+HERMETIC_REFUSAL = disabled_message("the surprisal backend")
+
 # Candidate aliases per `internal/SPEC_surprisal_model_choice.md` §4.1
 # (no priority designated; §5.4 fixture test decides the user's CLI
 # default). Revised 2026-05-15 per the verification pass landing in
@@ -369,9 +376,8 @@ class SurprisalBackend:
         ``SurprisalBackendError`` on any failure with a message
         naming the failure mode.
         """
-        if os.environ.get("setec_hermetic_backend") == "stub":
-            raise SurprisalBackendError(
-                "setec_hermetic_backend=stub: the surprisal backend is disabled.")
+        if stub_active():
+            raise SurprisalBackendError(HERMETIC_REFUSAL)
         if self._model is not None and self._tokenizer is not None:
             return self._model, self._tokenizer
         try:
@@ -510,9 +516,8 @@ class SurprisalBackend:
 
     def inspect_tokenizer_and_config(self) -> dict[str, Any]:
         """Inspect a checkpoint before allocating any model weights."""
-        if os.environ.get("setec_hermetic_backend") == "stub":
-            raise SurprisalBackendError(
-                "setec_hermetic_backend=stub: the surprisal backend is disabled.")
+        if stub_active():
+            raise SurprisalBackendError(HERMETIC_REFUSAL)
         try:
             from transformers import AutoConfig, AutoTokenizer
 

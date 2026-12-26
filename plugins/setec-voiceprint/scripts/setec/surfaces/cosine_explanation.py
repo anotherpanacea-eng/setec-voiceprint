@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from claim_license import ClaimLicense  # type: ignore
+from setec.core.hermetic import disabled_message, stub_active
 from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import count_words_unicode
 from output_schema import build_error_output, build_output  # type: ignore
@@ -239,6 +240,13 @@ def compute_inputs(
         comparison_text = comparison.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"cannot read input text: {exc}")
+
+    # Before the numpy import, so the reason names the mode on every machine, and
+    # without the install advice below, which cannot help while the mode is on.
+    if stub_active():
+        raise RuntimeError(
+            disabled_message("the LUAR document cosine")
+            + " Pass --inputs-json with a precomputed {cosine, features}.")
 
     import voice_fingerprint as vf  # type: ignore
     try:

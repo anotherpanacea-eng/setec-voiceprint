@@ -25,13 +25,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import statistics
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
 
 TASK_SURFACE = "craft_restoration"
 TOOL_NAME = "meaning_preservation"
@@ -152,7 +152,7 @@ class _MisPackageScorer:
 
 
 def _load_mis(device: str | None) -> MisScorer | None:
-    if os.environ.get("setec_hermetic_backend") == "stub":
+    if stub_active():
         return None
     try:
         return _MisPackageScorer(device)
@@ -236,8 +236,9 @@ def _run(args: argparse.Namespace, *, mis_scorer=None, sbert_encoder=None, load=
     except MeaningPreservationError as exc:
         return error(str(exc), "bad_input")
     except LookupError:
-        return error("no requested channel could be loaded: install mutual-implication-score "
-                     "(MIS) and/or sentence-transformers (SBERT)", "missing_dependency")
+        return error(absent_reason(
+            "no requested channel could be loaded: install mutual-implication-score "
+            "(MIS) and/or sentence-transformers (SBERT)"), "missing_dependency")
     return build_output(
         task_surface=TASK_SURFACE, tool=TOOL_NAME, version=SCRIPT_VERSION, target_path=target,
         target_words=sum(len(p["rewrite"].split()) for p in pairs),
