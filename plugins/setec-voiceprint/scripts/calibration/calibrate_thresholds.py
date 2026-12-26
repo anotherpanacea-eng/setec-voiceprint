@@ -1211,8 +1211,8 @@ def _pairs_fingerprint(pairs: Sequence[tuple[int, float]]) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def _settings_fingerprint(args: argparse.Namespace) -> str:
-    """Reject changed inputs before model work, even if scores would match."""
+def _settings_fingerprint(args: argparse.Namespace, slots: Sequence[str]) -> str:
+    """Bind public settings and slot names. Never hash withheld values here."""
     fields = (
         "signal", "use", *_ROUTING_AXES, "tier2", "tier3", "tier4",
         "embedding_model", "embedding_revision", "embedding_device", "embedding_dtype",
@@ -1221,7 +1221,10 @@ def _settings_fingerprint(args: argparse.Namespace) -> str:
         "bootstrap_resamples", "bootstrap_confidence", "bootstrap_engine",
         "allow_polarity_inversion", "polarity_inversion_margin",
     )
-    settings = {key: getattr(args, key, None) for key in fields}
+    settings = {
+        key: {"input": key} if key in slots else getattr(args, key, None)
+        for key in fields
+    }
     if settings["max_entries"] is not None and settings["max_entries_seed"] is None:
         settings["max_entries_seed"] = settings["bootstrap_seed"] or 42
     payload = json.dumps(settings, sort_keys=True, default=str).encode()
@@ -1316,11 +1319,19 @@ def _replay(
         # model scoring when a previously complete cache becomes unavailable.
         argv.extend(["--records-cache", {"input": "records_cache"}, "--require-cache-hit"])
     option("expect_manifest_sha256", meta.get("manifest_sha256") if standalone else None)
-    settings_hash = _settings_fingerprint(args)
-    option("expect_settings_sha256", settings_hash if standalone else None)
+    slots = sorted({
+        item["input"] for item in argv if isinstance(item, dict)
+        and item["input"] not in ("manifest", "fresh_output", "records_cache")
+    }) if standalone else []
+    # A ledger cannot authenticate its own private inputs. Compare them
+    # with an independent local record before running any scoring tier.
+    if slots:
+        option("expect_local_inputs", True, private=True)
+    settings_hash = _settings_fingerprint(args, slots) if standalone else None
+    option("expect_settings_sha256", settings_hash)
     option("expect_pairs_sha256", pair_hash)
     replay = {
-        "settings_sha256": settings_hash,
+        "settings_sha256": settings_hash, "local_input_names": slots,
         "redacted_routing": [axis for axis in _ROUTING_AXES if entry[axis] == "<operator-input>"],
         "version": 1, "scope": scope, "origin": origin,
         "entrypoint": "plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py",
@@ -3080,7 +3091,25 @@ def _check_cached_request(
 
 def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
     """Preflight before scoring, cache refresh or creation of any directory."""
-    if args.expect_settings_sha256 is not None and args.expect_settings_sha256 != _settings_fingerprint(args):
+    slots = []
+    if args.expect_local_inputs is not None:
+        try:
+            original = json.loads(
+                Path(args.expect_local_inputs).expanduser().read_bytes(), object_pairs_hook=_unique_keys,
+            )
+        except (ValueError, OSError):
+            raise SystemExit("Cannot read the original local inputs.") from None
+        allowed = {
+            "use", *_ROUTING_AXES, "embedding_model", "embedding_device", "embedding_revision",
+            "surprisal_model", "surprisal_revision",
+        }
+        if (args.expect_settings_sha256 is None or not isinstance(original, dict)
+                or not original or not original.keys() <= allowed
+                or any(not isinstance(v, str) or v != getattr(args, k) for k, v in original.items())):
+            raise SystemExit("Settings differ from the original local inputs.")
+        slots = sorted(original)
+    if (args.expect_settings_sha256 is not None
+            and args.expect_settings_sha256 != _settings_fingerprint(args, slots)):
         raise SystemExit("Settings differ from the replay record.")
     if args.records_cache_flush_every < 1:
         raise SystemExit("Expected a positive --records-cache-flush-every.")
@@ -3170,7 +3199,9 @@ def append_to_ledger(
     except ValueError:
         raise SystemExit("Non-finite or invalid calibration result. Ledger unchanged.") from None
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out_path.parent, prefix=".calibration-") as folder:
+    with tempfile.TemporaryDirectory(
+        dir=out_path.parent, prefix=".calibration-", ignore_cleanup_errors=True,
+    ) as folder:
         with tempfile.NamedTemporaryFile(dir=folder, delete=False) as fh:
             pending = Path(fh.name)
             fh.write(data)
@@ -3220,7 +3251,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-cache-hit", action="store_true",
                         help="Read a compatible complete cache without falling back to scoring.")
     parser.add_argument("--expect-manifest-sha256", help="Require this replay manifest digest.")
-    parser.add_argument("--expect-settings-sha256", help="Require the saved model, routing and calibration settings.")
+    parser.add_argument("--expect-settings-sha256", help="Require the saved public settings and input names.")
+    parser.add_argument("--expect-local-inputs", help="Check nonpublic inputs against the original private JSON object.")
     parser.add_argument("--expect-pairs-sha256", help="Require these ordered replay inputs.")
     parser.add_argument("--bootstrap-resamples", type=int, default=2000)
     parser.add_argument("--bootstrap-confidence", type=float, default=0.95)

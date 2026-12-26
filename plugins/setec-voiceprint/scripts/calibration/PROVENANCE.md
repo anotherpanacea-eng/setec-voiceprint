@@ -53,7 +53,8 @@ and pass the same arguments on one line. Fresh publication requires a
 filesystem that supports hard links. An
 existing destination is refused before scoring. To append deliberately,
 use `--update-ledger` on an existing private JSON list of calibration
-entries with unique slugs. Replacing a matching slug also requires
+entries with unique slugs. Invalid JSON and nonfinite values block an
+update. Preserve the original and choose a fresh path. Replacing a matching slug also requires
 `--replace`. Updates check the original bytes under a sibling lock before
 replacing the file. Keep other writers away during an update. If a process
 dies with a lock, verify ownership and the saved ledger before recovery.
@@ -80,6 +81,14 @@ record before attempting a legacy replay.
    `{"input": "name"}` is one required local argument. Supply the original
    manifest, a fresh output and any indicated models, revisions, routing
    values or cache. Use absolute paths to change directories safely.
+   When `local_input_names` is nonempty, keep those original settings
+   separately in a trusted private JSON object. Use exactly the listed
+   names and their original string values. For example, the synthetic
+   slot `generator` could have the local record `{"generator": "fixture/example"}`.
+   Bind `expect_local_inputs` to that file's path and supply the values as
+   separate arguments. Never include credentials. The CLI compares these
+   values before scoring. The original local record is the source of truth.
+   Changing both the record and the supplied values defeats that check.
 4. Pass the resulting array as individual process arguments on Windows or
    POSIX, with the Python executable and script path first. For example,
    with a reviewed entry, local script path and private bindings in memory,
@@ -112,11 +121,13 @@ Choose a fresh path and retain the old file.
 
 Treat the ledger and caches as private. Slugs and simple routing identifiers
 are public labels. Keep operator notes separately. Private paths become
-input slots. A settings digest checks model identifiers, revisions, tiers, the
-embedding device and precision requests, routing, sampling and statistical settings
-before scoring. The resolved bootstrap device and chunk size are recorded
-separately. Keep the original bindings. This check cannot pin the contents of a
-moving alias or a local model. A records-only entry lists withheld routing
+input slots. The settings digest covers public settings and the names of
+private slots. It excludes the private values. Keep the original local
+record out of shared artifacts. A manifest, text or pair fingerprint may
+still identify data. Never publish the raw ledger or cache. Share only
+independently reviewed aggregate findings. The resolved bootstrap device
+and chunk size are separate. A moving alias or a local model may change
+even with the same identifier. A records-only entry lists withheld routing
 fields under `redacted_routing`. Keep those labels separately. The
 `calibration.bootstrap_confidence` field applies to
 `tpr_ci`, `fpr_ci` and `precision_ci`. The older `*_ci_95` fields carry

@@ -239,7 +239,11 @@ def test_model_settings_and_private_slots(tmp_path, monkeypatch):
     }
     assert entry["replay"]["surprisal_dtype_resolved"] == "fp32"
     assert entry["replay"]["embedding_dtype_resolved"] == "bf16"
-    argv = _materialize(entry, manifest=manifest, fresh_output="fresh.json",
+    inputs = tmp_path / "original.json"
+    assert entry["replay"]["local_input_names"] == ["embedding_model", "embedding_revision"]
+    inputs.write_text(json.dumps(dict(embedding_model=str(tmp_path / "fixture_model"),
+                                      embedding_revision="fixture_private")), encoding="utf8")
+    argv = _materialize(entry, manifest=manifest, fresh_output="fresh.json", expect_local_inputs=inputs,
                         embedding_model="bound model", embedding_revision="bound revision")
     assert {"--tier2", "--tier3", "--tier4"} <= set(argv)
     for key, value in [
@@ -252,7 +256,7 @@ def test_model_settings_and_private_slots(tmp_path, monkeypatch):
         assert argv[argv.index("--" + key) + 1] == value
 
     fresh = tmp_path / "verified.json"
-    original = _materialize(entry, manifest=manifest, fresh_output=fresh,
+    original = _materialize(entry, manifest=manifest, fresh_output=fresh, expect_local_inputs=inputs,
                             embedding_model=tmp_path / "fixture_model", embedding_revision="fixture_private")
     assert ct.main(original) == 0
     assert _one(fresh)["calibration"] == entry["calibration"]
@@ -463,8 +467,24 @@ def test_private_routing_is_bound_without_copying_ids(tmp_path):
     assert private_id not in json.dumps(entry)
     assert entry["replay"]["redacted_routing"] == ["generator"]
     dest = tmp_path / "result.json"
-    for value in ("fixture/different-model", private_id):
-        flags = _materialize(entry, manifest=manifest, fresh_output=dest, generator=value)
+    inputs = tmp_path / "original inputs.json"
+    assert entry["replay"]["local_input_names"] == ["generator"]
+    # Two private IDs must produce identical public settings metadata.
+    other = tmp_path / "different.json"
+    other_id = "fixture/different-model"
+    run = _run(tmp_path, *_flags(manifest), "--generator", other_id, "--out", other)
+    assert run.returncode == 0
+    assert _one(other)["replay"] == entry["replay"]
+    for raw in (None, b"[]", b"{}", b'{"generator":"x","generator":"y"}', b'{"out":"x"}'):
+        if raw is not None:
+            inputs.write_bytes(raw)
+        flags = _materialize(entry, manifest=manifest, fresh_output=dest,
+                             generator=private_id, expect_local_inputs=inputs)
+        assert _run(tmp_path, *flags).returncode != 0 and not dest.exists()
+    inputs.write_text(json.dumps({"generator": private_id}), encoding="utf8")
+    for value in (other_id, private_id):
+        flags = _materialize(entry, manifest=manifest, fresh_output=dest,
+                             generator=value, expect_local_inputs=inputs)
         replay = _run(tmp_path, *flags)
         if value == private_id:
             assert replay.returncode == 0 and _one(dest)["calibration"] == entry["calibration"]
@@ -532,7 +552,7 @@ def test_each_cli_option_has_an_explicit_replay_policy(tmp_path, monkeypatch):
         "max_entries", "max_entries_seed", "bootstrap_device", "bootstrap_chunk_size",
         "embedding_model", "embedding_revision", "embedding_device",
         "surprisal_model", "surprisal_revision", "comparator_class", "judge", "generator",
-        "records_cache", "require_cache_hit", "allow_polarity_inversion",
+        "records_cache", "require_cache_hit", "allow_polarity_inversion", "expect_local_inputs",
     }
     # Omit free text, write permissions and cache management on every replay.
     omit = {"notes", "replace", "update_ledger", "refresh_cache", "records_cache_flush_every"}
