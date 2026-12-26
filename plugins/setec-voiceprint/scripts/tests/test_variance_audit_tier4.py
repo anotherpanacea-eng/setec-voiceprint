@@ -261,35 +261,28 @@ class TestCompressionHeuristicsTier4:
         ):
             assert sig in va.COMPRESSION_HEURISTICS
 
-    def test_all_three_are_empirically_oriented_post_1_95(self):
-        """v1.66.0 originally shipped these Tier 4 thresholds as
-        ``status='literature_anchored'`` citing DivEye (Basani & Chen,
-        TMLR 2026). v1.95.0 retiered to ``empirically_oriented`` after
-        the 2026-05-18 MAGE 5K polarity audit showed all three
-        directions were inverted relative to the empirical sign
-        against MAGE's curated-human comparator. The provenance slug
-        updates accordingly. Backward-compat: still reports as
-        ``provisional=True`` (not calibrated against a labeled corpus
-        beyond the polarity flip)."""
-        for sig in (
-            "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
+    def test_withdrawn_mage_provenance_in_variance_output(self):
+        """The old import reversed labels. Keep the legacy settings provisional."""
+        thresholds = va.classify_compression({"summary": {"n_words": 700}})["thresholds_used"]
+        for signal in (
+            "adjacent_cosine_mean", "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
         ):
-            spec = va.COMPRESSION_HEURISTICS[sig]
-            assert spec.status == "empirically_oriented", (
-                f"{sig}: expected empirically_oriented, got {spec.status}"
-            )
-            assert spec.provenance == "mage_5k_polarity_audit_2026-05-18"
-            # Backward-compat: still reports as provisional (not calibrated)
-            assert spec.provisional is True
+            assert thresholds[signal]["status"] == "heuristic"
+            assert thresholds[signal]["provenance"] is None
+            assert thresholds[signal]["provisional"] is True
+
+        # The adjacent dispersion estimate draws on a different corpus.
+        control = thresholds["adjacent_cosine_sd"]
+        assert control["status"] == "empirically_oriented"
+        assert control["provenance"] == "editlens_v1_findings_2026-05-10"
 
     def test_directions_post_polarity_fix(self):
         """Post compression-polarity fix (2026-06-02): the registry
         DEFAULT directions are the SMOOTHING directions (shared with the
         standalone surprisal band via surprisal_backend.SMOOTHED_DIRECTION):
           surprisal_mean: lt; surprisal_sd: lt; surprisal_acf_lag1: gt
-        The 2026-05-18 MAGE 5K AI-detection directions (mean gt, sd gt,
-        acf lt) now live in each spec's direction_by_comparator['mage']
-        override, applied only when comparator_class='mage'."""
+        The legacy MAGE settings (mean gt, sd gt, acf lt) still apply
+        only when that comparator is explicitly requested."""
         assert va.COMPRESSION_HEURISTICS["surprisal_mean"].direction == "lt"
         assert va.COMPRESSION_HEURISTICS["surprisal_sd"].direction == "lt"
         assert va.COMPRESSION_HEURISTICS["surprisal_acf_lag1"].direction == "gt"

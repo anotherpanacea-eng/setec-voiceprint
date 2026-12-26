@@ -119,7 +119,7 @@ The audit summarizes the series of those values:
 - **Provisional band** (`results.band`): `smoothed`, `typical` or `indeterminate`. It takes two signals pointing the same way to leave `indeterminate`. The thresholds are fixture-derived heuristics: mean below 3.5 or SD below 1.5 bits, or lag-1 autocorrelation above 0.30, counts toward `smoothed`. The band always carries `provisional: true` and `calibration_anchor: user-baseline-required`.
 - **Sliding windows** (`--sliding-window`): per-window mean, SD and lag-1 autocorrelation over token windows, to find low-surprise stretches. `sliding_window_heatmap` doesn't accept this output (card).
 
-**Polarity.** The glossary describes smoothing as lower mean surprisal, lower SD and higher lag-1 autocorrelation. The MAGE comparison reverses all three directions. Compare similar writing in the same register using the same model and revision. These shifts cannot establish AI involvement.
+**Polarity.** The glossary describes smoothing as lower mean surprisal, lower SD and higher lag-1 autocorrelation. Compare similar writing in the same register using the same model and revision. These shifts cannot establish AI involvement.
 
 ## 6. Failure modes
 
@@ -130,14 +130,14 @@ From the card's `do_not_use_when`, the license caveats and known confounds:
 - **Topic.** How familiar a subject is to the model can move the numbers: a niche subject may read as higher-surprise, and a much-discussed one as lower.
 - **Model, revision and tokenizer.** Values depend on all three, and comparisons across runs need the same model and revision (license). The model's training data may also contain AI-generated text (license).
 - **Short text.** Below 30 scored values, autocorrelation is undefined, and every statistic is unstable on short inputs.
-- **Comparator direction.** This repo's own 2026-05-18 polarity audit on the public MAGE 5K benchmark found the AI texts there ran **higher** surprisal mean and SD, and lower lag-1 autocorrelation, than its curated human texts. That is the reverse of the smoothing direction. The Tier 4 threshold registry keeps that finding as a per-comparator override (`compression_thresholds.py`). Which way the numbers point depends on what they are compared against.
+- **Comparator direction.** The `mage` setting in the variance audit retains the opposite directions for replay. The May 18 MAGE study used reversed class labels. Disregard that study's direction and threshold claims in older reports.
 - **Not installed.** The surprisal tier can't run without `transformers` and `torch` plus the model weights (card).
 
 ## 7. Calibration
 
 - **Tool status (card):** `heuristic`.
 - **Signal status (glossary):** `literature_anchored` for all three Tier 4 signals, provenance DivEye (Basani & Chen, TMLR 2026).
-- **Threshold registry:** the Tier 4 entries for the same signal paths in `compression_thresholds.py` say `empirically_oriented`, provenance `mage_5k_polarity_audit_2026-05-18`. The glossary describes the signals, while the registry describes the provisional thresholds.
+- The variance registry classifies all three Tier 4 thresholds as `heuristic`. The literature reference above applies to the measurements.
 - **Bands:** provisional and illustrative (card, license). No shipped threshold is load-bearing; anchored thresholds come from calibrating against your own corpus (`scripts/calibration/PROVENANCE.md`).
 
 ## 8. What it does not license
