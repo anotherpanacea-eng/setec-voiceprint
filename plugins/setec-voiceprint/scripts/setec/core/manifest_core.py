@@ -433,6 +433,39 @@ def validate_entry(
             f"Unknown ai_status '{ai_status}'. "
             f"Known values: {', '.join(sorted(ALLOWED_AI_STATUS))}.",
         ))
+
+    # The old MAGE converter inverted the source classes. Check the
+    # authors' convention independently of the importer, even for rows
+    # subsequently excluded from a score. Missing provenance stays unknown.
+    # https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md
+    source = entry.get("source")
+    notes = entry.get("notes")
+    if (
+        isinstance(source, str) and source.strip().lower() == "mage"
+        and isinstance(notes, dict) and "label" in notes
+    ):
+        label = notes["label"]
+        if isinstance(label, str):
+            label = label.strip()
+            label = int(label) if label in ("0", "1") else None
+        if isinstance(label, bool) or label not in (0, 1):
+            issues.append(Issue(
+                "error", lineno, entry_id, "notes.label",
+                "Invalid MAGE label. Check the source and rebuild the "
+                "manifest with 0 for machine and 1 for human.",
+            ))
+        elif (
+            (label == 0 and ai_status == "pre_ai_human")
+            or (label == 1 and ai_status in (
+                "ai_generated", "ai_generated_from_outline", "ai_edited",
+            ))
+        ):
+            issues.append(Issue(
+                "error", lineno, entry_id, "notes.label",
+                "MAGE label conflicts with ai_status. Check the source and "
+                "rebuild the manifest with 0 for machine and 1 for human.",
+            ))
+
     register = entry.get("register")
     if isinstance(register, str) and register in RETIRED_REGISTERS:
         issues.append(Issue(
