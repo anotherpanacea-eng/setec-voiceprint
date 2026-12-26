@@ -65,7 +65,10 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from setec.core.manifest_core import validate_manifest  # type: ignore
-from setec.core.compression_thresholds import COMPRESSION_HEURISTICS  # type: ignore
+from setec.core.compression_thresholds import (  # type: ignore
+    COMPRESSION_HEURISTICS,
+    resolve_direction_with_slice,
+)
 
 # These scoring imports are also public aliases used by calibration callers.
 # Resolve direct attribute/from-import access to the genuine object, while
@@ -1129,13 +1132,7 @@ def _build_harness_command(
         parts.append(f"--bootstrap-chunk-size {q(chunk_size)}")
     if engine == "torch" and device is not None:
         parts.append(f"--bootstrap-device {q(device)}")
-    # 1.99.0+: surface --comparator-class on replay commands so an
-    # operator following the ledger reproduces the same direction
-    # regime. Without this, a threshold derived with
-    # --comparator-class raid would emit a replay command that
-    # omits the flag and silently replay under the MAGE default,
-    # producing a different threshold value on the rerun. None
-    # emits nothing (pre-1.99 callers / un-routed runs unchanged).
+    # Record the selected comparator even when its direction agrees.
     if comparator_class is not None:
         parts.append(f"--comparator-class {q(comparator_class)}")
     # 1.X+: surface --judge / --generator on replay commands for the
@@ -1382,6 +1379,56 @@ def _require_valid_manifest(manifest_path: Path) -> None:
     )
 
 
+class CalibrationRoutingError(SystemExit):
+    """Invalid calibration configuration, independent of empirical polarity."""
+
+
+_ROUTING_AXES = ("comparator_class", "judge", "generator")
+
+
+def require_matching_routing(
+    args: argparse.Namespace, meta: dict[str, Any] | None,
+) -> None:
+    """Missing keys identify legacy defaults only. Never infer a non-default axis."""
+    if meta is None:
+        meta = {}
+    if not isinstance(meta, dict):
+        raise CalibrationRoutingError("Invalid calibration routing metadata.")
+    for axis in _ROUTING_AXES:
+        if meta.get(axis) != getattr(args, axis, None):
+            raise CalibrationRoutingError(
+                f"Calibration routing mismatch for {axis}. Use matching records "
+                "or score into a fresh cache."
+            )
+
+
+def calibration_direction(signal: str, args: argparse.Namespace) -> str:
+    """Check the same lookup used by scoring before any sweep or resume.
+
+    A variance lookup is not evidence for changing a calibration sign.
+    Never silently activate a historical override or ignore a conflicting one.
+    """
+    spec = COMPRESSION_HEURISTICS[signal]
+    routed = resolve_direction_with_slice(
+        spec, **{axis: getattr(args, axis, None) for axis in _ROUTING_AXES},
+    )
+    if routed != spec.direction:
+        raise CalibrationRoutingError(
+            f"Calibration direction conflict for {signal}: comparator/slice "
+            f"selects {routed}, registry default is {spec.direction}. "
+            "This configuration is unsupported for calibration. "
+            "--allow-polarity-inversion cannot override a routing conflict."
+        )
+    return routed
+
+
+def _check_scoring_signal(args: argparse.Namespace) -> None:
+    # Generic raw-score and shard callers can omit a target signal.
+    signal = getattr(args, "signal", None)
+    if isinstance(signal, str) and signal in COMPRESSION_HEURISTICS:
+        calibration_direction(signal, args)
+
+
 def score_corpus(
     args: argparse.Namespace,
     *,
@@ -1420,6 +1467,7 @@ def score_corpus(
         here through the cache to the provenance entry).
       - ``scored_at`` — ISO timestamp.
     """
+    _check_scoring_signal(args)
     _bind_runtime_dependencies()
     manifest_path = Path(args.manifest)
     _require_valid_manifest(manifest_path)
@@ -1502,6 +1550,7 @@ def score_corpus(
             )
             cache_status = cached.get("status", "complete")
             cache_meta = cached.get("scoring_meta") or {}
+            require_matching_routing(args, cache_meta)
             fresh_hash = _manifest_content_hash(manifest_path)
             try:
                 fresh_text_fp: str | None = _corpus_text_fingerprint(entries)
@@ -1840,14 +1889,7 @@ def score_corpus(
                 # back to the SurprisalBackend default of ``auto``
                 # regardless of operator intent.
                 surprisal_dtype=getattr(args, "surprisal_dtype", "auto"),
-                # 1.98.2+: per-comparator direction routing
-                # passthrough. The standalone variance_audit.py CLI
-                # accepted ``--comparator-class`` in 1.98.0; this
-                # threading extends the contract to the calibration
-                # pipeline so RAID calibration runs auto-route to
-                # surprisal_sd=lt rather than the MAGE default gt.
-                # None preserves pre-1.98.2 behavior (use spec
-                # defaults).
+                # Use the same requested axes as the calibration preflight.
                 comparator_class=getattr(args, "comparator_class", None),
                 # 1.X+: per-(judge × generator) slice routing
                 # passthrough, symmetric to comparator_class. The
@@ -2173,6 +2215,7 @@ def load_or_score_corpus(
     ``records`` are the raw `score_smoothing_entry` outputs (pure
     dicts; JSON-friendly).
     """
+    _check_scoring_signal(args)
     _bind_runtime_dependencies()
     manifest_path = Path(args.manifest)
     fresh_hash = _manifest_content_hash(manifest_path)
@@ -2191,6 +2234,7 @@ def load_or_score_corpus(
             cached = None
         if cached is not None:
             cache_meta = cached.get("scoring_meta") or {}
+            require_matching_routing(args, cache_meta)
             # Cache status (1.69.0+): "complete" is the historical
             # behavior — every record is present. "in_progress" is a
             # partial cache from a crashed prior run; the caller
@@ -2451,7 +2495,7 @@ def derive_threshold_from_records(
     records: list[dict[str, Any]],
     *,
     args: argparse.Namespace,
-    scoring_meta: dict[str, Any],
+    scoring_meta: dict[str, Any] | None,
     pre_extracted_pairs: list[tuple[int, float]] | None = None,
 ) -> dict[str, Any]:
     """Per-signal threshold sweep + provenance entry composition.
@@ -2472,14 +2516,15 @@ def derive_threshold_from_records(
     re-walked per worker. Pass ``records=[]`` when supplying pre-
     extracted pairs; the records list is unused on that path.
     """
-    _bind_runtime_dependencies()
     if args.signal not in COMPRESSION_HEURISTICS:
         raise SystemExit(
             f"Unknown signal {args.signal!r}. Known: "
             f"{', '.join(sorted(COMPRESSION_HEURISTICS))}"
         )
+    direction = calibration_direction(args.signal, args)
+    require_matching_routing(args, scoring_meta)
+    _bind_runtime_dependencies()
     spec = COMPRESSION_HEURISTICS[args.signal]
-    direction = spec.direction
     signal_path = spec.signal_path
     manifest_path = Path(args.manifest)
     if pre_extracted_pairs is not None:
@@ -2727,6 +2772,7 @@ def derive_threshold(args: argparse.Namespace) -> dict[str, Any]:
     optional ``--records-cache`` flag so even single-signal CLI
     invocations benefit from cache reuse on re-runs.
     """
+    _check_scoring_signal(args)
     cache_path_str = getattr(args, "records_cache", None)
     cache_path = Path(cache_path_str).expanduser() if cache_path_str else None
     refresh = bool(getattr(args, "refresh_cache", False))
@@ -2954,30 +3000,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--comparator-class", default=None,
         help=(
-            "1.98.2+: route per-signal direction through the "
-            "ThresholdSpec.direction_by_comparator table for this "
-            "comparator class. Mirror of variance_audit.py's "
-            "--comparator-class flag (added 1.98.0). Example: "
-            "--comparator-class raid evaluates surprisal_sd under "
-            "direction='lt' (the RAID-correct direction) instead "
-            "of the MAGE default 'gt'. None preserves pre-1.98.2 "
-            "behavior (use each spec's default direction). Cache "
-            "identity treats this as load-bearing: a cache scored "
-            "under one comparator class can't be reused under "
-            "another."
+            "Select the comparator for scoring and cache identity. "
+            "Calibration refuses a request if any selected signal's "
+            "comparator or slice direction conflicts with its default. "
+            "For surprisal_sd, both the default and raid use 'lt'. "
+            "A variance lookup alone does not authorize a different sign."
         ),
     )
     parser.add_argument(
         "--judge", default=None,
         help=(
-            "1.X+: per-(judge × generator) slice axis for direction "
-            "routing. Mirror of variance_audit.py's --judge flag "
-            "(added 1.100.0). Combined with --generator and "
-            "--comparator-class, consults "
-            "ThresholdSpec.direction_by_comparator_and_slice for the "
-            "13 RAID ``comparator_dependent`` cells. None preserves "
-            "pre-1.X behavior (use the per-comparator or spec "
-            "default). Cache identity treats this as load-bearing."
+            "With --comparator-class and --generator, check the exact "
+            "judge/generator slice before the comparator fallback. "
+            "A conflicting override blocks calibration. The judge is "
+            "part of the cache identity."
         ),
     )
     parser.add_argument(
@@ -3083,7 +3119,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     args = parser.parse_args(argv)
-    entry = derive_threshold(args)
+    try:
+        entry = derive_threshold(args)
+    except CalibrationRoutingError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 2
     out_path = Path(args.out)
     append_to_ledger(out_path, entry, args.replace)
 

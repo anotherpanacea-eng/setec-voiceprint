@@ -162,6 +162,33 @@ def registered_task_names() -> list[str]:
 # --------------- calibration_survey scorer adapter --------------
 
 
+class ShardRoutingError(SystemExit):
+    """A routing failure must release a worker claim, unlike a pause."""
+
+
+def require_default_shard_routing(*sources: dict[str, Any]) -> None:
+    """Shard workers and their resumable aggregate implement default routing only.
+
+    Check both cache formats, including metadata that would disappear when
+    concatenating records or retaining only the first shard's metadata.
+    """
+    for source in sources:
+        if not isinstance(source, dict):
+            raise ShardRoutingError("Invalid shard routing metadata.")
+        for meta in (source, source.get("task_params"), source.get("meta"),
+                     source.get("scoring_meta")):
+            if meta is None:
+                continue
+            if not isinstance(meta, dict):
+                raise ShardRoutingError("Invalid shard routing metadata.")
+            for axis in ("comparator_class", "judge", "generator"):
+                if meta.get(axis) is not None:
+                    raise ShardRoutingError(
+                        f"Unsupported shard routing for {axis}. Sharded calibration "
+                        "requires default routing across all inputs and checkpoints."
+                    )
+
+
 def _score_shard_calibration_survey(
     *,
     shard_manifest_path: Path,
@@ -169,7 +196,7 @@ def _score_shard_calibration_survey(
     sigterm_event: Any,
     flush_every: int,
     task_params: dict[str, Any],
-    run_context: dict[str, Any],
+    run_context: dict[str, Any] | None,
 ) -> ShardResult:
     """Wrap shard_runner.DEFAULT_SCORER's existing signature into
     the new task-surface contract.
@@ -180,6 +207,9 @@ def _score_shard_calibration_survey(
     monkeypatches ``shard_runner.DEFAULT_SCORER`` to inject a
     stub.
     """
+    if run_context is None:
+        run_context = {}
+    require_default_shard_routing(task_params, run_context)
     # Lazy import so this module imports cleanly even when
     # shard_runner itself is mid-initialization (it imports us at
     # module-load time once we're registered as the default).
@@ -217,6 +247,7 @@ def _score_shard_calibration_survey(
         surprisal_model=task_params.get("surprisal_model"),
         surprisal_revision=task_params.get("surprisal_revision"),
     )
+    require_default_shard_routing(result)
     # The legacy scorer returns a plain dict; normalize to
     # ShardResult shape.
     return {
@@ -766,6 +797,10 @@ def _aggregate_calibration_records(
     has already validated for existence + SHA. Required for
     streaming mode; ignored otherwise.
     """
+    require_default_shard_routing(vars(args), state)
+    for meta in meta_list:
+        if meta is not None:
+            require_default_shard_routing(meta)
     if not getattr(args, "no_derive", False):
         try:
             import calibrate_thresholds as ct  # type: ignore
@@ -826,6 +861,19 @@ def _aggregate_calibration_records(
                 prior_per_signal = prior_payload.get("per_signal") or {}
                 prior_status = prior_payload.get("status")
                 if prior_per_signal:
+                    require_default_shard_routing(prior_payload)
+                    if ct is None or not isinstance(prior_per_signal, dict):
+                        raise SystemExit("Cannot verify routing of aggregate checkpoint.")
+                    for sig, entry in prior_per_signal.items():
+                        require_default_shard_routing(entry)
+                        if (sig not in ct.COMPRESSION_HEURISTICS
+                                or entry.get("signal", sig) != sig
+                                or ("direction" in entry and entry["direction"]
+                                    != ct.calibration_direction(sig, args))):
+                            raise SystemExit(
+                                f"Aggregate checkpoint conflicts with calibration "
+                                f"routing for {sig}. Use a fresh output."
+                            )
                     per_signal.update(prior_per_signal)
                     resumed_signals = sorted(prior_per_signal.keys())
                     sys.stderr.write(
@@ -853,7 +901,7 @@ def _aggregate_calibration_records(
     has_input = streaming or bool(all_records)
 
     if ct is not None and has_input:
-        merged_meta = meta_list[0] if meta_list else {}
+        merged_meta = (meta_list[0] or {}) if meta_list else {}
         fpr_target = state.get("fpr_target")
         if fpr_target is None:
             fpr_target = state.get("task_params", {}).get(
@@ -922,6 +970,7 @@ def _aggregate_calibration_records(
                         f"{cp}: {type(exc).__name__}: {exc}\n"
                     )
                     continue
+                require_default_shard_routing(shard_cache)
                 shard_records = shard_cache.get("records") or []
                 streamed_n_records += len(shard_records)
                 for sig_name in signals:

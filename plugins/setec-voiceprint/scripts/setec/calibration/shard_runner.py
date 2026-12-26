@@ -128,8 +128,10 @@ from shard_state import (  # type: ignore
 )
 from task_surfaces import (  # type: ignore
     TASK_REGISTRY,
+    ShardRoutingError,
     get_task,
     registered_task_names,
+    require_default_shard_routing,
     task_for_state,
 )
 
@@ -532,9 +534,12 @@ def _default_scorer(
         refresh_cache=False,
         scorer_cache_version=getattr(ct, "SCORER_CACHE_VERSION", "v1"),
     )
-    records, meta, cache_hit = ct.load_or_score_corpus(
-        inner, cache_path=cache_path, refresh=False,
-    )
+    try:
+        records, meta, cache_hit = ct.load_or_score_corpus(
+            inner, cache_path=cache_path, refresh=False,
+        )
+    except ct.CalibrationRoutingError as exc:
+        raise ShardRoutingError(str(exc)) from exc
     return {
         "records": records,
         "meta": meta,
@@ -978,6 +983,8 @@ def _run_single_worker(
                 f"{n_completed} shard(s) completed in this session.\n"
             )
             break
+        if state_task == "calibration_survey":
+            require_default_shard_routing(vars(args), state, state["shards"][target_id])
         # Atomic claim: try to create the .claim file. If we win,
         # we own this shard until we release the file. If we lose
         # (another worker raced ahead), try again on the next loop
@@ -1243,7 +1250,7 @@ def _process_shard(
         # a failure. Returning a distinguished code lets the worker
         # loop exit cleanly and the operator/launchd can resume.
         return 5
-    except Exception as exc:  # noqa: BLE001
+    except (Exception, ShardRoutingError) as exc:  # noqa: BLE001
         sys.stderr.write(
             f"  {worker_label} scoring shard {shard_id} failed: "
             f"{type(exc).__name__}: {exc}\n"
@@ -1356,6 +1363,8 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
         sh = shards[sid]
         if sh.get("state") != "done":
             continue
+        if state_task == "calibration_survey":
+            require_default_shard_routing(sh)
         cp = base / sh.get("cache_path", "")
         if not cp.exists():
             # Some shards may have absolute cache_path.
@@ -1407,6 +1416,8 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
                 try:
                     with cp.open("r", encoding="utf-8") as fh:
                         first_cache = json.load(fh)
+                    if state_task == "calibration_survey":
+                        require_default_shard_routing(first_cache)
                     if first_cache.get("meta"):
                         meta_list.append(first_cache["meta"])
                     elif first_cache.get("scoring_meta"):
@@ -1423,6 +1434,8 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
         else:
             with cp.open("r", encoding="utf-8") as fh:
                 cache = json.load(fh)
+            if state_task == "calibration_survey":
+                require_default_shard_routing(cache)
             all_records.extend(cache.get("records") or [])
             if cache.get("meta"):
                 meta_list.append(cache["meta"])
