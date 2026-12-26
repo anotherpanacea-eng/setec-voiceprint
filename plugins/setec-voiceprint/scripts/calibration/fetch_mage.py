@@ -203,18 +203,34 @@ source before sharing data or derived material.
     )
 
 
+def _redirected(target: Path) -> bool:
+    # Directory junctions can resolve elsewhere without being symlinks.
+    return target.is_symlink() or target.resolve() != target.parent.resolve() / target.name
+
+
+def _install_snapshot(stage: Path, target: Path, *, windows: bool) -> None:
+    if _redirected(target):
+        raise ValueError("destination changed")
+    if windows and target.exists():
+        # Windows cannot rename onto an empty directory. rmdir fails if
+        # another fetch has already published its nonempty result here.
+        target.rmdir()
+    stage.rename(target)
+
+
 def _publish(target: Path, record: dict, identities: dict, token: str | None,
              refresh: bool) -> None:
     from huggingface_hub import hf_hub_download  # type: ignore
 
     target.parent.mkdir(parents=True, exist_ok=True)
     # Publish only verified regular files. Keep the Hub's locks and caches apart.
-    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".mage-") as tmp:
-        stage = Path(tmp) / "snapshot"
+    tmp = Path(tempfile.mkdtemp(dir=target.parent, prefix=".mage-"))
+    try:
+        stage = tmp / "snapshot"
         for name in record["files"]:
             fetched = hf_hub_download(
                 repo_id=HF_REPO_ID, filename=name, repo_type="dataset",
-                revision=record["revision"], local_dir=str(Path(tmp) / "download"),
+                revision=record["revision"], local_dir=str(tmp / "download"),
                 token=token, force_download=refresh,
             )
             dst = stage / name
@@ -222,14 +238,13 @@ def _publish(target: Path, record: dict, identities: dict, token: str | None,
             shutil.copyfile(fetched, dst)
             _verify(dst, identities[name])
         _write_receipts(stage, record)
-        # Windows cannot rename onto an empty directory. rmdir fails if
-        # another fetch has already published its nonempty result here.
-        if os.name == "nt" and target.exists():
-            # A junction may also appear while the transfer is in flight.
-            if target.resolve() != target.parent.resolve() / target.name:
-                raise ValueError("destination changed")
-            target.rmdir()
-        stage.rename(target)
+        _install_snapshot(stage, target, windows=os.name == "nt")
+    finally:
+        try:
+            shutil.rmtree(tmp)
+        except OSError:
+            # A busy Hub cache cannot invalidate a completed publication.
+            sys.stderr.write(f"Could not remove temporary download directory {tmp}.\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -282,15 +297,14 @@ def main(argv: list[str] | None = None) -> int:
 
 def _fetch(args: argparse.Namespace, target: Path) -> int:
     """Check and publish one selection at the caller-supplied destination."""
-    if not args.dry_run:
-        try:
-            if (target.is_symlink() or target.resolve() != target.parent.resolve() / target.name
-                    or (target.exists() and (not target.is_dir() or any(target.iterdir())))):
-                sys.stderr.write("Destination in use. Choose a fresh --snapshot-name.\n")
-                return 5
-        except (OSError, RuntimeError):
-            sys.stderr.write("Cannot inspect the snapshot destination.\n")
+    try:
+        if _redirected(target) or (target.exists() and (
+                not target.is_dir() or any(target.iterdir()))):
+            sys.stderr.write("Destination in use. Choose a fresh --snapshot-name.\n")
             return 5
+    except (OSError, RuntimeError):
+        sys.stderr.write("Cannot inspect the snapshot destination.\n")
+        return 5
 
     if not _check_huggingface_hub():
         return 1
@@ -339,6 +353,10 @@ def _fetch(args: argparse.Namespace, target: Path) -> int:
         "split": args.split,
         "license": observed,
         "files": names,
+        "inventory": {
+            name: {"size": size, "kind": kind, "digest": digest}
+            for name, (size, kind, digest) in identities.items()
+        },
     }
     try:
         _publish(target, record, identities, token, args.refresh)

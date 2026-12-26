@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -80,6 +83,9 @@ class Hub:
                  revision=None, force_download=False):
         self.calls.append((filename, revision, force_download))
         self.before_download(filename)
+        cache = Path(local_dir) / ".cache" / "huggingface"
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "temp.lock").touch()
         dst = Path(local_dir) / filename
         assert dst.resolve().is_relative_to(Path(local_dir).resolve())
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -191,6 +197,16 @@ def test_full_flow_uses_checked_commit_and_exact_bytes(client):
     assert record["revision"] == hub.sha and record["fetch_date"]
     assert record["license"] == "apache-2.0"
     assert record["files"] == sorted(hub.files)
+    assert set(record["inventory"]) == set(hub.files)
+    for entry in hub.siblings:
+        identity = record["inventory"][entry.rfilename]
+        assert identity == {
+            "size": entry.size, "kind": "sha256" if entry.lfs else "git",
+            "digest": entry.lfs["sha256"] if entry.lfs else entry.blob_id,
+        }
+    published = {p.relative_to(fm.TARGET_DIR).as_posix()
+                 for p in fm.TARGET_DIR.rglob("*") if p.is_file()}
+    assert published == set(hub.files) | {"NOTICE.md", ".fetch_record.json"}
 
 
 def test_skip_does_not_assert_rights_or_skip_pinning(client):
@@ -207,6 +223,7 @@ def test_skip_does_not_assert_rights_or_skip_pinning(client):
 @pytest.mark.parametrize("fault", [
     "short-revision", "missing-identity", "lfs-size", "git-content",
     "lfs-content", "late-error", "traversal", "case-alias", "windows-name",
+    "bad-size", "missing-sha256", "missing-both", "stale-cache",
 ])
 def test_invalid_snapshot_never_publishes(client, fault, capsys):
     fm, hub = client
@@ -216,6 +233,16 @@ def test_invalid_snapshot_never_publishes(client, fault, capsys):
         hub.siblings[0].blob_id = None
     elif fault == "lfs-size":
         hub.siblings[1].lfs["size"] += 1
+    elif fault == "bad-size":
+        hub.siblings[0].size = "5"
+    elif fault == "missing-sha256":
+        del hub.siblings[1].lfs["sha256"]
+    elif fault == "missing-both":
+        hub.siblings[1].lfs = hub.siblings[1].blob_id = None
+    elif fault == "stale-cache":
+        cached = fm.REPO_ROOT / "cached"
+        cached.write_bytes(b"stale")
+        sys.modules["huggingface_hub"].hf_hub_download = lambda **kwargs: str(cached)
     elif fault == "git-content":
         hub.files["test.csv"] = b"fail"  # Correct size, wrong Git content.
     elif fault == "lfs-content":
@@ -242,6 +269,7 @@ def test_refresh_protects_nonempty_directory_and_allows_fresh_split(client):
     fm.TARGET_DIR.mkdir(parents=True)
     old = fm.TARGET_DIR / "test.csv"
     old.write_bytes(b"earlier")
+    assert fm.main(["--dry-run"]) == 5
     assert fm.main(["--refresh", "--split", "train"]) != 0
     assert hub.info_calls == 0 and not hub.calls
     assert list(fm.TARGET_DIR.iterdir()) == [old]
@@ -275,6 +303,113 @@ def test_invalid_snapshot_name_is_rejected_before_fetch(client, name):
         fm.main(["--snapshot-name", name])
     assert error.value.code == 2
     assert hub.info_calls == 0 and not fm.TARGET_DIR.parent.exists()
+
+
+def test_file_destination_refused_before_metadata(client):
+    fm, hub = client
+    fm.TARGET_DIR.parent.mkdir(parents=True)
+    fm.TARGET_DIR.write_bytes(b"prior")
+    assert fm.main([]) == 5
+    assert hub.info_calls == 0 and fm.TARGET_DIR.read_bytes() == b"prior"
+
+
+def test_redirected_target_refused_before_and_during_fetch(client):
+    fm, hub = client
+    other = fm.REPO_ROOT / "other"
+    other.mkdir()
+    fm.TARGET_DIR.parent.mkdir(parents=True)
+    try:
+        fm.TARGET_DIR.symlink_to(other, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlinks unavailable")
+    assert fm.main([]) == 5
+    assert hub.info_calls == 0
+    with pytest.raises(ValueError):
+        fm._install_snapshot(other, fm.TARGET_DIR, windows=True)
+    assert fm.TARGET_DIR.is_symlink() and not list(other.iterdir())
+
+
+def test_windows_publication_allows_only_empty_target(client):
+    fm, _ = client
+    stage = fm.REPO_ROOT / "stage"
+    stage.mkdir()
+    (stage / "new").touch()
+    fm.TARGET_DIR.mkdir(parents=True)
+    fm._install_snapshot(stage, fm.TARGET_DIR, windows=True)
+    assert (fm.TARGET_DIR / "new").is_file()
+    stage.mkdir()
+    with pytest.raises(OSError):
+        fm._install_snapshot(stage, fm.TARGET_DIR, windows=True)
+    assert (fm.TARGET_DIR / "new").is_file() and stage.is_dir()
+
+
+def test_cleanup_failure_after_publish_is_a_warning(client, monkeypatch, capsys):
+    fm, _ = client
+
+    def busy(*args, **kwargs):
+        raise PermissionError("temporary file in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fm.shutil, "rmtree", busy)
+        assert fm.main(["--split", "train"]) == 0
+    assert (fm.TARGET_DIR / "data/train.csv").read_bytes() == b"train"
+    assert "temporary" in capsys.readouterr().err
+
+
+def test_fetch_then_import_scripts(tmp_path):
+    # Use a disposable checkout layout. -E -s -S limits imports to the
+    # script directory and standard library. No real Hub client is loaded.
+    folder = tmp_path / "work" / "one" / "two" / "three" / "four"
+    folder.mkdir(parents=True)
+    script = folder / "fetch_mage.py"
+    shutil.copyfile(CALIB_DIR / script.name, script)
+    data = b"text,label,src\r\nsample,1,example\r\n"
+    sha = Hub.entry("train.csv", data).blob_id
+    (folder / "huggingface_hub.py").write_text(
+        f"""from pathlib import Path
+from types import SimpleNamespace as NS
+data = {data!r}
+class HfApi:
+    def __init__(self, token):
+        assert token is None
+
+    def dataset_info(self, repo_id, *, files_metadata):
+        assert files_metadata
+        entry = NS(rfilename="train.csv", size=len(data), blob_id={sha!r}, lfs=None)
+        return NS(card_data={{"license": "mit"}}, tags=[], sha="a"*40, siblings=[entry])
+
+def hf_hub_download(*, local_dir, filename, revision, **kwargs):
+    assert revision == "a"*40 and filename == "train.csv"
+    path = Path(local_dir) / filename
+    path.parent.mkdir(parents=True)
+    path.write_bytes(data)
+    return str(path)
+""", encoding="utf-8",
+    )
+
+    def run(*args):
+        env = {k: v for k, v in os.environ.items() if k.upper() in
+               {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP", "TMPDIR"}}
+        subprocess.run([sys.executable, "-E", "-s", "-S", "-B", *args],
+                       cwd=tmp_path, env=env, check=True, timeout=30)
+
+    run(script, "--split", "train")
+    receipt, = tmp_path.rglob(".fetch_record.json")
+    source = receipt.parent
+
+    def snapshot():
+        return {p.name: p.read_bytes() for p in source.iterdir()}
+
+    before = snapshot()
+    assert before["train.csv"] == data
+    out = tmp_path / "import" / "manifest.jsonl"
+    run(CALIB_DIR / "mage_to_manifest.py", "--source-dir", source, "--manifest", out,
+        "--text-dir", out.parent / "text", "--allow-public-output")
+    row, = out.read_text(encoding="utf-8").splitlines()
+    entry = json.loads(row)
+    assert entry["notes"]["hf_revision"] == "a" * 40
+    assert (out.parent / entry["path"]).read_bytes() == b"sample"
+    assert snapshot() == before
 
 
 if __name__ == "__main__":
