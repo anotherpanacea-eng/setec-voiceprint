@@ -77,8 +77,8 @@ S e | S e | S e
 """
 REPORT_2 = """
 N e | N e | N e
-N e | N d | N e
-T a | T a | T a
+N e | N e | N e
+T e | T e | T e
 """
 BRIEF_1 = """
 - | - | S e
@@ -157,8 +157,14 @@ def disposition(row: dict[str, Any]) -> tuple[str, str]:
     return "applicable_for_B1_B2", "assigned, abstention, pending and agreement shares as in stage 1"
 
 
-def run() -> dict[str, Any]:
-    """Build the whole graph once and return what the cases inspect."""
+def run(statements_reader: str = "first") -> dict[str, Any]:
+    """Build the whole graph once and return what the cases inspect.
+
+    `statements_reader` says whose audit answers the statements population uses:
+    the "first" reader's; a "replacement" reader's, who agrees with every label;
+    or "none", an audit recorded as not done. The last two are what protocol
+    section 11 allows once the first reader's locked answers have been set aside.
+    """
     artifacts: dict[str, bytes] = {}
 
     def keep(data: bytes) -> bytes:
@@ -193,10 +199,11 @@ def run() -> dict[str, Any]:
         independence_note="Scripted label sets standing in for two model families"))
 
     runs: dict[str, list[bytes]] = {}
+    bindings: dict[str, list[dict[str, Any]]] = {}
     for work_id, _, text, responses in WORKS:
         source, block_map = documents[work_id]
         prompt = keep(pp.render_prompt(source, block_map, TEMPLATE))
-        runs[work_id] = []
+        runs[work_id], bindings[work_id] = [], []
         for side, name in enumerate(LABELERS):
             reply = answer(script(text), side) if responses[side] is None else responses[side]
             code = "empty_response" if reply == b"" else reply if isinstance(reply, str) else None
@@ -209,13 +216,15 @@ def run() -> dict[str, Any]:
                 labeler_id=name, template_bytes=TEMPLATE, settings_bytes=settings[name],
                 block_map_bytes=block_map, context_limit_tokens=100000, prompt_tokens=len(prompt),
                 max_output_tokens=4000, answer_estimate_tokens=40 * len(script(text))))
-            runs[work_id].append(keep(pp.make_label_run(
-                cohort, protocol, keep(candidate), run_id=run_id, work_id=work_id, labeler_id=name,
-                context_checked_at="2026-01-04T00:00:00Z", started_at="2026-01-04T01:00:00Z",
-                completed_at="2026-01-04T02:00:00Z", source_bytes=source, block_map_bytes=block_map,
-                prompt_template_bytes=TEMPLATE, rendered_prompt_bytes=prompt,
-                raw_response_bytes=raw, parse_diagnostics_bytes=keep(diagnostics),
-                context_evidence_bytes=context)))
+            binding = {
+                "candidate_bytes": keep(candidate), "run_id": run_id, "work_id": work_id, "labeler_id": name,
+                "context_checked_at": "2026-01-04T00:00:00Z", "started_at": "2026-01-04T01:00:00Z",
+                "completed_at": "2026-01-04T02:00:00Z", "source_bytes": source, "block_map_bytes": block_map,
+                "prompt_template_bytes": TEMPLATE, "rendered_prompt_bytes": prompt,
+                "raw_response_bytes": raw, "parse_diagnostics_bytes": keep(diagnostics),
+                "context_evidence_bytes": context}
+            bindings[work_id].append(binding)
+            runs[work_id].append(keep(pp.make_label_run(cohort, protocol, **binding)))
 
     all_runs = [data for pair in runs.values() for data in pair]
     sample = qc.draw_audit_sample(cohort, protocol, all_runs, artifacts,
@@ -229,8 +238,10 @@ def run() -> dict[str, Any]:
     read = {field: [VALUES[scripts[u["work_id"]][prose[u["work_id"]].index(u["unit_id"])][0][column]]
                     for u in drawn[field]["sampled"]]
             for column, field in enumerate(("role", "mode"))}
-    read["role"][:2] = ["concession", None]
-    reader: dict[str, Any] = {"statements": read, "briefs": None, "stopped": None}
+    if statements_reader == "first":
+        read["role"][:2] = ["concession", None]
+    reader: dict[str, Any] = {"statements": None if statements_reader == "none" else read,
+                              "briefs": None, "stopped": None}
     reader["reports"] = {field: ["none"] * json.loads(sample)["populations"][1][field]["sampled_n"]
                          for field in ("role", "mode")}
     answers = qc.make_audit_answers(sample, reader)
@@ -258,7 +269,7 @@ def run() -> dict[str, Any]:
     manifest = pp.make_report_input(cohort, protocol, list(adjudications.values()), applicabilities)
     described = build_descriptive_report(manifest, artifacts)
     return {"cohort": cohort, "protocol": protocol, "runs": runs, "all_runs": all_runs,
-            "sample": sample, "artifacts": artifacts, "manifest": manifest, "stage1": stage1,
+            "bindings": bindings, "sample": sample, "answers": answers, "artifacts": artifacts, "manifest": manifest, "stage1": stage1,
             "private_report": described.private_report, "receipt": described.receipt,
             "report": qc.complete_report(stage1, described.private_report)}
 
@@ -271,7 +282,54 @@ def refused(error: type[Exception], reason: str, call: Callable[[], Any]) -> boo
     return False
 
 
-def cases(first: dict[str, Any], second: dict[str, Any]) -> list[tuple[str, bool]]:
+def same_bytes_read_both_ways(built: dict[str, Any]) -> bool:
+    """One run's failure record, bound again as if a model had returned those bytes."""
+    as_failure = built["bindings"]["brief-1"][0]
+    candidate, diagnostics = pp.parse_labeler_response(
+        as_failure["block_map_bytes"], as_failure["raw_response_bytes"], as_failure["run_id"],
+        transport_failure=False)
+    as_reply = {**as_failure, "candidate_bytes": candidate, "parse_diagnostics_bytes": diagnostics}
+    records = [json.loads(pp.make_label_run(built["cohort"], built["protocol"], **binding))
+               for binding in (as_failure, as_reply)]
+    wholes = [json.loads(b["parse_diagnostics_bytes"])["whole_response_failure"] for b in (as_failure, as_reply)]
+    mixed = {**as_failure, "parse_diagnostics_bytes": diagnostics}
+    return (records[0]["raw_response_sha256"] == records[1]["raw_response_sha256"]
+            and all(records[0][key] != records[1][key] for key in ("candidate_sha256", "parse_diagnostics_sha256"))
+            and wholes == ["provider_failure", "no_paragraph_list"]
+            and refused(pp.ProducerError, "parse_mismatch",
+                        lambda: pp.make_label_run(built["cohort"], built["protocol"], **mixed)))
+
+
+def other_settings_refused(built: dict[str, Any]) -> bool:
+    """The same counts, checked for another settings artifact."""
+    binding = built["bindings"]["statement-1"][0]
+    checked = json.loads(binding["context_evidence_bytes"])
+    evidence = pp.make_context_evidence(
+        labeler_id=binding["labeler_id"], template_bytes=TEMPLATE, settings_bytes=b"other settings",
+        block_map_bytes=binding["block_map_bytes"],
+        **{key: checked[key] for key in ("context_limit_tokens", "prompt_tokens", "max_output_tokens",
+                                         "answer_estimate_tokens")})
+    return refused(pp.ProducerError, "context_evidence_mismatch",
+                   lambda: pp.make_label_run(built["cohort"], built["protocol"],
+                                             **{**binding, "context_evidence_bytes": evidence}))
+
+
+def set_aside(first: dict[str, Any], redone: dict[str, Any], audits: dict[str, dict[str, Any]]) -> bool:
+    """`redone` uses none of the first reader's statements answers, and nothing else moved."""
+    before, after = json.loads(first["report"]), json.loads(redone["report"])
+    old, new = before["populations"][0], after["populations"][0]
+    held = {field: new[field].pop("audit") for field in audits}
+    for field in audits:
+        old[field].pop("audit")
+    bound = json.loads(redone["stage1"])["audit_answers_sha256"]
+    return (held == audits and before["populations"] == after["populations"]
+            and first["sample"] == redone["sample"]
+            and bound == hashlib.sha256(redone["answers"]).hexdigest()
+            and bound != json.loads(first["stage1"])["audit_answers_sha256"])
+
+
+def cases(first: dict[str, Any], second: dict[str, Any], replaced: dict[str, Any],
+          not_done: dict[str, Any]) -> list[tuple[str, bool]]:
     report = json.loads(first["report"])
     pops = {row["population_id"]: row for row in report["populations"]}
     statements, reports, briefs, stopped = (pops[name] for name in POPULATIONS)
@@ -305,6 +363,8 @@ def cases(first: dict[str, Any], second: dict[str, Any]) -> list[tuple[str, bool
 
     one_run = json.loads(first["runs"]["statement-1"][0])
     damaged = {**artifacts, one_run["candidate_sha256"]: b"{}"}
+    blank = dict.fromkeys(("same_n", "different_n", "reader_abstained_or_skipped_n", "agreement"))
+    drawn = {"role": {"eligible_n": 11, "sampled_n": 8}, "mode": {"eligible_n": 21, "sampled_n": 8}}
     b1 = {"support_to_proposal_rate", "support_to_support_rate", "thesis_opening_tendency"}
     return [
         ("a timeout is bound as a typed failure record", failure("brief-1", 0, "timeout")),
@@ -315,6 +375,9 @@ def cases(first: dict[str, Any], second: dict[str, Any]) -> list[tuple[str, bool
         ("an unparseable reply is kept as a reply and marked malformed",
          raw_and_diagnostics("brief-2", 0) == (None, "not_json")
          and briefs["role"]["labeler_states"][0]["counts"]["missing_or_malformed"] == 2),
+        ("the same bytes are a failure record or a reply only as the caller states, and stay told apart",
+         same_bytes_read_both_ways(first)),
+        ("context evidence made for other settings is refused", other_settings_refused(first)),
         ("the graph with failures still builds", first["receipt"]["work_n"] == 6
          and first["receipt"]["population_n"] == 4),
         ("missing and malformed answers are counted by state",
@@ -335,6 +398,13 @@ def cases(first: dict[str, Any], second: dict[str, Any]) -> list[tuple[str, bool
         ("agreement counts match the scripts",
          (role["unit_n"], role["jointly_assigned_n"], role["same_value_n"]) == (25, 16, 11)
          and (mode["jointly_assigned_n"], mode["same_value_n"]) == (22, 21)),
+        ("with no jointly assigned role, agreement, kappa and per-work agreement are unavailable",
+         briefs["role"]["jointly_assigned_n"] == 0 and briefs["role"]["raw_agreement"] is None
+         and briefs["role"]["cohens_kappa"] is None
+         and briefs["role"]["per_work_raw_agreement"] == {"work_n": 0, "median": None, "min": None, "max": None}),
+        ("with one mode used throughout, kappa is unavailable and raw agreement is not",
+         (reports["mode"]["jointly_assigned_n"], reports["mode"]["raw_agreement"],
+          reports["mode"]["cohens_kappa"]) == (7, 1.0, None)),
         ("agreed labels carry through adjudication",
          all(row[f]["agreed_but_final_differs_n"] == 0 for row in pops.values() for f in ("role", "mode"))),
         ("an empty population has an applicability record and no units",
@@ -354,6 +424,14 @@ def cases(first: dict[str, Any], second: dict[str, Any]) -> list[tuple[str, bool
          reports["role"]["audit"]["status"] == "too_few_eligible_units"
          and reports["role"]["audit"]["agreement"] is None
          and briefs["role"]["audit"]["status"] == "not_done"),
+        ("answers set aside after late exposure give way to a replacement reader's",
+         set_aside(first, replaced, {
+             field: {"status": "completed", **counted, "same_n": 8, "different_n": 0,
+                     "reader_abstained_or_skipped_n": 0, "agreement": 1.0} for field, counted in drawn.items()})),
+        ("answers set aside with no replacement leave the audit not done, and the report completes",
+         set_aside(first, not_done, {field: {"status": "not_done", **counted, **blank}
+                                     for field, counted in drawn.items()})
+         and not_done["receipt"]["work_n"] == 6),
         ("the audit draw repeats", first["sample"] == second["sample"]),
         ("every artifact and report repeats byte for byte",
          all(first[key] == second[key] for key in ("artifacts", "manifest", "stage1", "report"))),
@@ -373,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.out and not args.out.is_dir():
         parser.error("--out must be an existing directory")
     first, second = run(), run()
-    results = cases(first, second)
+    results = cases(first, second, run("replacement"), run("none"))
     for name, held in results:
         print(f"{'ok  ' if held else 'FAIL'} {name}")
     if args.out:

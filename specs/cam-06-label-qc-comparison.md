@@ -2,7 +2,7 @@
 
 > The label-quality comparison the CAM-06 pilot protocol requires: how two labelers, the adjudication and a blind audit reader compare, per population and field, in two stages.
 
-- **Status:** In build (`claude/cam-06-producers-20261222`), filed 2026-12-22 with its implementation. It is a separate change from the producers it follows, [`cam-06-argument-pilot-producers.md`](cam-06-argument-pilot-producers.md).
+- **Status:** Built, filed 2026-12-22 with its implementation; demonstration extended 2026-12-26. It is a separate change from the producers it follows, [`cam-06-argument-pilot-producers.md`](cam-06-argument-pilot-producers.md).
 - **Tier:** near-term. **GPU required:** no. **License decision:** N/A.
 - **Authority:** [`cam-06-argument-pilot-protocol.md`](cam-06-argument-pilot-protocol.md) §11 (audit sample), §13 (the two stages) and §14 item 2. It also covers `argscope-calibration.md` §3.2 items 1 to 5. Item 6, intervals, is out of scope: that spec reports none below 10 works, and the pilot has six per population.
 
@@ -37,6 +37,8 @@ Drawing needs the full set of runs and refuses a partial one. The Python version
 ### Audit answers and scoring
 
 `answers` maps every population to `None` (audit not done) or to one list per field, in sample order: a taxonomy value, `"none"` for a reader abstention, or `None` for a skipped unit. Abstentions and skips count as disagreements and are also counted separately. Below 10 eligible units, or when the audit was not done, the report gives the eligible and sampled counts and nothing else.
+
+The module cannot tell whether a reader was exposed. When protocol §11 sets locked answers aside, the operator writes a new answers record, with a replacement reader's answers or `None` for that population, and runs both stages again. Stage 1 names the answers record it used by hash.
 
 ### Stage 1
 

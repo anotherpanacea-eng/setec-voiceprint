@@ -2,7 +2,7 @@
 
 > Importable producers that write every record the landed Arc 2 descriptive-report builder consumes, so a small authorized pilot cohort can be labeled, adjudicated and reported without hand-built JSON.
 
-- **Status:** In build (`claude/cam-06-producers-20261222`), filed 2026-12-22 with its implementation. Stacked on the pilot protocol, [`cam-06-argument-pilot-protocol.md`](cam-06-argument-pilot-protocol.md). "What changed from the reviewed draft" below lists every departure from the draft reviewed on 2026-12-12.
+- **Status:** Built, filed 2026-12-22 with its implementation. It follows the pilot protocol, [`cam-06-argument-pilot-protocol.md`](cam-06-argument-pilot-protocol.md). "What changed from the reviewed draft" below lists every departure from the draft reviewed on 2026-12-12.
 - **Fleet card:** CAM-06. The procedure is the pilot protocol; the cohort's identities and the owner's decision wording are in a private run plan. This file is the build contract for the producers only.
 - **Tier:** near-term.
 - **GPU required:** no.
