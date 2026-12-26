@@ -191,9 +191,9 @@ Layer A continuation; requires sentence-transformers (preferred) or TF-IDF fallb
 
 ### Adjacent-sentence cosine, mean
 
-`tier3.adjacent_cosine.mean` · tier3-trajectory · ↓ · **empirically_oriented** · mage_5k_polarity_audit_2026-05-18
+`tier3.adjacent_cosine.mean` · tier3-trajectory · ↓ · **heuristic**
 
-Mean cosine of neighboring sentence vectors. At least two sentences form one pair. The variance threshold uses a 200-word floor and the MAGE direction (below 0.60). Direction depends on the comparator, so this signal is gated out of the unbaselined band.
+Mean cosine of neighboring sentence vectors. At least two sentences form one pair. The variance audit checks for values below 0.60 only at 200 words or more and with an explicit comparator class. The earlier MAGE study reversed the source labels and cannot support the direction or cutoff. A baseline directory alone does not enable this check.
 
 ### Adjacent-sentence cosine, standard deviation
 
@@ -217,9 +217,9 @@ Linear regression of adjacent-window cosine against window position. Slope ∈ �
 
 ## Tier 4: Surprisal signals
 
-Per-token surprisal under a causal LM (default TinyLlama). The signals have a DivEye literature anchor (Basani & Chen, TMLR 2026). The provisional variance thresholds have separate `empirically_oriented` provenance (`mage_5k_polarity_audit_2026-05-18`). Standalone `surprisal_audit` has no word floor.
+Per-token surprisal under a causal LM (default TinyLlama). The measurements have a DivEye literature anchor (Basani & Chen, TMLR 2026). The variance thresholds are provisional heuristics. Standalone `surprisal_audit` has no word floor.
 
-**Comparison scope.** The Tier 4 surprisal arrows describe smoothing for a particular model and register. The MAGE comparator reverses all three directions.
+**Comparison scope.** The arrows describe smoothing for a particular model and register. The `mage` option retains opposite directions for replay. The earlier MAGE study used reversed class labels, so it cannot validate those directions or the cutoffs. Treat its provenance in older reports as withdrawn.
 
 ### Per-token surprisal mean
 

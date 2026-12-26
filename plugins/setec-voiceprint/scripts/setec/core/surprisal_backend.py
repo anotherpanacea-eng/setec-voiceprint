@@ -173,11 +173,10 @@ DEFAULT_MODEL: str = "tinyllama"
 #   surprisal_mean      smoothed when LOW   -> "lt"
 #   surprisal_sd        smoothed when LOW   -> "lt"
 #   surprisal_acf_lag1  smoothed when HIGH  -> "gt"
-# These match surprisal_audit.PROVISIONAL_BAND_THRESHOLDS (mean/sd
-# ``flat_below``; acf ``smoothed_above``). Comparator-specific AI-detection
-# polarities (e.g. the MAGE curated-human audit, where AI prose runs HIGHER
-# surprisal SD than the human comparator) are NOT this — they belong in a
-# ThresholdSpec.direction_by_comparator override, not the smoothing default.
+# These match surprisal_audit.PROVISIONAL_BAND_THRESHOLDS. Historical
+# comparator settings live in ThresholdSpec.direction_by_comparator.
+# The MAGE direction study used reversed source labels and cannot
+# establish the sign of these comparisons.
 SMOOTHED_DIRECTION: dict[str, str] = {
     "surprisal_mean": "lt",
     "surprisal_sd": "lt",

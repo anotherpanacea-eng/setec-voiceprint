@@ -261,35 +261,73 @@ class TestCompressionHeuristicsTier4:
         ):
             assert sig in va.COMPRESSION_HEURISTICS
 
-    def test_all_three_are_empirically_oriented_post_1_95(self):
-        """v1.66.0 originally shipped these Tier 4 thresholds as
-        ``status='literature_anchored'`` citing DivEye (Basani & Chen,
-        TMLR 2026). v1.95.0 retiered to ``empirically_oriented`` after
-        the 2026-05-18 MAGE 5K polarity audit showed all three
-        directions were inverted relative to the empirical sign
-        against MAGE's curated-human comparator. The provenance slug
-        updates accordingly. Backward-compat: still reports as
-        ``provisional=True`` (not calibrated against a labeled corpus
-        beyond the polarity flip)."""
-        for sig in (
-            "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
+    def test_withdrawn_mage_provenance_in_variance_output(self):
+        """The old import reversed labels. Keep the legacy settings provisional."""
+        from setec.core.compression_thresholds import signals_by_status
+
+        thresholds = va.classify_compression({"summary": {"n_words": 700}})["thresholds_used"]
+        for signal in (
+            "adjacent_cosine_mean", "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
         ):
-            spec = va.COMPRESSION_HEURISTICS[sig]
-            assert spec.status == "empirically_oriented", (
-                f"{sig}: expected empirically_oriented, got {spec.status}"
-            )
-            assert spec.provenance == "mage_5k_polarity_audit_2026-05-18"
-            # Backward-compat: still reports as provisional (not calibrated)
-            assert spec.provisional is True
+            spec = va.COMPRESSION_HEURISTICS[signal]
+            assert spec.status == "heuristic"
+            assert spec.provenance is None
+            assert signal in signals_by_status("heuristic")
+            assert signal not in signals_by_status("empirically_oriented")
+            assert thresholds[signal]["status"] == "heuristic"
+            assert thresholds[signal]["provenance"] is None
+            assert thresholds[signal]["provisional"] is True
+
+        # The adjacent dispersion estimate draws on a different corpus.
+        control = thresholds["adjacent_cosine_sd"]
+        assert control["status"] == "empirically_oriented"
+        assert control["provenance"] == "editlens_v1_findings_2026-05-10"
+
+    def test_withdrawn_metadata_alone_causes_no_drift(self, tmp_path):
+        """An evidence-only update preserves the measured values in old snapshots."""
+        from copy import deepcopy
+
+        from setec.surfaces import calibration_drift_monitor as drift
+
+        (tmp_path / "sample.txt").write_text(
+            "The inlet froze. By noon the ice had melted. " * 25, encoding="utf-8",
+        )
+        current = drift.take_snapshot(tmp_path, do_tier2=False)
+        old = deepcopy(current)
+        for signal in (
+            "adjacent_cosine_mean", "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
+        ):
+            spec = old["framework_constants"]["compression_heuristics"][signal]
+            assert spec["status"] == "heuristic"
+            assert spec["provenance"] is None
+            spec.update(status="empirically_oriented", provenance="withdrawn_study")
+
+        report = drift.detect_drift(snapshot=old, current=current)
+        assert report["n_signals_stable"] > 0
+        assert not report["constant_changes"]
+        assert not report["infrastructure_drift_detected"]
+        assert not report["recalibration_recommended"]
+
+    def test_redirected_variance_help_on_windows_code_page(self):
+        """A legacy Windows pipe must be able to display comparator guidance."""
+        import os
+        import subprocess
+
+        script = Path(__file__).resolve().parents[1] / "variance_audit.py"
+        result = subprocess.run(
+            [sys.executable, "-B", "-S", str(script), "--help"],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252:strict"},
+            capture_output=True, check=True, timeout=60,
+        )
+        assert "--comparator-class" in result.stdout.decode("cp1252")
 
     def test_directions_post_polarity_fix(self):
         """Post compression-polarity fix (2026-06-02): the registry
         DEFAULT directions are the SMOOTHING directions (shared with the
         standalone surprisal band via surprisal_backend.SMOOTHED_DIRECTION):
           surprisal_mean: lt; surprisal_sd: lt; surprisal_acf_lag1: gt
-        The 2026-05-18 MAGE 5K AI-detection directions (mean gt, sd gt,
-        acf lt) now live in each spec's direction_by_comparator['mage']
-        override, applied only when comparator_class='mage'."""
+        The legacy MAGE settings (mean gt, sd gt, acf lt) still apply
+        only when that comparator is explicitly requested."""
         assert va.COMPRESSION_HEURISTICS["surprisal_mean"].direction == "lt"
         assert va.COMPRESSION_HEURISTICS["surprisal_sd"].direction == "lt"
         assert va.COMPRESSION_HEURISTICS["surprisal_acf_lag1"].direction == "gt"

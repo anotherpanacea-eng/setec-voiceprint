@@ -174,15 +174,10 @@ class ThresholdSpec:
     # comparator_class)`` get the per-class direction; unknown
     # classes fall back to ``direction`` (the default).
     #
-    # The empirical motivator: the 2026-05-18 RAID 5K bake-off
-    # showed that the MAGE-correct directions (PR #99 / 1.95.1)
-    # *do not generalise* to mixed-humans corpora. ``surprisal_sd``
-    # in particular comes back as ``globally_inverted`` on RAID
-    # under the MAGE direction — that signal needs ``"lt"`` on
-    # RAID and ``"gt"`` on MAGE. Other RAID cells are
-    # ``comparator_dependent`` at the (judge × generator) level —
-    # finer-grained than ``comparator_class`` — and stay deferred
-    # to a per-(signal × judge × generator) follow-up.
+    # The 2026-05-18 RAID 5K study found surprisal_sd inverted under
+    # the legacy "gt" setting. RAID therefore uses "lt". The MAGE
+    # import reversed class labels. Its study cannot validate a
+    # direction or cutoff. The "gt" override remains for replay.
     direction_by_comparator: dict[str, str] | None = None
     # 1.100.0+: per-(comparator × judge × generator) direction
     # overrides. Three-level nested dict: outer keyed by
@@ -470,27 +465,13 @@ COMPRESSION_HEURISTICS: dict[str, ThresholdSpec] = {
         signal_path="tier1.sentence_length.sd",
         value=5.0, direction="lt", weight=0.5, length_floor=5000,
     ),
-    # Adjacent-sentence cosine: pre-1.95 direction was ``gt`` (tight
-    # cohesion = AI tell). The 2026-05-18 MAGE 5K polarity audit
-    # (PR #92 + corrected reading per the 1.92.0 direction-aware fix)
-    # found this was empirically inverted: all four Phase A
-    # embeddings (mxbai, minilm, harrier, gemma) produced raw AUC
-    # 0.41-0.45 — i.e., AI prose has LOWER adjacent-sentence cosine
-    # against the MAGE curated-human comparator. Direction flipped to
-    # ``lt`` to match the empirical sign. See
-    # internal/polarity_audit_results/polarity_audit.md for the
-    # per-(model, signal) verdicts that motivated the flip.
+    # The former MAGE provenance for this threshold was withdrawn after
+    # a source-label reversal. Keep the legacy comparison for replay.
+    # variance_audit excludes it unless the caller names a comparator.
     "adjacent_cosine_mean": ThresholdSpec(
         signal_path="tier3.adjacent_cosine.mean",
         value=0.60, direction="lt", weight=1.5, length_floor=200,
-        status="empirically_oriented",
-        provenance="mage_5k_polarity_audit_2026-05-18",
-        # Polarity corpus-unstable (ROADMAP cross-corpus inversion):
-        # standard theory says smoothed = HIGH cohesion ("gt"), but the
-        # MAGE audit oriented it "lt". Rather than assert a contested
-        # direction with no comparator, this signal is GATED OUT of the
-        # unbaselined band (see ``_POLARITY_UNBASELINED_GATE``). The "lt"
-        # default still applies when a comparator_class is supplied.
+        status="heuristic", provenance=None,
     ),
     "adjacent_cosine_sd": ThresholdSpec(
         status="empirically_oriented",
@@ -531,42 +512,26 @@ COMPRESSION_HEURISTICS: dict[str, ThresholdSpec] = {
     # which made the integrator flag high-variance / anti-smoothed prose
     # as "smoothed" while the standalone band correctly called it typical.
     #
-    # The 2026-05-18 MAGE 5K polarity audit found the OPPOSITE directions
-    # discriminate AI from the *curated-human* comparator (AI prose runs
-    # HIGHER surprisal mean/SD and LOWER ACF than curated humans). That is
-    # an AI-DETECTION polarity against one comparator class, NOT the
-    # smoothing default — so it is preserved as a per-comparator override
-    # keyed "mage", applied only when a caller passes
-    # comparator_class="mage". RAID (mixed-humans) keeps "lt" for
-    # surprisal_sd, which now equals the smoothing default. Only the
-    # ROUTING changed (default vs per-comparator); the MAGE/RAID empirical
-    # findings (all 6 Phase B models) are unchanged.
+    # The legacy "mage" overrides remain available for replay only.
+    # The reversed-label study cannot support the direction of any of
+    # these three thresholds. The separate smoothing defaults and the
+    # RAID override for surprisal_sd are unchanged.
     "surprisal_mean": ThresholdSpec(
         signal_path="tier4.surprisal.mean",
         value=3.5, direction="lt", weight=1.5, length_floor=300,
-        status="empirically_oriented",
-        provenance="mage_5k_polarity_audit_2026-05-18",
+        status="heuristic", provenance=None,
         direction_by_comparator={"mage": "gt"},
     ),
     "surprisal_sd": ThresholdSpec(
         signal_path="tier4.surprisal.sd",
         value=1.5, direction="lt", weight=2.0, length_floor=300,
-        status="empirically_oriented",
-        provenance="mage_5k_polarity_audit_2026-05-18",
-        # Smoothing default "lt" (smoothed = LOW SD) == surprisal_audit's
-        # band and SMOOTHED_DIRECTION. MAGE curated-human AI-detection
-        # direction ("gt": AI > human SD) and RAID mixed-humans ("lt",
-        # == the new default) preserved as per-comparator overrides.
+        status="heuristic", provenance=None,
         direction_by_comparator={"mage": "gt", "raid": "lt"},
     ),
     "surprisal_acf_lag1": ThresholdSpec(
         signal_path="tier4.surprisal.autocorrelation.lag_1",
         value=0.30, direction="gt", weight=1.0, length_floor=500,
-        status="empirically_oriented",
-        provenance="mage_5k_polarity_audit_2026-05-18",
-        # Smoothing default "gt" (smoothed = HIGH lag-1 ACF) ==
-        # surprisal_audit's smoothed_above and SMOOTHED_DIRECTION. MAGE
-        # AI-detection direction ("lt": AI < human ACF) as override.
+        status="heuristic", provenance=None,
         direction_by_comparator={"mage": "lt"},
     ),
     # AIC-7 named-pattern density (v1.65.0). Per

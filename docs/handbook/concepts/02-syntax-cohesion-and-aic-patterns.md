@@ -112,11 +112,11 @@ Tier 3 reads a document's **trajectory**: how its content moves from sentence to
 
 ### Adjacent-sentence cosine, mean
 
-**Signal path**: `tier3.adjacent_cosine.mean` · **Family**: tier3-trajectory · **Polarity**: ↑ · **Status**: `heuristic` · **Provenance**: none stated in the glossary
+**Signal path** `tier3.adjacent_cosine.mean` · **Family** tier3-trajectory · **Polarity** ↓ with an explicit comparator · **Status** `heuristic` · **Provenance** `null`
 
 **The computation.** Embed every sentence. For each adjacent pair, compute the cosine. Average the series. The result is the typical semantic closeness of consecutive sentences. A text that stays on one topic with explicit transitions scores high. A text with abrupt turns scores lower.
 
-**Polarity, with a disagreement to know about.** The glossary lists this signal as ↑ (higher means tighter cohesion). The code does not treat that direction as settled. In the registry, `adjacent_cosine_mean` is 0.60 with direction less-than, status `empirically_oriented`, provenance `mage_5k_polarity_audit_2026-05-18`. The code comment there records that the 2026-05-18 audit on the MAGE benchmark found raw AUC of 0.41 to 0.45 across four embedding models, the opposite sign from the cohesion-rises-with-smoothing expectation, against that benchmark's curated human comparator. Because the direction flips between corpora, the signal is deliberately **gated out of the unbaselined band** (`_POLARITY_UNBASELINED_GATE` in `variance_audit.py`). It only counts when you supply a `comparator_class` to the audit. A baseline directory by itself does not satisfy that condition. This is the clearest case on this page of why the arrows are corpus-relative, and why you should compare a text to your own baseline and not to a fixed number.
+**Reading the arrow.** Higher cosine means tighter local cohesion. The variance audit retains a legacy check for a mean below 0.60. It requires at least 200 words and an explicit `comparator_class`. A baseline directory alone does not enable the check. The MAGE study cited in earlier reports reversed the class labels. It cannot support that direction or the use of this cutoff.
 
 **How to read it.** Read the mean together with the SD (next entry). Genre matters, so a given reading carries different meaning in a software-architecture document than in a personal essay. The glossary's minimum is 2 sentences, and the registry applies a floor of 200 words.
 
