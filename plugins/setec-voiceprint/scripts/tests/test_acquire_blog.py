@@ -864,7 +864,7 @@ def test_run_summary_render():
     rendered = s.render_stderr()
     assert "Acquired: 4 files" in rendered
     assert "Skipped (paid-only): 1" in rendered
-    assert "Skipped (duplicate hash): 2" in rendered
+    assert "Skipped (duplicate): 2" in rendered
     assert "Total cleaned words: 12,345" in rendered
     assert "html_tag=200" in rendered
     assert "/tmp/draft.jsonl" in rendered
