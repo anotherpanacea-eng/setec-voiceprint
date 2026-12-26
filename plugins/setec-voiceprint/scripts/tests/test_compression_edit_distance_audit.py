@@ -527,5 +527,15 @@ def test_separation_guard_no_forbidden_imports():
 # Registration + drift + golden.
 # ----------------------------------------------------------------------
 
+
+def test_license_says_that_deletions_barely_count():
+    """Cutting half the text scores no higher than leaving it alone."""
+    text = " ".join(f"Clause {i} of the act covers matter {i * 7919 % 997}." for i in range(200))
+    cut = c.compression_edit_distance(text, text[: len(text) // 2])
+    same = c.compression_edit_distance(text, text)
+    assert cut["distance_raw"] <= same["distance_raw"] + 8
+    assert "DELETIONS" in c.DEFAULT_LICENSES
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

@@ -175,7 +175,9 @@ def _validate_span(span: Any, *, query: str, reference: str) -> tuple[Span | Non
     """Return ``(clean_span, warning)``. A span whose ``(start, end)`` does not
     index its named side — or whose ``quote`` does not match the actual text at
     that offset — is dropped (returns ``(None, warning)``) so a confabulated
-    quote cannot survive into the envelope as if grounded."""
+    quote cannot survive into the envelope as if grounded. A quote that is in the
+    text exactly once, at another offset, is kept with the offset corrected and
+    a warning: the words are real, and only the character count is wrong."""
     if not isinstance(span, dict):
         return None, f"dropping non-dict span {span!r}"
     side = span.get("side")
@@ -183,6 +185,23 @@ def _validate_span(span: Any, *, query: str, reference: str) -> tuple[Span | Non
         return None, f"dropping span with bad side {side!r} (not one of {_SIDES})"
     text = query if side == "query" else reference
     start, end = span.get("start"), span.get("end")
+    quote = span.get("quote")
+    if isinstance(quote, str) and quote.strip() and not (
+        isinstance(start, int) and isinstance(end, int)
+        and 0 <= start < end <= len(text) and text[start:end] == quote
+    ):
+        found = text.find(quote)
+        if found != -1:
+            if text.find(quote, found + 1) != -1:
+                return None, (
+                    f"dropping {side} span [{start}, {end}) — the quote is in the "
+                    f"text more than once and the offsets match none of them"
+                )
+            return (
+                {"side": side, "start": found, "end": found + len(quote), "quote": quote},
+                f"corrected {side} span [{start}, {end}) to "
+                f"[{found}, {found + len(quote)}), where the quote is",
+            )
     if not isinstance(start, int) or not isinstance(end, int):
         return None, f"dropping {side} span with non-int offsets ({start!r}, {end!r})"
     if not (0 <= start < end <= len(text)):
@@ -191,7 +210,6 @@ def _validate_span(span: Any, *, query: str, reference: str) -> tuple[Span | Non
             f"{side} text (len {len(text)})"
         )
     actual = text[start:end]
-    quote = span.get("quote")
     if quote is not None and quote != actual:
         return None, (
             f"dropping {side} span [{start}, {end}) — quote does not match the "
@@ -223,8 +241,9 @@ def validate_result(
       * each per-feature out-of-vocabulary band is likewise nulled+warned;
       * a missing ``RATIONALE_FEATURES`` key is filled with ``cannot_determine``
         + a warning;
-      * a span that does not index its named side (or whose quote does not
-        match) is DROPPED with a warning;
+      * a span that does not index its named side (or whose quote is nowhere in
+        the text) is DROPPED with a warning; a quote found once at another
+        offset has its offset corrected, with a warning;
       * CAVE consistency: if every per-feature band is at ONE extreme but the
         top-level band is the OPPOSITE extreme, a ``rationale_band_mismatch``
         warning is appended — surfaced, NEVER auto-corrected.
@@ -544,9 +563,12 @@ def _build_api_result(
     ``(payload, raw_text, identity, judge_input)``). ``judge_input`` is the AV
     pair; it is carried so M2 span re-validation (via ``validate_result``) can
     index the original texts. M2 maps any model decision onto ``VERIFIER_BANDS``
-    here; the entrypoint then re-validates."""
+    here; the entrypoint then re-validates. A payload with no ``band`` is a failed
+    judgement, refused as the manifest path refuses it, not a ``cannot_determine``."""
+    if "band" not in payload:
+        raise VerifierError("judge response has no 'band' key")
     return VerifierResult(
-        band=payload.get("band", CENTER_BAND),
+        band=payload["band"],
         feature_judgements=payload.get("feature_judgements", {}) or {},
         rationale=str(payload.get("rationale", "")),
         judge_identity=identity,

@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from setec.paths import scripts_dir
+from setec.core.hermetic import disabled_message, stub_active
 
 SCRIPT_DIR = scripts_dir()
 
@@ -489,6 +490,11 @@ def _load_encoder(
     SETEC's unit tests — loading is lazy (deferred to first
     ``.encode``) and the test suite never reaches it.
     """
+    # Every production path to an encoder runs through here, so this one check covers
+    # all five; it comes before the transformers gate and the unreleased-id guard.
+    if stub_active():
+        raise VoiceFingerprintError(
+            disabled_message(f"the voice_fingerprint style encoder ({model})"))
     resolved = MODEL_ALIASES.get(model, model)
     is_wegmann = (
         model == "wegmann" or resolved == MODEL_ALIASES["wegmann"]

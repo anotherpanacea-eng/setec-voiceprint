@@ -26,6 +26,8 @@ from __future__ import annotations
 import os
 from typing import Any, Callable
 
+from setec.core.hermetic import disabled_message, stub_active
+
 __all__ = [
     "PROVIDERS",
     "make_api_judge",
@@ -216,8 +218,8 @@ def make_api_judge(
     returned callable runs one request per call. ``build_result`` is invoked as
     ``build_result(payload, raw_text, judge_identity, judge_input)``.
     """
-    if os.environ.get("setec_hermetic_backend") == "stub":
-        raise judge_error(f"setec_hermetic_backend=stub: the {provider} API judge is disabled.")
+    if stub_active():
+        raise judge_error(disabled_message(f"the {provider} API judge"))
     client, call, read = _provider_setup(
         provider,
         model=model,

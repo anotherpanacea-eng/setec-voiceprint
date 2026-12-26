@@ -42,20 +42,12 @@ cases without models installed, and check their exact envelopes.
   message. The semantic input must be long enough to reach the loader: at least
   two windows of 25 or more words.
 
-## 2. Known uncovered construction
+## 2. Known uncovered construction (closed)
 
-These build models or clients outside the three boundaries, so stub mode does not
-cover them. A family is not counted as hermetic until its site is routed through a
-boundary.
-
-| Site | Constructs |
-|---|---|
-| `plugins/setec-voiceprint/scripts/setec/surfaces/voice_fingerprint.py:196, 266, 322, 414` | four encoders |
-| `plugins/setec-voiceprint/scripts/setec/surfaces/edit_magnitude_audit.py:133, 135` | tokenizer and classifier |
-| `plugins/setec-voiceprint/scripts/setec/surfaces/variance_audit.py:572` | `SentenceTransformer` |
-| `plugins/setec-voiceprint/scripts/setec/surfaces/rewriting_invariance_audit.py:228` | Anthropic client |
-| `plugins/setec-voiceprint/scripts/setec/calibration/storyscope_atlas.py:710, 734` | Anthropic calls |
-| `plugins/setec-voiceprint/scripts/replication/stages/a1_prompt_extraction.py:120, 149` | Anthropic and OpenAI clients |
+Closed by CB-13. `specs/svp-hermetic-construction-sites.md` re-inventoried these sites
+against a later main, added the ones this list missed, and routes every one through one
+boundary (build: draft #914). Its §2 table is the record; the table that stood here, with
+line numbers from `606583a6`, is in this file's history.
 
 ## 3. Consumer-case table (unit 2, then one family per PR)
 
@@ -91,9 +83,10 @@ boundary.
   mode, `setec_run` refuses a surface whose *required* dependencies include `torch`,
   `transformers` or `sentence_transformers`, so `binoculars_audit` and `voice_fingerprint`
   refuse with the same `missing_dependency` envelope whether or not those are installed.
-  Optional model paths (`variance_audit`, `manuscript_audit`) remain §2 sites, and
-  `voice_fingerprint` launched directly, not through `setec_run`, is still uncovered.
-  `PENDING_CONSUMERS` is empty.
+  The optional model paths (`variance_audit`, `manuscript_audit`) and a direct
+  `voice_fingerprint` launch, not through `setec_run`, were left to §2; CB-13 routes them
+  (`specs/svp-hermetic-construction-sites.md`, S1 and S2). `PENDING_CONSUMERS` was empty
+  when this card closed; later capabilities may add to it.
 
-Out of scope: routing the §2 sites, capability promotion, schema changes, and
+Out of scope here: routing the §2 sites (CB-13 took that), capability promotion, schema changes, and
 model or provider execution.

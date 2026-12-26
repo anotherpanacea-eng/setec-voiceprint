@@ -170,3 +170,17 @@ def test_deterministic():
     a = ta.analyze(pairs, n_dropped=0, n_boot=300, seed=3)
     b = ta.analyze(pairs, n_dropped=0, n_boot=300, seed=3)
     assert a == b
+
+
+@pytest.mark.parametrize("last, warned", [("keep", True), ("drop", False)])
+def test_single_label_run_says_kappa_is_undefined(tmp_path, capsys, last, warned):
+    path = tmp_path / "labels.jsonl"
+    labels = ["keep"] * 11 + [last]
+    path.write_text("\n".join(json.dumps({"framework": x, "human": x}) for x in labels),
+                    encoding="utf-8")
+    assert ta.main([str(path), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["results"]["percent_agreement"] == 1.0
+    assert any("undefined" in w for w in payload.get("warnings") or []) is warned
+    assert ta.main([str(path)]) == 0
+    assert ("undefined" in capsys.readouterr().out) is warned

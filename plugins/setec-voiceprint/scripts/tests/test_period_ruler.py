@@ -217,6 +217,23 @@ class TestCli:
         assert rc == 3
         assert env["reason_category"] == "missing_dependency"
 
+    def test_model_that_cannot_be_loaded_is_an_error_result(self, tmp_path, monkeypatch):
+        rows = [{k: v for k, v in r.items() if k != "p_synthetic"} for r in _reference(n=100)]
+        _write_jsonl(tmp_path / "c.jsonl", _candidates(n=5), "target_year")
+        _write_jsonl(tmp_path / "r.jsonl", rows, "year")
+
+        def offline(channels, device):
+            raise OSError("the checkpoint is not in the local cache")
+        monkeypatch.setattr(pr, "_load_scorers", offline)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = pr.main(["--candidates", str(tmp_path / "c.jsonl"), "--reference",
+                          str(tmp_path / "r.jsonl"), "--channels", "date,authenticity", "--json"])
+        env = json.loads(out.getvalue())
+        assert rc == 3
+        assert env["reason_category"] == "missing_dependency"
+        assert "local cache" in env["reason"]
+
     def test_reference_without_groups_is_bad_input(self, tmp_path):
         _write_jsonl(tmp_path / "c.jsonl", _candidates(n=5), "target_year")
         rows = [{k: v for k, v in r.items() if k != "group"} for r in _reference(n=50)]
@@ -484,6 +501,17 @@ class TestAuthorBlocking:
 
 
 class TestSceneWindows:
+    @pytest.mark.parametrize("n_words, warned", [(16, True), (600, False)])
+    def test_passage_shorter_than_a_scene_window_carries_a_warning(self, n_words, warned):
+        rng = random.Random(3)
+        cands = _arch_rows(5, 3)
+        cands.append({k: v for k, v in cands[0].items() if k != "architecture_features"}
+                     | {"id": "cut", "text": _arch_text(rng, n_words)})
+        _, warnings = pr.run_period_ruler(
+            cands, _arch_rows(6, 120), channels=("architecture",), n_null=300,
+            feature_fn=lambda t: {k: 1.0 for k in _ARCH})
+        assert any("gave no full scene window" in w for w in warnings) is warned
+
     def test_windows_are_complete_and_inside_the_word_range(self):
         text = _arch_text(random.Random(0), 2500)
         wins = pr.split_scene_windows(text, 500, 800)

@@ -577,8 +577,10 @@ def check_preservation(
             ["spaCy NER active."] if (HAS_SPACY and _NLP is not None)
             else [
                 "spaCy unavailable; using capitalized-phrase regex "
-                "fallback. Expect false positives (sentence-initial "
-                "capitalized common nouns get caught).",
+                "fallback. It skips a word that follows a full stop, "
+                "so a name that appears only there is missed; it still "
+                "catches ordinary words that open a sentence after a "
+                "closing quotation mark or a heading line.",
             ]
         ),
     )
@@ -793,8 +795,11 @@ def _claim_license(
             "Causal connectors and stance markers in other "
             "languages are not detected.",
             "The named-entity diff falls back to a capitalized-"
-            "phrase regex when spaCy is unavailable; expect "
-            "false positives on sentence-initial common nouns.",
+            "phrase regex when spaCy is unavailable; it skips a "
+            "word that follows a full stop, so a name that appears "
+            "only there is missed, and it still catches ordinary "
+            "words that open a sentence after a closing quotation "
+            "mark or a heading line.",
             "The check operates at the lexical / count level; "
             "it cannot detect semantic equivalence at the "
             "phrase or proposition level. \"Ten percent\" → "

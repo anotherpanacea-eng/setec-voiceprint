@@ -631,3 +631,18 @@ def test_load_corpus_allows_an_ordinary_public_reference(tmp_path):
     manifest = _register_manifest(tmp_path, ["blog_essay", "policy_brief"])
     entries = _load(manifest)
     assert len(entries) == 2
+
+
+@_needs_parser
+@pytest.mark.parametrize("query_name", ["ref/q.txt", "bg/q.txt", "q.txt"])
+def test_query_that_is_also_in_a_corpus_is_refused(tmp_path, query_name):
+    _, ref_dir, bg_dir = _write_corpora(tmp_path)
+    q = tmp_path / query_name
+    q.write_text(_QUERY_TEXT, encoding="utf-8")
+    if q.parent == tmp_path:  # the corpus holds a copy under another name
+        (ref_dir / "copy.txt").write_text(_QUERY_TEXT, encoding="utf-8")
+    rc, env = _envelope([str(q), "--reference-dir", str(ref_dir),
+                         "--background-dir", str(bg_dir), "--json"])
+    assert rc == 3
+    assert env["available"] is False and env["reason_category"] == "bad_input"
+    assert "query" in env["reason"]
