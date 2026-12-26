@@ -88,17 +88,20 @@ record before attempting a legacy replay.
    ```
 
 5. Use `subprocess.run(command, shell=False, check=True)` after inspection.
-   The replay verifies the manifest digest and ordered label/score pairs.
+   The replay verifies manifest and routing digests and ordered label/score pairs.
    When a records cache was used, it requires a compatible complete cache
    and never refreshes it. Cache fingerprints include resolved paths.
-   Stick to the original data location for cached work. On the same CPU
+   Stick to the original data location for cached work. Choose a fresh cache path
+   for new data or use `--refresh-cache` deliberately on a verified cache. On the same CPU
    and Python loop engine, compare the threshold, rates and intervals
    exactly. Investigate differing results before reuse. GPU and other
    runtime changes can affect numeric reproducibility.
 
 Treat the ledger and caches as private. Slugs and simple routing identifiers
 are public labels. Keep operator notes separately. Private paths become
-input slots. The `calibration.bootstrap_confidence` field applies to
+input slots. Private routing values have a shared digest so a different
+binding will fail even if it would produce the same scores. The
+`calibration.bootstrap_confidence` field applies to
 `tpr_ci`, `fpr_ci` and `precision_ci`. The older `*_ci_95` fields carry
 values only at 95% confidence.
 

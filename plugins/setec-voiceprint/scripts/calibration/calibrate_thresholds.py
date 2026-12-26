@@ -66,6 +66,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from setec.paths import scripts_dir
 from setec.core.manifest_core import validate_manifest  # type: ignore
 from setec.core.compression_thresholds import (  # type: ignore
     COMPRESSION_HEURISTICS,
@@ -1153,12 +1154,13 @@ def _build_harness_command(
 def _git_commit() -> str:
     try:
         out = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel", "HEAD"],
+            ["git", "rev-parse", "--show-prefix", "HEAD"],
             cwd=str(REPO_ROOT), capture_output=True, text=True, check=True,
         )
-        root, head = out.stdout.splitlines()
-        if Path(root).resolve() == REPO_ROOT and re.fullmatch(r"[a-f0-9]{40}", head):
-            return head
+        # At the top level the prefix line is empty. An exported plugin
+        # nested under a different checkout must not claim its parent's HEAD.
+        if re.fullmatch(r"\n[a-f0-9]{40}\n?", out.stdout):
+            return out.stdout.strip()
         return "unknown"
     except (subprocess.CalledProcessError, OSError, ValueError):
         return "unknown"
@@ -1207,6 +1209,12 @@ def _pairs_fingerprint(pairs: Sequence[tuple[int, float]]) -> str:
     for label, score in pairs:
         digest.update(pack(int(label), float(score)))
     return "sha256:" + digest.hexdigest()
+
+
+def _routing_fingerprint(args: argparse.Namespace) -> str:
+    """Keep user-defined IDs distinct even when their literal text is private."""
+    settings = [getattr(args, field, None) for field in ("use", *_ROUTING_AXES)]
+    return "sha256:" + hashlib.sha256(json.dumps(settings).encode()).hexdigest()
 
 
 def _public_id(value: str | None) -> str | None:
@@ -1267,9 +1275,10 @@ def _replay(
         if enabled and standalone:
             # This names the selected configuration, not evidence that a
             # backend loaded or that a remote model revision was pinned.
-            models[name] = default if model is None else aliases.get(model, "<operator-input>")
+            models[name] = (default if model is None else
+                            aliases.get(model, model if model in aliases.values() else "<operator-input>"))
         revision = getattr(args, name + "_revision", None)
-        option(name + "_model", model, private=model not in aliases)
+        option(name + "_model", model, private=model not in aliases and model not in aliases.values())
         option(name + "_revision", revision,
                private=not re.fullmatch(r"[a-fA-F0-9]{40}", revision or ""))
         option(name + "_dtype", getattr(args, name + "_dtype", "auto"))
@@ -1296,8 +1305,10 @@ def _replay(
         # model scoring when a previously complete cache becomes unavailable.
         argv.extend(["--records-cache", {"input": "records_cache"}, "--require-cache-hit"])
     option("expect_manifest_sha256", meta.get("manifest_sha256") if standalone else None)
+    option("expect_routing_sha256", _routing_fingerprint(args) if standalone else None)
     option("expect_pairs_sha256", pair_hash)
     replay = {
+        "routing_sha256": _routing_fingerprint(args),
         "version": 1, "scope": scope, "origin": origin,
         "entrypoint": "plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py",
         "argv": argv if standalone else None,
@@ -1315,7 +1326,9 @@ def _replay(
 
         replay.update(
             selected_models=models,
-            calibrator_sha256=_manifest_content_hash(Path(__file__)),
+            calibrator_sha256=_manifest_content_hash(
+                scripts_dir() / "calibration" / "calibrate_thresholds.py",
+            ),
             manifest_sha256=meta.get("manifest_sha256"),
             corpus_text_fingerprint=meta.get("corpus_text_fingerprint"),
             n_entries_scored=(meta.get("n_entries_scored")
@@ -2399,12 +2412,14 @@ def load_or_score_corpus(
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as exc:
-            if getattr(args, "require_cache_hit", False):
-                raise SystemExit("Required replay cache is unreadable.") from None
+            if getattr(args, "_standalone_cli", False) or getattr(args, "require_cache_hit", False):
+                raise SystemExit("Records cache is unreadable. Choose a fresh cache path.") from None
             sys.stdout.write(
                 f"Cache at {cache_path} is unreadable ({exc}); re-scoring.\n"
             )
             cached = None
+        if getattr(args, "_standalone_cli", False):
+            _require_cache_shape(cached)
         if cached is not None:
             if not isinstance(cached, dict):
                 raise SystemExit("Invalid records cache. Choose a separate path.")
@@ -2450,6 +2465,10 @@ def load_or_score_corpus(
                 return records, cache_meta, True
             if getattr(args, "require_cache_hit", False):
                 raise SystemExit("Required replay cache is incomplete or incompatible.")
+            if not ok and getattr(args, "_standalone_cli", False):
+                raise SystemExit(
+                    "Incompatible records cache. Choose a fresh path or explicitly --refresh-cache."
+                )
             if ok and cache_status == "in_progress":
                 # Fall through: score_corpus will pick up where the
                 # partial cache left off (it knows how to resume).
@@ -2722,6 +2741,8 @@ def derive_threshold_from_records(
     if pre_extracted_pairs is not None:
         replay_origin = "pairs_only"
     standalone = replay_origin in ("fresh", "cache")
+    if standalone and any(not math.isfinite(score) for _, score in pairs):
+        raise SystemExit("Non-finite calibration score. No ledger entry can be written.")
     pair_hash = _pairs_fingerprint(pairs) if standalone else None
     if getattr(args, "expect_pairs_sha256", None) not in (None, pair_hash):
         raise SystemExit("The ordered label/score pairs differ from the replay record.")
@@ -2978,6 +2999,9 @@ def _unique_keys(items: list[tuple[str, Any]]) -> dict[str, Any]:
 def _ledger_rows(raw: bytes) -> list[dict[str, Any]]:
     try:
         rows = json.loads(raw, object_pairs_hook=_unique_keys)
+        # json.loads also accepts NaN, Infinity and overflowing exponents.
+        # Reject everything the strict writer cannot preserve before scoring.
+        json.dumps(rows, ensure_ascii=False, allow_nan=False).encode("utf-8")
     except ValueError:
         raise SystemExit("Invalid ledger JSON. Choose a fresh --out.") from None
     if not isinstance(rows, list) or not all(
@@ -2991,18 +3015,29 @@ def _ledger_rows(raw: bytes) -> list[dict[str, Any]]:
     return rows
 
 
+def _require_cache_shape(payload: Any) -> None:
+    if (not isinstance(payload, dict) or not isinstance(payload.get("records"), list)
+            or not isinstance(payload.get("scoring_meta"), dict)
+            or not payload["scoring_meta"].get("manifest_sha256")
+            or payload.get("status", "complete") not in ("complete", "in_progress")):
+        raise SystemExit("Refusing to refresh or reuse an unrelated file as a records cache.")
+
+
 def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
     """Preflight before scoring, cache refresh or creation of any directory."""
+    if args.expect_routing_sha256 is not None and args.expect_routing_sha256 != _routing_fingerprint(args):
+        raise SystemExit("Routing inputs differ from the replay record.")
+    if not 0 < args.bootstrap_confidence < 1 or not 0 <= args.fpr_target <= 1:
+        raise SystemExit("Expected confidence in (0, 1) and FPR target in [0, 1].")
+    _validate_polarity_margin(args.polarity_inversion_margin)
     out = Path(args.out).expanduser()
     cache = Path(args.records_cache).expanduser() if args.records_cache else None
     manifest = Path(args.manifest)
     paths = [manifest, out]
     if cache is not None:
         paths.extend([cache, cache.with_suffix(cache.suffix + ".tmp")])
-    protected = [
-        Path(__file__).with_name("thresholds_calibrated.json"),
-        REPO_ROOT / "scripts" / "calibration" / "thresholds_calibrated.json",
-    ]
+    ledger_name = "thresholds_calibrated.json"
+    package = scripts_dir() / "calibration" / ledger_name
 
     def aliases(a: Path, b: Path) -> bool:
         return a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b))
@@ -3010,7 +3045,9 @@ def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
     for index, p in enumerate(paths[1:], 1):
         if any(aliases(p, other) for other in paths[:index]):
             raise SystemExit("Manifest, output and cache paths must be distinct.")
-        if any(aliases(p, other) for other in protected):
+        # The old implicit destination used the repository's scripts
+        # directory. It is separate from the installed package ledger.
+        if aliases(p, package) or aliases(p, REPO_ROOT / "scripts" / "calibration" / ledger_name):
             raise SystemExit("Refusing to write to a bundled ledger path.")
         if (not p.name or p.name == ".." or p.is_symlink() or p.is_junction()
                 or (os.name == "nt" and any(
@@ -3030,10 +3067,7 @@ def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
                 prior_cache = json.loads(cache.read_bytes())
             except ValueError:
                 raise SystemExit("Cannot verify the cache. Use a fresh cache path.") from None
-            if (not isinstance(prior_cache, dict)
-                    or not isinstance(prior_cache.get("records"), list)
-                    or not isinstance(prior_cache.get("scoring_meta"), dict)):
-                raise SystemExit("Refusing to refresh an unrelated file.")
+            _require_cache_shape(prior_cache)
     if args.replace and not args.update_ledger:
         raise SystemExit("--replace requires --update-ledger.")
     if args.slug is not None and _public_id(args.slug) != args.slug:
@@ -3045,7 +3079,13 @@ def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
     if not out.is_file() or out.stat().st_nlink != 1:
         raise SystemExit("--update-ledger requires a regular ledger with a single link.")
     prior = out.read_bytes()
-    _ledger_rows(prior)
+    rows = _ledger_rows(prior)
+    if args.slug is not None:
+        exists = any(row["slug"] == args.slug for row in rows)
+        if exists and not args.replace:
+            raise SystemExit("Duplicate slug. Use a different slug or explicitly --replace.")
+        if args.replace and not exists:
+            raise SystemExit("--replace requires an existing matching slug.")
     return out, prior
 
 
@@ -3064,7 +3104,10 @@ def append_to_ledger(
         if replace:
             raise SystemExit("--replace requires an existing matching slug.")
         rows.append(entry)
-    data = (json.dumps(rows, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    try:
+        data = (json.dumps(rows, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    except ValueError:
+        raise SystemExit("Non-finite or invalid calibration result. Ledger unchanged.") from None
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out_path.parent, prefix=".calibration-") as folder:
         with tempfile.NamedTemporaryFile(dir=folder, delete=False) as fh:
@@ -3116,6 +3159,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-cache-hit", action="store_true",
                         help="Read a compatible complete cache without falling back to scoring.")
     parser.add_argument("--expect-manifest-sha256", help="Require this replay manifest digest.")
+    parser.add_argument("--expect-routing-sha256", help="Require these exact routing inputs.")
     parser.add_argument("--expect-pairs-sha256", help="Require these ordered replay inputs.")
     parser.add_argument("--bootstrap-resamples", type=int, default=2000)
     parser.add_argument("--bootstrap-confidence", type=float, default=0.95)
@@ -3441,4 +3485,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A redirected Windows console can have a narrower encoding than
+    # filesystem paths. Diagnostics must not fail after a successful write.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main())

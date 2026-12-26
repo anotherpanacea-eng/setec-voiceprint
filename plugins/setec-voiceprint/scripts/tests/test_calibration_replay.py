@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -38,7 +39,7 @@ def _flags(manifest):
             "--no-tier2", "--no-tier3", "--slug", "fixture_only"]
 
 
-def _run(folder, *args, script=None):
+def _run(folder, *args, script=None, ascii_output=False):
     # Use the real script from an unrelated cwd. For the missing-output
     # test, run a disposable copy in case the old implicit write returns.
     code = """
@@ -55,6 +56,8 @@ try:
 finally:
     assert not {'torch','transformers','sentence_transformers','spacy'}.intersection(sys.modules)
 """
+    if ascii_output:
+        code = "import sys;sys.stdout.reconfigure(encoding='ascii',errors='strict')\n" + code
     result = subprocess.run(
         [sys.executable, "-I", "-S", "-B", "-X", "utf8", "-c", code,
          str(CAL.parent), str(CAL), str(script or CAL / "calibrate_thresholds.py"),
@@ -126,6 +129,12 @@ def test_exact_cpu_replay_outside_checkout(tmp_path):
 def test_no_implicit_destination_or_modified_bundle(tmp_path):
     script = tmp_path / "plugins" / "example" / "scripts" / "calibration" / "calibrate_thresholds.py"
     script.parent.mkdir(parents=True)
+    marker = script.parents[2] / ".claude-plugin" / "plugin.json"
+    marker.parent.mkdir()
+    marker.write_bytes(b"{}")
+    shutil.copytree(CAL.parent / "setec", script.parents[1] / "setec",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(CAL.parents[1] / "register_tiers.d", script.parents[2] / "register_tiers.d")
     script.write_bytes((CAL / script.name).read_bytes())
     bundled = script.with_name("thresholds_calibrated.json")
     bundled.write_bytes(b"[]")
@@ -388,3 +397,93 @@ def test_noop_cap_replays_full_cache(tmp_path):
     replay = _run(tmp_path, *argv)
     assert replay.returncode == 0 and "Cache hit:" in replay.stdout, replay.stderr
     assert _one(dest)["calibration"] == entry["calibration"]
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "1e999"])
+def test_nonfinite_prior_metric_stops_before_scoring(tmp_path, monkeypatch, value):
+    args = _mock_cli(tmp_path, monkeypatch)
+    monkeypatch.setattr(ct, "derive_threshold", lambda *_: pytest.fail("scored"))
+    ledger = tmp_path / "prior.json"
+    raw = ('[{"slug":"a","signal":"s","calibration":{"auc":' +
+           value + '},"derived_value":1}]').encode()
+    ledger.write_bytes(raw)
+    with pytest.raises(SystemExit, match="ledger"):
+        ct.main([*args, "--out", str(ledger), "--update-ledger"])
+    assert ledger.read_bytes() == raw
+
+
+@pytest.mark.parametrize("value", [b'{"x":1}', b'null', b'not json',
+    b'{"scoring_meta":{"manifest_sha256":"stale"},"records":[]}', b'{"records":[]}'])
+def test_ordinary_cache_use_preserves_unrelated_or_stale_files(tmp_path, monkeypatch, value):
+    path = tmp_path / "fixture.jsonl"
+    path.write_bytes(b"")
+    target = tmp_path / "settings.json"
+    target.write_bytes(value)
+    out = tmp_path / "result.json"
+    monkeypatch.setattr(ct, "_require_valid_manifest", lambda *_: None)
+    monkeypatch.setattr(ct, "score_corpus", lambda *a, **kw: pytest.fail("scored"))
+    with pytest.raises(SystemExit, match="cache"):
+        ct.main([*_flags(path), "--records-cache", str(target), "--out", str(out)])
+    assert target.read_bytes() == value and not out.exists()
+
+
+def test_public_ledger_is_legacy_readable():
+    raw = (CAL / "thresholds_calibrated.json").read_bytes()
+    assert ct._ledger_rows(raw) == json.loads(raw)
+
+
+def test_private_routing_is_bound_without_copying_ids(tmp_path):
+    manifest = _fixture(tmp_path / "inputs")
+    out = tmp_path / "original.json"
+    private_id = "fixture/private-model"
+    run = _run(tmp_path, *_flags(manifest), "--generator", private_id, "--out", out)
+    assert run.returncode == 0, run.stderr
+    entry = _one(out)
+    assert private_id not in json.dumps(entry)
+    dest = tmp_path / "result.json"
+    for value in ("fixture/different-model", private_id):
+        flags = _materialize(entry, manifest=manifest, fresh_output=dest, generator=value)
+        replay = _run(tmp_path, *flags)
+        if value == private_id:
+            assert replay.returncode == 0 and _one(dest)["calibration"] == entry["calibration"]
+        else:
+            assert replay.returncode and "Routing inputs differ" in replay.stderr
+            assert not dest.exists()
+
+
+def test_redirected_ascii_output_with_unicode_paths(tmp_path):
+    folder = tmp_path / "fichiers été"
+    manifest = _fixture(folder)
+    out, cache = folder / "résultat.json", folder / "cache.json"
+    args = [*_flags(manifest), "--records-cache", cache, "--out", out]
+    first = _run(tmp_path, *args, ascii_output=True)
+    assert first.returncode == 0, first.stderr
+    entry = _one(out)
+    fresh = folder / "résultat suivant.json"
+    argv = _materialize(entry, manifest=manifest, fresh_output=fresh, records_cache=cache)
+    result = _run(tmp_path, *argv, ascii_output=True)
+    assert result.returncode == 0 and "Cache hit:" in result.stdout
+    assert _one(fresh)["calibration"] == entry["calibration"]
+
+
+def test_nonfinite_score_is_excluded_from_replay_count(tmp_path, monkeypatch):
+    flags = _mock_cli(tmp_path, monkeypatch)
+    rows = _rows()
+    rows[0]["per_signal_scores"][ct.COMPRESSION_HEURISTICS["surprisal_sd"].signal_path] = float("nan")
+    monkeypatch.setattr(ct, "load_or_score_corpus", lambda *a, **kw: (rows, {}, False))
+    out = tmp_path / "new.json"
+    assert ct.main([*flags, "--out", str(out)]) == 0
+    entry = _one(out)
+    assert entry["replay"]["n_pairs"] == 239
+    assert entry["calibration"]["n_neg"] == 119
+    assert entry["calibration"]["n_pos"] == 120
+
+
+def test_fpr_upper_endpoint_is_replayable(tmp_path, monkeypatch):
+    flags = _mock_cli(tmp_path, monkeypatch)
+    flags[flags.index("--fpr-target") + 1] = "1"
+    out = tmp_path / "new.json"
+    assert ct.main([*flags, "--out", str(out)]) == 0
+    argv = _materialize(_one(out), manifest=flags[1], fresh_output=tmp_path / "again.json")
+    assert argv[argv.index("--fpr-target") + 1] == "1.0"
+    assert ct.main(argv) == 0
