@@ -1,6 +1,6 @@
 # Spec 68 draft — External-mirror production gate v3
 
-Status: **built (PR #338, 2026-07-21); no calibration claim**
+Status: **built (PR #338, 2026-07-21); similarity scoring amended 2026-12-26; no calibration claim**
 Board item: **B1 / gate-v3**
 Intended repository: `setec-voiceprint`
 Canonical implementation location: `plugins/setec-voiceprint/scripts/_mirror_gate.py`
@@ -132,10 +132,17 @@ Decode failure is exit `3`; replacement decoding is forbidden.
 
 For the thirteen legacy metrics only, decoded `CRLF` and lone `CR` are
 canonicalized to `LF` before word count, paragraph count, entity analysis, and
-similarity. Similarity remains
-`difflib.SequenceMatcher(None, source_text, mirror_text).ratio()` after that
-newline canonicalization. Its existing default `autojunk` behavior is not
-changed under the already-established thresholds.
+similarity. Similarity is
+`difflib.SequenceMatcher(None, source_text, mirror_text, autojunk=False).ratio()`
+after that newline canonicalization.
+
+**Amendment, 2026-12-26 (owner decision).** This spec first kept difflib's default
+`autojunk`, so that v2 scores and thresholds carried over unchanged. Once the
+mirror reaches 200 characters, that default ignores every character making up
+more than about 1% of it, which in English is most letters, and near-copies
+could score far below `0.75`. It is now off. The `0.75` and `0.15` values are
+unchanged. Similarity scores from before this amendment are not comparable with
+later ones for mirrors of 200 or more characters.
 
 The remaining v2 calculations are frozen here so the repository implementation
 does not depend on a transient packet copy. `source_words` and `mirror_words`
@@ -163,8 +170,8 @@ they may retain the two inputs, token/span metadata, and byte masks, but may not
 materialize a source-by-mirror matrix or enumerate all substrings. Exact-run
 coverage is linear expected time in token count (rolling hash or equivalent,
 with byte/token equality confirmation). Overall runtime is still bounded in
-part by the preserved `SequenceMatcher` behavior; the spec makes no stronger
-asymptotic claim for that legacy metric.
+part by `SequenceMatcher`, whose cost grows faster than linearly with
+`autojunk` off; the spec makes no stronger asymptotic claim for that metric.
 
 Ceiling checks must precede similarity. The module must route legacy similarity
 through one internal callable seam so direct tests can replace it with a
@@ -644,7 +651,7 @@ explicit independent code-review check, as named in its row.
 | Entity hard set | A phrase containing acronym/internal-cap/digit and a phrase/token recurring noninitially become hard; partial preservation of a hard two-token phrase fails; exact phrase retention passes; unique phrase—not token/occurrence—denominators are asserted. |
 | Entity connectives | Each frozen initial connective alone is excluded, `Now GPT4` retains hard anchor `GPT4`, the same connective spelling mid-sentence is not positionally excluded, and case variants, punctuation, longer tokens, and substrings are untouched. |
 | Entity advisory | Ordinary initial-only titlecase runs and titlecase headings remain advisory; published retention `0.90` does not advise and the next exact rational below does; informal/unknown scalar advisory is `null`; none changes hard pass. |
-| Similarity | Exact unrounded cases below/equal/above `0.15` and `0.75` prove lower advisory and upper-only hard behavior; default `SequenceMatcher` autojunk remains pinned. |
+| Similarity | Exact unrounded cases below/equal/above `0.15` and `0.75` prove lower advisory and upper-only hard behavior; an evenly edited near-copy longer than 200 characters fails the upper gate while passing the exact-copy gate, and scores at or below `0.75` under difflib's default. |
 | Exact-run minimum | A 12-token run does not count; a 13-token run does; duplicate and overlapping runs union mirror positions once; a quote mask and a paragraph boundary each prevent bridging. |
 | Exact-run denominator | Denominator contains only nonquote mirror tokens; quote-only overlap is exempt; exact integer fixtures at `0.30` pass and the next count above fails. |
 | Insufficient evidence | 0 and 12 eligible mirror tokens produce `coverage:null`, hard false, and `insufficient_nonquote_evidence`. |

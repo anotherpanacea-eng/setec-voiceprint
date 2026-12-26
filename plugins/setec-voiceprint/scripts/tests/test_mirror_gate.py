@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import subprocess
 import sys
 import time
@@ -417,16 +418,35 @@ def test_similarity_unrounded_edges(monkeypatch: pytest.MonkeyPatch, similarity:
     assert result["ok_sim"] is ok_sim
 
 
-def test_similarity_keeps_default_sequence_matcher_autojunk(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, object] = {}
-    class FakeMatcher:
-        def __init__(self, *args: object, **kwargs: object):
-            captured["args"], captured["kwargs"] = args, kwargs
-        def ratio(self) -> float:
-            return 0.5
-    monkeypatch.setattr(gate.difflib, "SequenceMatcher", FakeMatcher)
-    assert gate._similarity("a", "b") == 0.5
-    assert captured == {"args": (None, "a", "b"), "kwargs": {}}
+def test_evenly_edited_long_near_copy_fails_similarity() -> None:
+    """difflib's default heuristic let a long near-copy pass the upper limit,
+    and edits spaced under 13 tokens apart also pass the exact-copy gate."""
+    rng = random.Random(68)
+    word = lambda: "".join(rng.choice("etaoinshrdlu") for _ in range(rng.randint(3, 8)))
+    source_words = [word() for _ in range(160)]
+    mirror_words = [word() if i % 8 == 7 else w for i, w in enumerate(source_words)]
+    source, mirror = " ".join(source_words), " ".join(mirror_words)
+    assert gate.difflib.SequenceMatcher(None, source, mirror).ratio() <= 0.75
+    result = gate.evaluate(source.encode(), mirror.encode())
+    assert result["gate_v3"]["exact_copy"]["ok"] is True
+    assert result["ok_sim"] is False and result["all_pass"] is False
+
+
+def test_long_full_rewrite_passes_similarity() -> None:
+    source = (
+        "The harbor office opens at seven each morning, and the clerk writes down every boat that "
+        "leaves before noon. Crews who return late must sign the second ledger, which is kept in a "
+        "locked drawer beside the window. Nobody has lost a page of it in thirty years."
+    )
+    mirror = (
+        "Work at the port begins daily at seven, when an official records all vessels departing "
+        "during the first half of the day. Anyone coming back after hours puts a signature in "
+        "another book, stored under lock and key near the glass. For three decades it has stayed "
+        "complete."
+    )
+    result = gate.evaluate(source.encode(), mirror.encode())
+    assert result["ok_sim"] is True
+    assert result["gate_v3"]["advisories"]["similarity_below_0_15"] is False
 
 
 def exact(source_tokens: list[bytes], mirror_tokens: list[bytes], source_mask: bytearray | None = None, mirror_mask: bytearray | None = None) -> dict[str, object]:

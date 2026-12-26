@@ -47,8 +47,12 @@ class Region:
 
 
 def _similarity(source: str, mirror: str) -> float:
-    """Test seam: ceilings must reject before this legacy operation runs."""
-    return difflib.SequenceMatcher(None, source, mirror).ratio()
+    """Test seam: ceilings must reject before this expensive operation runs.
+
+    ``autojunk`` is off: difflib's default ignores common characters once the
+    mirror reaches 200 characters, which lets near-copies score as distinct.
+    """
+    return difflib.SequenceMatcher(None, source, mirror, autojunk=False).ratio()
 
 
 def _write_error(code: str) -> None:

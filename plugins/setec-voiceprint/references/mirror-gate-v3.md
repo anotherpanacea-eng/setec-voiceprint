@@ -53,7 +53,13 @@ leave stdout empty. The result intentionally never reports text, paths, hashes,
 offsets, entity values, or token positions. Structural discovery cannot
 establish that arbitrary unmarked bare quotes have been enumerated.
 
-All registers use the same hard gates. Similarity below `0.15` is advisory in
-all registers. The scalar entity-retention floor below `0.90` is advisory only
-for `published`; it is `null` for `informal` and `unknown` and never changes the
+All registers use the same hard gates. Similarity above `0.75` fails. It is a
+character comparison of the whole texts, quotations included, so a mirror that is
+more than about half verbatim quotation can fail. Scores from before the
+2026-12-26 change to Spec 68 are not comparable for mirrors of 200 or more
+characters. Long texts are slow to compare: about 2 seconds at 1,000 words, 10 at
+3,000, a minute at 8,000 and 8 minutes at the 20,000-word ceiling.
+
+Similarity below `0.15` is advisory in all registers. The scalar entity-retention
+floor below `0.90` is advisory only for `published`; it is `null` for `informal` and `unknown` and never changes the
 hard entity gate.
