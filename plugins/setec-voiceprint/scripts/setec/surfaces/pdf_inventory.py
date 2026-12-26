@@ -364,7 +364,9 @@ def classify_pdf(path: Path) -> InventoryEntry:
             # whole file.
             continue
     sample_text = "\n".join(sample_text_parts)
-    sample_chars = len(sample_text)
+    # Count what the pages hold, not the newlines that join them: three pages
+    # with no text are image-only.
+    sample_chars = sum(len(part) for part in sample_text_parts if part.strip())
     sample_words = len(re.findall(r"\S+", sample_text))
 
     classification, extractable, needs_ocr = _classify_text_yield(sample_chars)

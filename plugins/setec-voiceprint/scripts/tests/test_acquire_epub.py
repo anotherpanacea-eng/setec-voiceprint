@@ -270,6 +270,23 @@ def test_extract_one_returns_clean_text(tmp_path):
     assert author in ("Jane Doe", "John Roe")
 
 
+def test_percent_encoded_chapter_href_is_read(tmp_path):
+    plain = make_epub(
+        tmp_path / "plain.epub", title="Essays", author="Jane Doe", date="1901",
+        chapters=[("One", "<p>The harbour was quiet.</p>")],
+    )
+    book = tmp_path / "book.epub"
+    with zipfile.ZipFile(plain) as old, zipfile.ZipFile(book, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name.endswith(".opf"):
+                data = data.replace(b'href="ch01.xhtml"', b'href="ch%2001.xhtml"')
+            new.writestr(name.replace("ch01", "ch 01"), data)
+    opts = ep.parse_options(make_args(str(book)))
+    (item,) = ep.discover_items(str(book), opts)
+    assert ep.extract_one(item, str(book), opts)[0] == "The harbour was quiet."
+
+
 # --------------- end-to-end --------------------------------------
 
 

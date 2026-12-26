@@ -105,22 +105,39 @@ def _attr_val(el: ET.Element) -> str | None:
     return None
 
 
+# The old position of text moved under tracked changes, and the second copy of a
+# drawing that Word keeps for older readers. Both repeat text found elsewhere.
+_DOCX_REPEATS = frozenset({"movefrom", "fallback"})
+
+
+def _walk(el: ET.Element, skip: frozenset[str]) -> Iterable[ET.Element]:
+    """``el.iter()`` without the subtrees whose tag is in ``skip``."""
+    yield el
+    for child in el:
+        if _local(child.tag) not in skip:
+            yield from _walk(child, skip)
+
+
 def _docx_paragraphs(path: Path) -> list[tuple[str, bool]]:
-    """Return [(paragraph_text, is_heading)] from a .docx (stdlib only)."""
+    """Return [(paragraph_text, is_heading)] from a .docx (stdlib only).
+
+    A text box is its own paragraph, listed after the one that holds it."""
     with zipfile.ZipFile(path) as zf:
         root = ET.fromstring(zf.read(DOCX_NS_DOC))
     paras: list[tuple[str, bool]] = []
-    for p in root.iter():
+    for p in _walk(root, _DOCX_REPEATS):
         if _local(p.tag) != "p":
             continue
         texts: list[str] = []
         is_heading = False
-        for el in p.iter():
+        for el in _walk(p, _DOCX_REPEATS | {"txbxcontent"}):
             ln = _local(el.tag)
             if ln == "t" and el.text:
                 texts.append(el.text)
             elif ln in ("tab",):
                 texts.append("\t")
+            elif ln in ("br", "cr"):
+                texts.append("\n")
             elif ln == "pstyle":
                 val = (_attr_val(el) or "").lower()
                 if val.startswith("heading") or val == "title":

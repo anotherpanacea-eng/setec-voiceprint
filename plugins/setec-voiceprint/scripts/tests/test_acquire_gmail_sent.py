@@ -2048,5 +2048,27 @@ def test_approved_receipt_written_with_private_mode(tmp_path, mbox, monkeypatch)
     assert stat.S_IMODE(os.stat(receipt).st_mode) == 0o600
 
 
+@pytest.mark.parametrize("extra", [["--dry-run"], []])
+def test_message_without_an_id_is_skipped_and_counted(tmp_path, capsys, extra):
+    body = "The committee met on Tuesday and settled the question of the schedule."
+    raw = b""
+    for ident in ("", "Message-ID: <kept@example.invalid>\n"):
+        raw += (
+            "From x@example.invalid Fri Jul 17 12:00:00 2026\n"
+            f"From: {bf.OWN}\nTo: reader@example.invalid\nX-Gmail-Labels: Sent\n"
+            f"Date: Fri, 17 Jul 2026 12:00:00 -0400\nSubject: Schedule\n{ident}"
+            f"Content-Type: text/plain; charset=utf-8\n\n{body} {len(ident)}\n\n"
+        ).encode("utf-8")
+    mbox = tmp_path / "sent.mbox"
+    mbox.write_bytes(raw)
+    out = _out(tmp_path)
+    assert _run(mbox, out, ["--min-words-per-piece", "1", "--since", "2026-01-01",
+                            "--until", "2026-12-31", *extra]) == 0
+    shown = capsys.readouterr()
+    assert "Skipped (no single valid Message-ID): 1" in shown.out + shown.err
+    if not extra:
+        assert len(list(out.glob("*.txt"))) == 1
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))

@@ -1549,6 +1549,7 @@ class Summary:
     skipped_empty_after_preprocess: int = 0
     skipped_html_residual_attribution: int = 0
     skipped_duplicate: int = 0
+    skipped_no_message_id: int = 0
     kept_reply_no_quote: int = 0
     kept_no_headers: int = 0
     ai_status_unknown: int = 0
@@ -1577,6 +1578,8 @@ class Summary:
             f"{self.skipped_html_residual_attribution}",
             "Skipped (empty after preprocessing): "
             f"{self.skipped_empty_after_preprocess}",
+            "Skipped (no single valid Message-ID): "
+            f"{self.skipped_no_message_id}",
             "Kept - reply with no quote-shaped content detected: "
             f"{self.kept_reply_no_quote}",
             "Kept with no boundary check possible, no reply headers "
@@ -1872,6 +1875,11 @@ def process_message(
     if len(re.findall(r"\S+", cleaned)) < opts.min_words:
         summary.skipped_below_min_words += 1
         return None
+    thread_locator, entry_locator = private_message_locators(msg, thread_roots)
+    if entry_locator is None:
+        # A record needs a stable locator to be verified or resumed later.
+        summary.skipped_no_message_id += 1
+        return None
 
     # signature-visibility tally (last 30-80 chars, whitespace-collapsed).
     tail = re.sub(r"\s+", " ", cleaned).strip()[-80:]
@@ -1896,7 +1904,6 @@ def process_message(
         era=ac.era_from_date(date),
         notes=notes,
     )
-    thread_locator, entry_locator = private_message_locators(msg, thread_roots)
     return PreparedMessage(
         piece,
         thread_locator,

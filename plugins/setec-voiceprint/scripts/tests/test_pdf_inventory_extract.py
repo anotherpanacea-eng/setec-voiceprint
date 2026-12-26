@@ -210,6 +210,21 @@ def test_classify_image_only():
     assert entry.sample_chars_extracted == 0
 
 
+def test_scan_of_several_pages_with_no_text_is_image_only(tmp_path):
+    reader = pypdf.PdfReader(str(PDF_IMAGE_ONLY))
+    writer = pypdf.PdfWriter()
+    for _ in range(3):
+        writer.add_page(reader.pages[0])
+    scan = tmp_path / "scan.pdf"
+    with scan.open("wb") as fh:
+        writer.write(fh)
+    entry = pi.classify_pdf(scan)
+    assert entry.page_count == 3
+    assert entry.sample_chars_extracted == 0
+    assert entry.classification == "image_only"
+    assert entry.has_ocr_layer is False
+
+
 def test_classify_corrupted_does_not_raise():
     """A malformed PDF must classify as corrupted with notes set,
     not raise. The notes carry the exception class so the user
