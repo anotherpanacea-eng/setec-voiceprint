@@ -132,17 +132,25 @@ Decode failure is exit `3`; replacement decoding is forbidden.
 
 For the thirteen legacy metrics only, decoded `CRLF` and lone `CR` are
 canonicalized to `LF` before word count, paragraph count, entity analysis, and
-similarity. Similarity is
-`difflib.SequenceMatcher(None, source_text, mirror_text, autojunk=False).ratio()`
-after that newline canonicalization.
+similarity. Similarity is the larger of two scores, both taken after that newline
+canonicalization:
 
-**Amendment, 2026-12-26 (owner decision).** This spec first kept difflib's default
-`autojunk`, so that v2 scores and thresholds carried over unchanged. Once the
-mirror reaches 200 characters, that default ignores every character making up
-more than about 1% of it, which in English is most letters, and near-copies
-could score far below `0.75`. It is now off. The `0.75` and `0.15` values are
-unchanged. Similarity scores from before this amendment are not comparable with
-later ones for mirrors of 200 or more characters.
+- **character ratio**: `difflib.SequenceMatcher(None, source_text,
+  mirror_text).ratio()`, with difflib's default `autojunk`, as in v2; and
+- **word overlap**: `2 * LCS / (source words + mirror words)`, where LCS is the
+  length of the exact longest common subsequence of the two word sequences. Words
+  are the matches of `[^\W_]+(?:['’][^\W_]+)*` in the casefolded text. If either
+  text has no words, the overlap is `0.0`.
+
+**Amendment, 2026-12-26.** This spec first used the character ratio alone. Once the
+mirror reaches 200 characters, `autojunk` ignores every character making up more
+than about 1% of it, which in English is most letters, and near-copies could score
+far below `0.75`. Turning `autojunk` off is not a fix: difflib's matcher is greedy,
+so a repeated phrase can misalign the texts and hide a near-copy, and long texts
+take minutes. The word overlap is exact and bounded by the token ceiling. Taking
+the larger score keeps every upper-limit rejection the character ratio made. The
+`0.75` and `0.15` values are unchanged. Scores from before this amendment are not
+comparable with later ones.
 
 The remaining v2 calculations are frozen here so the repository implementation
 does not depend on a transient packet copy. `source_words` and `mirror_words`
@@ -170,8 +178,8 @@ they may retain the two inputs, token/span metadata, and byte masks, but may not
 materialize a source-by-mirror matrix or enumerate all substrings. Exact-run
 coverage is linear expected time in token count (rolling hash or equivalent,
 with byte/token equality confirmation). Overall runtime is still bounded in
-part by `SequenceMatcher`, whose cost grows faster than linearly with
-`autojunk` off; the spec makes no stronger asymptotic claim for that metric.
+part by the preserved `SequenceMatcher` behavior; the spec makes no stronger
+asymptotic claim for that legacy metric.
 
 Ceiling checks must precede similarity. The module must route legacy similarity
 through one internal callable seam so direct tests can replace it with a
@@ -515,7 +523,7 @@ The scalar never changes `ok_ent` or `all_pass`.
 ## 7. Similarity policy
 
 The rounded display value is not used for decisions. Compare the unrounded
-`SequenceMatcher` ratio:
+similarity defined in section 3:
 
 - `similarity > 0.75` is a hard failure (`ok_sim=false`);
 - `similarity == 0.75` passes the upper hard gate;
@@ -651,7 +659,7 @@ explicit independent code-review check, as named in its row.
 | Entity hard set | A phrase containing acronym/internal-cap/digit and a phrase/token recurring noninitially become hard; partial preservation of a hard two-token phrase fails; exact phrase retention passes; unique phrase—not token/occurrence—denominators are asserted. |
 | Entity connectives | Each frozen initial connective alone is excluded, `Now GPT4` retains hard anchor `GPT4`, the same connective spelling mid-sentence is not positionally excluded, and case variants, punctuation, longer tokens, and substrings are untouched. |
 | Entity advisory | Ordinary initial-only titlecase runs and titlecase headings remain advisory; published retention `0.90` does not advise and the next exact rational below does; informal/unknown scalar advisory is `null`; none changes hard pass. |
-| Similarity | Exact unrounded cases below/equal/above `0.15` and `0.75` prove lower advisory and upper-only hard behavior; an evenly edited near-copy longer than 200 characters fails the upper gate while passing the exact-copy gate, and scores at or below `0.75` under difflib's default. |
+| Similarity | Exact unrounded cases below/equal/above `0.15` and `0.75` prove lower advisory and upper-only hard behavior; near-copies longer than 200 characters that pass the exact-copy gate fail the upper gate, one with evenly spaced edits and one with a repeated phrase; full, name-heavy and half-quoted rewrites pass every hard gate; highly repetitive input at the byte ceiling is scored. |
 | Exact-run minimum | A 12-token run does not count; a 13-token run does; duplicate and overlapping runs union mirror positions once; a quote mask and a paragraph boundary each prevent bridging. |
 | Exact-run denominator | Denominator contains only nonquote mirror tokens; quote-only overlap is exempt; exact integer fixtures at `0.30` pass and the next count above fails. |
 | Insufficient evidence | 0 and 12 eligible mirror tokens produce `coverage:null`, hard false, and `insufficient_nonquote_evidence`. |

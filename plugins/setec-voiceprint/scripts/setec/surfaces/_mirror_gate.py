@@ -21,6 +21,7 @@ from typing import Iterable, Sequence
 MAX_BYTES = 1_048_576
 MAX_TOKENS = 20_000
 MAX_QUOTE_SPANS = 4096
+_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 REGISTERS = ("unknown", "published", "informal")
 SCOPE = "structural_only_no_arbitrary_bare_completeness"
 
@@ -46,13 +47,34 @@ class Region:
         return b"".join(raw[s.start:s.end] for s in self.spans)
 
 
-def _similarity(source: str, mirror: str) -> float:
-    """Test seam: ceilings must reject before this expensive operation runs.
+def _word_overlap(source: str, mirror: str) -> float:
+    """Share of words the texts have in common in the same order, 0 to 1.
 
-    ``autojunk`` is off: difflib's default ignores common characters once the
-    mirror reaches 200 characters, which lets near-copies score as distinct.
+    ``2 * LCS / (source words + mirror words)`` over casefolded words, where LCS
+    is the exact longest common subsequence. Python integers serve as bit rows,
+    so the work is one pass over the mirror, however repetitive the text is.
     """
-    return difflib.SequenceMatcher(None, source, mirror, autojunk=False).ratio()
+    a, b = _WORD.findall(source.casefold()), _WORD.findall(mirror.casefold())
+    if not a or not b:
+        return 0.0
+    positions: dict[str, int] = {}
+    for index, word in enumerate(a):
+        positions[word] = positions.get(word, 0) | 1 << index
+    full = row = (1 << len(a)) - 1
+    for word in b:
+        matched = row & positions.get(word, 0)
+        row = ((row + matched) | (row - matched)) & full
+    return 2 * (len(a) - row.bit_count()) / (len(a) + len(b))
+
+
+def _similarity(source: str, mirror: str) -> float:
+    """Test seam: ceilings must reject before this operation runs.
+
+    The larger of two scores. difflib's default character ratio is unreliable
+    from 200 characters up, where it ignores common characters, and it can miss
+    near-copies. The word overlap catches those.
+    """
+    return max(difflib.SequenceMatcher(None, source, mirror).ratio(), _word_overlap(source, mirror))
 
 
 def _write_error(code: str) -> None:

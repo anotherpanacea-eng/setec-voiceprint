@@ -432,21 +432,74 @@ def test_evenly_edited_long_near_copy_fails_similarity() -> None:
     assert result["ok_sim"] is False and result["all_pass"] is False
 
 
-def test_long_full_rewrite_passes_similarity() -> None:
+def test_near_copy_with_repeated_phrase_fails_similarity() -> None:
+    """A greedy matcher without the heuristic pairs the opening with the closing
+    and discards everything between them."""
     source = (
-        "The harbor office opens at seven each morning, and the clerk writes down every boat that "
-        "leaves before noon. Crews who return late must sign the second ledger, which is kept in a "
-        "locked drawer beside the window. Nobody has lost a page of it in thirty years."
+        "We took the last train to the little station on the hill. At 5, the rain started to fall. "
+        "By 6, the roads were under water. At 7, the guard told us to wait inside. By 8, we had lost "
+        "all hope of catching the last train to the old station on the hill."
     )
     mirror = (
-        "Work at the port begins daily at seven, when an official records all vessels departing "
-        "during the first half of the day. Anyone coming back after hours puts a signature in "
-        "another book, stored under lock and key near the glass. For three decades it has stayed "
-        "complete."
+        "We took the last train to the old station on the hill. At 5, the rain began to fall. "
+        "By 6, the streets were under water. At 7, the guard asked us to wait inside. By 8, we had lost "
+        "any hope of catching the last train to the little station on the hill."
     )
     result = gate.evaluate(source.encode(), mirror.encode())
-    assert result["ok_sim"] is True
+    assert result["gate_v3"]["exact_copy"]["ok"] is True
+    assert result["ok_sim"] is False and result["all_pass"] is False
+
+
+_REWRITE = (
+    "The harbor office opens at seven each morning, and the clerk writes down every boat that "
+    "leaves before noon. Crews who return late must sign the second ledger, which is kept in a "
+    "locked drawer beside the window. Nobody has lost a page of it in thirty years.",
+    "Work at the port begins daily at seven, when an official records all vessels departing "
+    "during the first half of the day. Anyone coming back after hours puts a signature in "
+    "another book, stored under lock and key near the glass. For three decades it has stayed "
+    "complete.",
+)
+_QUOTE = (
+    "\n\n> No vessel shall leave without a lamp at the bow, nor return without giving its name "
+    "to the watch, and any master who fails in either duty shall pay the fine posted at the gate "
+    "before he is allowed to load again."
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "mirror"),
+    [
+        _REWRITE,
+        (
+            "A report from the National Institute of Allergy and Infectious Diseases prompted the "
+            "Centers for Disease Control and Prevention to ask the Food and Drug Administration to "
+            "review its advice on the vaccine.",
+            "After reading the National Institute of Allergy and Infectious Diseases report, the "
+            "Centers for Disease Control and Prevention asked the Food and Drug Administration for "
+            "a fresh look at its vaccine guidance.",
+        ),
+        (_REWRITE[0] + _QUOTE, _REWRITE[1] + _QUOTE),
+    ],
+    ids=["full", "name-heavy", "quoted"],
+)
+def test_long_rewrite_passes(source: str, mirror: str) -> None:
+    result = gate.evaluate(source.encode(), mirror.encode())
+    assert result["ok_sim"] is True and result["all_pass"] is True
     assert result["gate_v3"]["advisories"]["similarity_below_0_15"] is False
+
+
+def test_repetitive_input_at_the_ceilings_is_scored() -> None:
+    """An unbounded character matcher does about 10**12 comparisons here."""
+    one_token = "x" * gate.MAX_BYTES
+    many_tokens = " ".join(["x"] * gate.MAX_TOKENS)
+    assert gate._similarity(one_token, one_token) == 1.0
+    assert gate._similarity(many_tokens, many_tokens) == 1.0
+
+
+def test_word_overlap_uses_the_longest_ordered_match() -> None:
+    assert gate._word_overlap("a b c d e", "A x c, e d") == pytest.approx(0.6)
+    assert gate._word_overlap("a b c", "c b a") == pytest.approx(1 / 3)
+    assert gate._word_overlap("...", "a") == 0.0
 
 
 def exact(source_tokens: list[bytes], mirror_tokens: list[bytes], source_mask: bytearray | None = None, mirror_mask: bytearray | None = None) -> dict[str, object]:
