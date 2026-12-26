@@ -271,3 +271,16 @@ def test_default_train_model_is_unimplemented_scaffold(tmp_path):
             epochs=1,
             seed=0,
         )
+
+
+@pytest.mark.parametrize("words, cut", [(3000, True), (400, False)])
+def test_text_past_the_model_limit_is_reported_as_cut(words, cut):
+    model = StubModel()
+    model.tokenizer = lambda text, **_: {"input_ids": text.split()}
+    results = ema.audit("word " * words, model=model, score_fn=_const_score_fn(0.4))
+    assert any(f"first 512 of {words} tokens" in c for c in results["caveats"]) is cut
+
+
+def test_missing_checkpoint_message_does_not_send_the_reader_to_a_trainer_that_cannot_run(tmp_path):
+    with pytest.raises(ema.EditMagnitudeModelError, match="not implemented"):
+        ema.default_load_model(str(tmp_path / "absent"))
