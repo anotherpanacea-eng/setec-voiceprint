@@ -162,7 +162,8 @@ def _load_revision_record(source_dir: Path) -> dict[str, Any]:
     record = source_dir / ".fetch_record.json"
     if record.is_file():
         try:
-            return json.loads(record.read_text(encoding="utf-8"))
+            payload = json.loads(record.read_text(encoding="utf-8"))
+            return payload if isinstance(payload, dict) else {}
         except (json.JSONDecodeError, OSError):
             return {}
     return {}
@@ -314,12 +315,25 @@ def _publish(staging: Path, manifest: Path, text_dir: Path) -> None:
         raise
 
 
+class _Publication:
+    # Cleanup and console I/O can still fail after the final link succeeds.
+    published: bool = False
+
+
 def convert(args: argparse.Namespace) -> int:
+    state = _Publication()
     try:
-        return _convert(args)
-    except FileExistsError:
-        sys.stderr.write("Destination in use. Choose a fresh --manifest and --text-dir.\n")
+        return _convert(args, state)
     except (OSError, ValueError, RuntimeError, csv.Error) as error:
+        if state.published:
+            sys.stderr.write(
+                f"Manifest published. Cleanup or reporting failed ({type(error).__name__}). "
+                "Validate the existing import before retrying.\n"
+            )
+            return 1
+        if isinstance(error, FileExistsError):
+            sys.stderr.write("Destination in use. Choose a fresh --manifest and --text-dir.\n")
+            return 1
         # A parse error may contain source text. Report the class only.
         sys.stderr.write(
             f"MAGE import failed ({type(error).__name__}). Check the input, output "
@@ -328,7 +342,7 @@ def convert(args: argparse.Namespace) -> int:
     return 1
 
 
-def _convert(args: argparse.Namespace) -> int:
+def _convert(args: argparse.Namespace, state: _Publication) -> int:
     source_dir = Path(args.source_dir).expanduser().resolve()
     if not source_dir.is_dir():
         sys.stderr.write(f"--source-dir not found: {source_dir}\n")
@@ -512,6 +526,7 @@ def _convert(args: argparse.Namespace) -> int:
             os.fsync(fh_out.fileno())
             fh_out.close()
             _publish(staging, manifest_path, text_dir)
+            state.published = True
 
     if not n_written:
         sys.stdout.write(f"Skipped: {n_skipped_empty} empty, {n_skipped_unknown_label} unknown label\n")
@@ -525,6 +540,7 @@ def _convert(args: argparse.Namespace) -> int:
         f"{n_skipped_unknown_label} unknown label\n"
         f"  HF revision: {revision}\n"
     )
+    sys.stdout.flush()
     return 0
 
 

@@ -801,10 +801,16 @@ def disposable_import(tmp_path):
     tool.parent.mkdir(parents=True)
     tool.write_bytes((CALIB_DIR / tool.name).read_bytes())
 
-    def invoke(*args):
+    def invoke(*args, private=False, ascii_output=False):
+        flags = ["-I"]
+        if ascii_output:
+            flags.extend(["-c", (
+                "import runpy,sys;sys.stdout.reconfigure(encoding='ascii',errors='strict');"
+                "sys.argv.pop(0);runpy.run_path(sys.argv[0],run_name='__main__')"
+            )])
         result = subprocess.run(
-            [sys.executable, "-I", "-B", "-S", str(tool), "--source-dir", str(data),
-             "--allow-public-output", *map(str, args)],
+            [sys.executable, "-B", "-S", *flags, str(tool), "--source-dir", str(data),
+             *([] if private else ["--allow-public-output"]), *map(str, args)],
             cwd=tmp_path, capture_output=True, text=True, timeout=30,
         )
         assert "Traceback" not in result.stderr, result.stderr
@@ -828,6 +834,26 @@ def _check_import(manifest):
     result = mv.validate_manifest(str(manifest))
     assert result["n_errors"] == 0, result["issues"]
     return [json.loads(line) for line in manifest.read_bytes().splitlines()]
+
+
+def test_private_guard_follows_source_defaults(disposable_import, tmp_path):
+    data, run = disposable_import
+    _one_csv(data / "test.csv")
+    before = _saved_files(tmp_path)
+    result = run(private=True)
+    assert result.returncode == 2 and "private" in result.stderr
+    assert _saved_files(tmp_path) == before
+
+
+def test_reporting_failure_after_publication(disposable_import):
+    data, run = disposable_import
+    _one_csv(data / "test.csv")
+    out = data / "\u4f8b" / "rows.jsonl"
+    result = run("--manifest", out, "--text-dir", out.parent / "text", ascii_output=True)
+    assert result.returncode != 0
+    assert len(_check_import(out)) == 1
+    assert "Manifest published" in result.stderr
+    assert "No manifest published" not in result.stderr
 
 
 def test_source_defaults_then_fresh_limited_run(disposable_import, tmp_path):
@@ -908,7 +934,8 @@ def test_bad_destination_does_not_touch_evidence(disposable_import, tmp_path, ca
 def test_bad_late_input_publishes_nothing(disposable_import, tmp_path, late):
     data, run = disposable_import
     _one_csv(data / "test.csv")
-    _one_csv(data / "train.csv", late)
+    _one_csv(data / "z" / "train.csv", late)
+    assert sorted(data.rglob("*.csv"))[0] == data / "test.csv"
     before = _saved_files(tmp_path)
     rc = run("--manifest", data / "rows.jsonl", "--text-dir", data / "text")
     assert rc.returncode != 0 and rc.stderr
