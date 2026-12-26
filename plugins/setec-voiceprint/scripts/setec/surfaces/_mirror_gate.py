@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -21,7 +22,11 @@ from typing import Iterable, Sequence
 MAX_BYTES = 1_048_576
 MAX_TOKENS = 20_000
 MAX_QUOTE_SPANS = 4096
-_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
+MAX_WORDS = 40_000
+_WORD = re.compile(r"[^\W_]+")
+# Apostrophe forms, then invisible characters: dropped so that changing only the
+# typography of a copy does not change its words.
+_DROPPED = dict.fromkeys(map(ord, "'\u2018\u2019\u201b\u02bc\u02b9\u2032\uff07`\u00b4\u00ad\u200b\u200c\u200d\u2060\ufeff"))
 REGISTERS = ("unknown", "published", "informal")
 SCOPE = "structural_only_no_arbitrary_bare_completeness"
 
@@ -47,14 +52,18 @@ class Region:
         return b"".join(raw[s.start:s.end] for s in self.spans)
 
 
+def _words(text: str) -> list[str]:
+    return _WORD.findall(unicodedata.normalize("NFKC", text.translate(_DROPPED)).casefold())
+
+
 def _word_overlap(source: str, mirror: str) -> float:
     """Share of words the texts have in common in the same order, 0 to 1.
 
-    ``2 * LCS / (source words + mirror words)`` over casefolded words, where LCS
+    ``2 * LCS / (source words + mirror words)`` over ``_words``, where LCS
     is the exact longest common subsequence. Python integers serve as bit rows,
-    so the work is one pass over the mirror, however repetitive the text is.
+    so the work is one pass over the mirror; ``MAX_WORDS`` bounds the rows.
     """
-    a, b = _WORD.findall(source.casefold()), _WORD.findall(mirror.casefold())
+    a, b = _words(source), _words(mirror)
     if not a or not b:
         return 0.0
     positions: dict[str, int] = {}
@@ -92,7 +101,7 @@ def _read_input(path: str) -> bytes:
         text = raw.decode("utf-8", "strict")
     except UnicodeDecodeError:
         raise MirrorGateError("input_invalid_utf8")
-    if len(text.split()) > MAX_TOKENS:
+    if len(text.split()) > MAX_TOKENS or len(_words(text)) > MAX_WORDS:
         raise MirrorGateError("input_token_limit")
     return raw
 

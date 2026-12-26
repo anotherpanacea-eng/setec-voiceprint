@@ -126,10 +126,15 @@ def test_closed_aggregate_schema_mappings_and_hard_pass() -> None:
         ("utf8", "input_invalid_utf8"),
         ("bytes", "input_too_large"),
         ("tokens", "input_token_limit"),
+        ("words", "input_token_limit"),
+        ("casefold_words", "input_token_limit"),
     ],
 )
 def test_input_error_codes(tmp_path: Path, kind: str, code: str) -> None:
-    raw = {"utf8": b"\xff", "bytes": b"x" * (gate.MAX_BYTES + 1), "tokens": (b"x " * gate.MAX_TOKENS) + b"x"}[kind]
+    raw = {"utf8": b"\xff", "bytes": b"x" * (gate.MAX_BYTES + 1), "tokens": (b"x " * gate.MAX_TOKENS) + b"x",
+           "words": ",".join(map(str, range(gate.MAX_WORDS + 1))).encode(),
+           # Each of these casefolds to a letter plus a mark that splits words.
+           "casefold_words": ("\u0130" * (gate.MAX_WORDS + 1)).encode()}[kind]
     source, mirror = pair(tmp_path, raw, b"safe")
     out = run(str(source), str(mirror))
     assert out.returncode == 3 and out.stdout == b"" and out.stderr == f"mirror_gate_error:{code}\n".encode()
@@ -140,6 +145,8 @@ def test_input_exact_ceilings_and_mocked_permission(tmp_path: Path, monkeypatch:
     assert len(gate._read_input(str(byte_limit))) == gate.MAX_BYTES
     token_limit = tmp_path / "tokens.txt"; token_limit.write_bytes(b" ".join([b"x"] * gate.MAX_TOKENS))
     assert len(gate._read_input(str(token_limit)).split()) == gate.MAX_TOKENS
+    word_limit = tmp_path / "words.txt"; word_limit.write_bytes(",".join(map(str, range(gate.MAX_WORDS))).encode())
+    assert len(gate._read_input(str(word_limit)).split(b",")) == gate.MAX_WORDS
     monkeypatch.setattr(gate.Path, "read_bytes", lambda self: (_ for _ in ()).throw(PermissionError()))
     with pytest.raises(gate.MirrorGateError, match="input_unreadable"):
         gate._read_input("private-sentinel")
@@ -494,6 +501,21 @@ def test_repetitive_input_at_the_ceilings_is_scored() -> None:
     many_tokens = " ".join(["x"] * gate.MAX_TOKENS)
     assert gate._similarity(one_token, one_token) == 1.0
     assert gate._similarity(many_tokens, many_tokens) == 1.0
+
+
+@pytest.mark.parametrize("apostrophe", ["\u2019", "\u02bc", "\uff07", "`", ""])
+def test_verbatim_copy_with_changed_apostrophes_fails_similarity(apostrophe: str) -> None:
+    source = (
+        "We didn't see it. We didn't hear it. We don't think it's true. We can't tell them it's a lie "
+        "and we won't tell them it's true. If they don't see it, they won't believe it, and if they "
+        "can't hear it, they won't care."
+    )
+    result = gate.evaluate(source.encode(), source.replace("'", apostrophe).encode())
+    assert result["ok_sim"] is False and result["all_pass"] is False
+
+
+def test_word_overlap_ignores_invisible_and_compatibility_forms() -> None:
+    assert gate._word_overlap("caf\u00e9 office well-known", "cafe\u0301 o\ufb03ce we\u200bll\u2011known") == 1.0
 
 
 def test_word_overlap_uses_the_longest_ordered_match() -> None:
