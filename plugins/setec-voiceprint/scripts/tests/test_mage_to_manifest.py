@@ -790,6 +790,232 @@ class TestB4BackwardsCompatibility:
         assert entries[1]["ai_status"] == "ai_generated"
 
 
+
+
+@pytest.fixture
+def disposable_import(tmp_path):
+    # Run the actual script with disposable defaults even if it ignores --source-dir.
+    data = tmp_path / "inputs"
+    data.mkdir()
+    tool = tmp_path / "a" / "b" / "c" / "d" / "mage_to_manifest.py"
+    tool.parent.mkdir(parents=True)
+    tool.write_bytes((CALIB_DIR / tool.name).read_bytes())
+
+    def invoke(*args, private=False, ascii_output=False):
+        flags = ["-I"]
+        if ascii_output:
+            flags.extend(["-c", (
+                "import runpy,sys;sys.stdout.reconfigure(encoding='ascii',errors='strict');"
+                "sys.argv.pop(0);runpy.run_path(sys.argv[0],run_name='__main__')"
+            )])
+        result = subprocess.run(
+            [sys.executable, "-B", "-S", *flags, str(tool), "--source-dir", str(data),
+             *([] if private else ["--allow-public-output"]), *map(str, args)],
+            cwd=tmp_path, capture_output=True, text=True, timeout=30,
+        )
+        assert "Traceback" not in result.stderr, result.stderr
+        return result
+
+    return data, invoke
+
+
+def _one_csv(path, body=b"text,label,src\r\nexample,1,fixture\r\n"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+
+
+def _saved_files(root):
+    return {p.relative_to(root): (p.read_bytes(), p.stat().st_mtime_ns)
+            for p in root.rglob("*") if p.is_file()}
+
+
+def _check_import(manifest):
+    import manifest_validator as mv
+    result = mv.validate_manifest(str(manifest))
+    assert result["n_errors"] == 0, result["issues"]
+    return [json.loads(line) for line in manifest.read_bytes().splitlines()]
+
+
+def test_private_guard_follows_source_defaults(disposable_import, tmp_path):
+    data, run = disposable_import
+    _one_csv(data / "test.csv")
+    before = _saved_files(tmp_path)
+    result = run(private=True)
+    assert result.returncode == 2 and "private" in result.stderr
+    assert _saved_files(tmp_path) == before
+
+
+def test_reporting_failure_after_publication(disposable_import):
+    data, run = disposable_import
+    _one_csv(data / "test.csv")
+    out = data / "\u4f8b" / "rows.jsonl"
+    result = run("--manifest", out, "--text-dir", out.parent / "text", ascii_output=True)
+    assert result.returncode != 0
+    assert len(_check_import(out)) == 1
+    assert "Manifest published" in result.stderr
+    assert "No manifest published" not in result.stderr
+
+
+def test_source_defaults_then_fresh_limited_run(disposable_import, tmp_path):
+    data, run = disposable_import
+    for name in ("train", "valid", "test", "test_ood_set_gpt", "test_ood_set_gpt_para"):
+        _one_csv(data / (name + ".csv"), f"text,label,src\n{name},1,fixture\n".encode())
+    result = run()
+    assert result.returncode == 0, result.stderr
+    entries = _check_import(data / "manifest.jsonl")
+    assert {e["id"] for e in entries} == {
+        f"mage_{split}_0000000"
+        for split in ("train", "val", "test", "test_ood_gpt", "test_ood_gpt_para")
+    }
+    for e in entries:
+        assert (data / e["path"]).read_bytes() == Path(e["notes"]["source_file"]).stem.encode()
+    before = _saved_files(tmp_path)
+    assert run("--limit", "1").returncode != 0
+    assert run().returncode != 0
+    assert _saved_files(tmp_path) == before
+    fresh = data / "new" / "smoke.jsonl"
+    rc = run("--manifest", fresh, "--text-dir", fresh.parent / "nested" / "text", "--limit", "1")
+    assert rc.returncode == 0, rc.stderr
+    assert len(_check_import(fresh)) == 1
+    assert before.items() <= _saved_files(tmp_path).items()
+
+
+@pytest.mark.parametrize("first,second", [
+    ("a/train.csv", "b/train.csv"), ("valid.csv", "validation.csv"),
+    ("one.csv", "two.csv"), ("test_ood_set_gpt.csv", "nested/test_ood.csv"),
+])
+def test_ambiguous_split_refused_before_limit(disposable_import, tmp_path, first, second):
+    data, run = disposable_import
+    _one_csv(data / first)
+    _one_csv(data / second)
+    saved = _saved_files(tmp_path)
+    for args in ([], ["--limit", "1"]):
+        rc = run(*args)
+        assert rc.returncode != 0 and "split" in rc.stderr.lower()
+        assert _saved_files(tmp_path) == saved
+
+
+@pytest.mark.parametrize("case", [
+    "only-manifest", "only-text", "sibling", "same", "occupied-manifest",
+    "occupied-text", "empty-text", "ancestor", "input", "negative-limit",
+])
+def test_bad_destination_does_not_touch_evidence(disposable_import, tmp_path, case):
+    data, run = disposable_import
+    _one_csv(data / "test.csv")
+    ledger = tmp_path / "out" / "rows.jsonl"
+    text = ledger.parent / "text"
+    if case == "occupied-manifest":
+        _one_csv(ledger, b"prior")
+    if case == "occupied-text":
+        _one_csv(text / "prior.txt", b"prior")
+    if case == "empty-text":
+        text.mkdir(parents=True)
+    if case == "sibling":
+        text = tmp_path / "elsewhere"
+    if case == "same":
+        text = ledger
+    if case == "ancestor":
+        text = ledger / "text"
+    if case == "input":
+        ledger, text = data / "test.csv", data / "text"
+    args = [] if case == "only-text" else ["--manifest", ledger]
+    if case != "only-manifest":
+        args += ["--text-dir", text]
+    if case == "negative-limit":
+        args += ["--limit", "-1"]
+    saved = _saved_files(tmp_path)
+    result = run(*args)
+    assert result.returncode != 0 and result.stderr
+    assert _saved_files(tmp_path) == saved
+    assert not list(tmp_path.rglob(".mage-import-*"))
+
+
+@pytest.mark.parametrize("late", [b"\xff", b'text,label,src\n"unterminated,1,fixture\n'])
+def test_bad_late_input_publishes_nothing(disposable_import, tmp_path, late):
+    data, run = disposable_import
+    _one_csv(data / "test.csv")
+    _one_csv(data / "z" / "train.csv", late)
+    assert sorted(data.rglob("*.csv"))[0] == data / "test.csv"
+    before = _saved_files(tmp_path)
+    rc = run("--manifest", data / "rows.jsonl", "--text-dir", data / "text")
+    assert rc.returncode != 0 and rc.stderr
+    assert _saved_files(tmp_path) == before
+    assert not list(data.glob(".mage-import-*"))
+    assert not (data / "text").exists()
+
+
+def test_existing_redirects_are_occupied(disposable_import, tmp_path):
+    data, run = disposable_import
+    _one_csv(data / "train.csv")
+    dest = tmp_path / "other"
+    manifest = data / "output.jsonl"
+    try:
+        manifest.symlink_to(dest)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    rc = run("--manifest", manifest, "--text-dir", data / "text")
+    assert rc.returncode != 0 and manifest.is_symlink() and not dest.exists()
+    directory = data / "spill"
+    directory.symlink_to(dest, target_is_directory=True)
+    assert run("--manifest", data / "new.jsonl", "--text-dir", directory).returncode != 0
+    assert directory.is_symlink() and not dest.exists()
+
+
+def test_text_spill_preserves_source_line_endings(disposable_import):
+    data, run = disposable_import
+    contents = b"first\r\nsecond\nthird"
+    _one_csv(data / "test.csv", b'text,label,src\r\n"' + contents + b'",1,example\r\n')
+    assert run().returncode == 0
+    entry, = _check_import(data / "manifest.jsonl")
+    assert (data / entry["path"]).read_bytes() == contents
+
+
+@pytest.mark.parametrize("case", ["competing-manifest", "unsupported", "interrupted", "competing-text"])
+def test_final_publication_is_exclusive(tmp_path, monkeypatch, case):
+    import os
+    mt = _import_mage_to_manifest()
+    _one_csv(tmp_path / "test.csv")
+    out = tmp_path / "rows.jsonl"
+    text = tmp_path / "texts"
+    original = os.link
+    mkdir = Path.mkdir
+
+    def link(source, dest, *args, **kwargs):
+        if case == "unsupported":
+            raise OSError("unsupported")
+        if Path(dest) == out:
+            if case == "interrupted":
+                raise KeyboardInterrupt()
+            if case == "competing-manifest":
+                out.write_bytes(b"winner")
+        return original(source, dest, *args, **kwargs)
+
+    def reserve(path, *args, **kwargs):
+        if path == text and case == "competing-text":
+            mkdir(path)
+            (path / "winner").write_bytes(b"earlier")
+        return mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "link", link)
+    monkeypatch.setattr(Path, "mkdir", reserve)
+    args = ["--source-dir", str(tmp_path), "--manifest", str(out),
+            "--text-dir", str(text), "--allow-public-output"]
+    if case == "interrupted":
+        with pytest.raises(KeyboardInterrupt):
+            mt.main(args)
+    else:
+        assert mt.main(args) != 0
+    if case == "competing-manifest":
+        assert out.read_bytes() == b"winner"
+    else:
+        assert not out.exists()
+    if case == "unsupported":
+        assert not text.exists()
+    if case == "competing-text":
+        assert list(text.iterdir()) == [text / "winner"]
+        assert (text / "winner").read_bytes() == b"earlier"
+    assert not list(tmp_path.glob(".mage-import-*"))
+
 if __name__ == "__main__":
     if pytest is None:
         sys.stderr.write("pytest not installed; cannot run tests.\n")
