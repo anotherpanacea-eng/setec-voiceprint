@@ -238,6 +238,14 @@ def classify_domain(
     return None
 
 
+def _domain_source(word: str, extra_domains: Optional[dict[str, str]]) -> str:
+    """Which step of ``classify_domain``'s lookup order classified ``word``."""
+    word_lc = word.lower()
+    if extra_domains and word_lc in extra_domains:
+        return "operator"
+    return "hardcoded" if word_lc in PRESTIGE_DOMAIN_VOCAB else "wordnet"
+
+
 def _wordnet_domain(
     word: str,
     *,
@@ -389,6 +397,8 @@ def prestige_metaphor_density(
         rec["scaffolding_word"] = scaffolding
         rec["target_word"] = target
         rec["domain"] = domain
+        rec["domain_source"] = None if domain is None else _domain_source(
+            scaffolding, extra_domains)
         classified.append(rec)
         if domain is None:
             unclassified_count += 1
@@ -625,9 +635,9 @@ def build_audit_payload(
             "T2 embedding similarity, T3 scatter entropy). "
             "Calibration-pending against labeled corpora.",
             "WordNet fallback expands recall but widens the long "
-            "tail of low-confidence classifications. Per-conjunction "
-            "domain labels distinguish hardcoded vs. fallback "
-            "matches.",
+            "tail of low-confidence classifications. The "
+            "`domain_source` field says which list classified each word "
+            "(operator, hardcoded or wordnet).",
         ],
     )
     target_words = int(diagnostics.get("total_tokens", 0) or 0)

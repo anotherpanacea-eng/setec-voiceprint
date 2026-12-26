@@ -402,3 +402,17 @@ def test_cli_clean_exit_when_no_spacy_model(
         f"{result.returncode}\nstderr: {result.stderr}"
     )
     assert "Traceback" not in result.stderr
+
+
+def test_each_conjunction_says_where_its_domain_came_from(monkeypatch):
+    def pair(word):
+        return {"word_a": word, "word_b": "grief", "concreteness_a": 4.5, "concreteness_b": 1.5}
+    monkeypatch.setattr(pm.image_conjunction, "image_conjunction_density", lambda *a, **k: {
+        "conjunctions": [pair("architecture"), pair("loom"), pair("lantern"), pair("zzz")],
+        "diagnostics": {"total_tokens": 1000, "total_paragraphs": 1, "conjunction_count": 4},
+    })
+    monkeypatch.setattr(pm.image_conjunction.concreteness, "availability_reason", lambda *a: None)
+    monkeypatch.setattr(pm, "_wordnet_domain", lambda w: "artifact" if w == "lantern" else None)
+    block = pm.prestige_metaphor_density("text", nlp=object(), extra_domains={"loom": "weaving"})
+    assert [c["domain_source"] for c in block["conjunctions"]] == [
+        "hardcoded", "operator", "wordnet", None]

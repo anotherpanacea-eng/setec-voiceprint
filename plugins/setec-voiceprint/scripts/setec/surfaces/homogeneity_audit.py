@@ -214,7 +214,8 @@ def pairwise_cosines(vectors: list[list[float]]) -> list[float]:
 
 def effective_modes(vectors: list[list[float]]) -> float | None:
     """Participation ratio over the Gram eigenvalues of the mean-centered, unit-normed pool vectors:
-    `(Σλ)² / Σ(λ²)`. ≈1 when the pool collapses to one direction, ≈N when maximally spread.
+    `(Σλ)² / Σ(λ²)`. It counts the directions the texts differ in, and says nothing about how far they
+    differ: exact copies give 1, but near-copies that each differ in their own way give a value near N.
 
     Needs numpy for the N×N eigenvalues — the ONE non-stdlib piece of M1. The import is GUARDED:
     returns None (caller emits `effective_modes: null` + a warning, distribution still ships) if numpy
@@ -255,6 +256,9 @@ def _assumptions(*, mode: str) -> dict[str, str]:
         "orientation": "mean_pairwise_cosine gt = MORE homogeneous (the pool clusters tighter)"
                        if mode == "pool" else
                        "hivemind_proximity gt = CLOSER to the operator-supplied centroid",
+        "effective_modes": "counts the directions in which the texts differ from the pool's mean, not how "
+                           "far they differ: exact copies give 1, but near-copies that each differ in "
+                           "their own way can give a high value. Read it beside mean_pairwise_cosine",
         "confounds": "high homogeneity is NOT 'AI' — a tight topical prompt, a shared genre/register, "
                      "or a single source forces a tight pool with no AI involvement; mixing prompts in "
                      "the pool inflates apparent diversity. The operator must supply a prompt-matched "
