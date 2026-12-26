@@ -239,6 +239,7 @@ def render_report(payload: dict[str, Any]) -> str:
         f"- **PABAK:** {r['pabak']}",
         f"- **Confusion:** {r['confusion']}",
         "",
+        *(f"> {w}\n" for w in payload.get("warnings") or []),
         payload["claim_license_rendered"] or "",
     ]
     return "\n".join(lines) + "\n"
@@ -292,7 +293,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         results = analyze(pairs, n_dropped=dropped, n_boot=args.bootstrap,
                           seed=args.seed)
-        payload = build_payload(results, target_path=target_path, available=True)
+        one_label = [
+            f"Every item has the same label ({results['categories'][0]!r}) on both "
+            "sides, so chance-corrected agreement is undefined. The 0.0 given for "
+            "Cohen's kappa, its interval and PABAK is a placeholder, not low "
+            "agreement; read the percent agreement."
+        ] if len(results["categories"]) < 2 else None
+        payload = build_payload(results, target_path=target_path, available=True,
+                                warnings=one_label)
 
     text_out = (json.dumps(payload, indent=2, default=str)
                 if args.json else render_report(payload))

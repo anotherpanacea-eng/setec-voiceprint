@@ -204,7 +204,8 @@ not one document.
   the `validate_values` analogue: out-of-vocabulary `band` is nulled to
   `cannot_determine` with a warning; each per-feature band likewise; spans whose
   `(start, end)` don't index the named side (against `query` / `reference`) are
-  dropped with a warning. **Consistency check (CAVE):** if every per-feature band
+  moved to their quote when it occurs there exactly once, and otherwise
+  dropped, with a warning either way. **Consistency check (CAVE):** if every per-feature band
   is at one extreme but the top-level `band` is the opposite extreme, append a
   `rationale_band_mismatch` warning — surfaced, **never** auto-corrected.
 - **`render_prompt(features=RATIONALE_FEATURES) -> str`** + **`_SYSTEM_PREAMBLE`** —
@@ -333,7 +334,8 @@ a `claim_license_surfaces/` txt + a `changelog.d/` fragment citing all three roo
 3. **`validate_result` (M1):** a valid result round-trips; an out-of-vocabulary
    `band` is nulled to `cannot_determine` with a warning; a per-feature
    out-of-vocabulary band is likewise nulled+warned; a `span` whose `(start, end)`
-   does not index its named side is **dropped with a warning**; an all-extreme
+   does not index its named side is moved to its quote when the quote occurs
+   there exactly once, and otherwise **dropped**, with a warning either way; an all-extreme
    per-feature decomposition under an opposite top-level band appends a
    `rationale_band_mismatch` warning **without** auto-correcting.
 4. **`mock` judge end-to-end (M1, no model):** `build_verifier("mock",
