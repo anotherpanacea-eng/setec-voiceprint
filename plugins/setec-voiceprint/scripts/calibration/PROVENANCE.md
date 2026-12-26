@@ -58,8 +58,8 @@ entries with unique slugs. Replacing a matching slug also requires
 replacing the file. Keep other writers away during an update. If a process
 dies with a lock, verify ownership and the saved ledger before recovery.
 The CLI protects the bundled ledger and the obsolete root default location.
-An update replaces the file with a private temporary file. On POSIX this
-also resets its mode to owner-only.
+Fresh files and replacements come from private temporary files. On POSIX
+their permissions are owner-only, including after an update.
 Review any proposed public entry separately under the audit policy above.
 
 New entries have a versioned `replay` object. The historical
@@ -101,6 +101,14 @@ record before attempting a legacy replay.
    and Python loop engine, compare the threshold, rates and intervals
    exactly. Investigate differing results before reuse. GPU and other
    runtime changes can affect numeric reproducibility.
+
+`replay.score_request` records the configured Tier 4 batch size and the
+precision requests for active pluggable models. The batch size is a request,
+not a count of items actually scored together. A first cache hit checks the
+original requests as well as resolved precision. A missing setting on a
+complete legacy cache is recorded as `null`. Use the original cache for
+replay. A partial cache with an unknown active setting cannot safely resume.
+Choose a fresh path and retain the old file.
 
 Treat the ledger and caches as private. Slugs and simple routing identifiers
 are public labels. Keep operator notes separately. Private paths become
@@ -533,9 +541,9 @@ The `Polarity gate` bullet is required as of v1.59.0 — it reads `matched` for 
 Slugs follow the convention `<corpus>_<signal>_fpr<target>_<iso-date>`,
 e.g. `editlens_nonnative_burstiness_B_fpr0.01_2026-05-08`. The
 slug is the foreign key into
-`scripts/calibration/thresholds_calibrated.json`; matching slugs
-across the registry, the JSON ledger, and this Markdown ledger are
-what `scripts/tests/test_calibration_provenance.py` enforces.
+`scripts/calibration/thresholds_calibrated.json`. The tests in
+`scripts/tests/test_calibration_provenance.py` check the JSON ledger and
+its registry references. Check the corresponding Markdown entry separately.
 
 ## Reading this ledger
 

@@ -538,3 +538,70 @@ def test_each_cli_option_has_an_explicit_replay_policy(tmp_path, monkeypatch):
     omit = {"notes", "replace", "update_ledger", "refresh_cache", "records_cache_flush_every"}
     assert not literal_flags & omit
     assert parsed == literal_flags | conditional | omit
+
+
+def test_first_cache_hit_checks_the_original_scoring_request(tmp_path):
+    manifest = _fixture(tmp_path / "inputs")
+    cache = tmp_path / "scores.json"
+    base = _flags(manifest) + ["--records-cache", cache]
+    assert _run(tmp_path, *base, "--out", tmp_path / "initial.json").returncode == 0
+    # Simulate cached tier metadata. The measured signal is model-free.
+    # No model tier runs, even on the mismatch path.
+    data = json.loads(cache.read_bytes())
+    meta = data["scoring_meta"]
+    meta.update(do_tier4=True, surprisal_batch_size=5,
+                surprisal_dtype_requested="fp32", surprisal_dtype_resolved=None,
+                do_tier3=True, embedding_model="minilm",
+                embedding_dtype_requested="bf16", embedding_dtype_resolved=None)
+    cache.write_text(json.dumps(data), encoding="utf8")
+    before = (cache.read_bytes(), cache.stat().st_mtime_ns)
+    args = base + ["--tier4", "--surprisal-batch-size", "5", "--surprisal-dtype", "fp32",
+                   "--tier3", "--embedding-model", "minilm", "--embedding-dtype", "bf16"]
+    match = tmp_path / "match.json"
+    run = _run(tmp_path, *args, "--require-cache-hit", "--out", match)
+    assert run.returncode == 0 and "Cache hit:" in run.stdout, run.stderr
+    expected = {"surprisal_batch_size": 5, "surprisal_dtype": "fp32", "embedding_dtype": "bf16"}
+    assert _one(match)["replay"]["score_request"] == expected
+    unused = tmp_path / "wrong.json"
+    for key, wrong in [("--surprisal-batch-size", "13"), ("--surprisal-dtype", "bf16"),
+                       ("--embedding-dtype", "fp32")]:
+        changed = args.copy()
+        changed[changed.index(key) + 1] = wrong
+        run = _run(tmp_path, *changed, "--out", unused)
+        assert run.returncode and "scoring request" in run.stderr
+        assert not unused.exists() and "Cache hit:" not in run.stdout
+        assert before == (cache.read_bytes(), cache.stat().st_mtime_ns)
+
+    # A complete legacy cache can still be read. No absent setting can
+    # be attributed to the original scorer, or extended on a partial run.
+    del meta["surprisal_batch_size"]
+    cache.write_text(json.dumps(data), encoding="utf8")
+    legacy = tmp_path / "legacy.json"
+    run = _run(tmp_path, *args, "--require-cache-hit", "--out", legacy)
+    assert run.returncode == 0, run.stderr
+    assert _one(legacy)["replay"]["score_request"] == {**expected, "surprisal_batch_size": None}
+    data["status"] = "in_progress"
+    cache.write_text(json.dumps(data), encoding="utf8")
+    before = cache.read_bytes()
+    failed = _run(tmp_path, *args, "--out", unused)
+    assert failed.returncode and "scoring request" in failed.stderr
+    assert not unused.exists() and cache.read_bytes() == before
+
+
+def test_invalid_cache_controls_and_update_lock_stop_before_scoring(tmp_path, monkeypatch):
+    flags = _mock_cli(tmp_path, monkeypatch)
+    monkeypatch.setattr(ct, "derive_threshold", lambda *_: pytest.fail("started scoring"))
+    cache = tmp_path / "scores.json"
+    cache.write_text(json.dumps({"records": [], "scoring_meta": {"manifest_sha256": "fixture"}}))
+    before = cache.read_bytes()
+    out = tmp_path / "ledger.json"
+    for option in (["--records-cache-flush-every", "0"], ["--tier4", "--surprisal-batch-size", "0"]):
+        with pytest.raises(SystemExit, match="positive"):
+            ct.main([*flags, *option, "--out", str(out), "--records-cache", str(cache), "--refresh-cache"])
+        assert cache.read_bytes() == before and not out.exists()
+    out.write_bytes(b"[]")
+    lock = out.with_name(out.name + ".lock")
+    lock.mkdir()
+    with pytest.raises(SystemExit, match="update lock"):
+        ct.main([*flags, "--out", str(out), "--update-ledger"])
+    assert lock.is_dir() and out.read_bytes() == b"[]"

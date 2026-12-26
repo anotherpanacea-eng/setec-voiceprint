@@ -1337,8 +1337,21 @@ def _replay(
             value = meta.get(key)
             return value if value in ("fp16", "fp32", "bf16") else None
 
+        batch = meta.get("surprisal_batch_size")
+
+        def requested(name: str) -> str | None:
+            key = name + "_dtype_requested"
+            return "auto" if meta.get(key) == "auto" else dtype(key)
+
         replay.update(
             selected_models=models,
+            score_request={
+                # Separate the cached scoring configuration from the
+                # current argv. Never fill a legacy gap from a cache hit.
+                "surprisal_batch_size": batch if args.tier4 and type(batch) is int and batch > 0 else None,
+                "surprisal_dtype": requested("surprisal") if args.tier4 else None,
+                "embedding_dtype": requested("embedding") if args.tier3 and args.embedding_model else None,
+            },
             calibrator_sha256=_manifest_content_hash(
                 scripts_dir() / "calibration" / "calibrate_thresholds.py",
             ),
@@ -1806,6 +1819,10 @@ def score_corpus(
     surprisal_batch_size = int(
         getattr(args, "surprisal_batch_size", 8) or 8
     )
+    recorded_batch = surprisal_batch_size if do_tier4 else None
+    if resumed_count and cache_meta.get("surprisal_batch_size") != recorded_batch:
+        # A library caller may resume a legacy or mixed batch cache.
+        recorded_batch = None
     batched_surprisal_backend: Any = None
     if do_tier4:
         try:
@@ -1950,6 +1967,7 @@ def score_corpus(
                     # on the Namespace) still serializes legal None /
                     # False values.
                     "do_tier4": bool(getattr(args, "tier4", False)),
+                    "surprisal_batch_size": recorded_batch,
                     "embedding_model": getattr(
                         args, "embedding_model", None,
                     ),
@@ -2117,6 +2135,7 @@ def score_corpus(
         # compat check refuses caches that were scored under different
         # tier4 / model choices. See ``cache_is_compatible``.
         "do_tier4": bool(getattr(args, "tier4", False)),
+        "surprisal_batch_size": recorded_batch,
         "embedding_model": getattr(args, "embedding_model", None),
         "embedding_revision": getattr(args, "embedding_revision", None),
         # 1.96.0+: dtype + device identity for Tier-3 embedding
@@ -2445,6 +2464,8 @@ def load_or_score_corpus(
             # Missing status field defaults to "complete" for
             # backward compat with pre-1.69.0 caches.
             cache_status = cached.get("status", "complete")
+            if getattr(args, "_standalone_cli", False):
+                _check_cached_request(args, cache_meta, partial=cache_status == "in_progress")
             # Compute the corpus text fingerprint up-front — costs
             # only the file-hash pass, not the variance audit pass.
             # If this matches the cached fingerprint, the cache is
@@ -3036,10 +3057,35 @@ def _require_cache_shape(payload: Any) -> None:
         raise SystemExit("Refusing to refresh or reuse an unrelated file as a records cache.")
 
 
+def _check_cached_request(
+    args: argparse.Namespace, meta: dict[str, Any], *, partial: bool,
+) -> None:
+    """A first cache hit has no replay digest. Check its recorded requests."""
+    expected = {}
+    if args.tier4:
+        expected["surprisal_batch_size"] = args.surprisal_batch_size
+        expected["surprisal_dtype_requested"] = args.surprisal_dtype
+    if args.tier3 and args.embedding_model:
+        expected["embedding_dtype_requested"] = args.embedding_dtype
+    for name, value in expected.items():
+        prior = meta.get(name)
+        if prior is None and not partial:
+            continue  # Complete legacy cache, unknown request recorded as null.
+        if type(prior) is not type(value) or prior != value:
+            raise SystemExit(
+                f"Cannot match the cached scoring request for {name}. "
+                "Use a fresh cache path or explicitly --refresh-cache."
+            )
+
+
 def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
     """Preflight before scoring, cache refresh or creation of any directory."""
     if args.expect_settings_sha256 is not None and args.expect_settings_sha256 != _settings_fingerprint(args):
         raise SystemExit("Settings differ from the replay record.")
+    if args.records_cache_flush_every < 1:
+        raise SystemExit("Expected a positive --records-cache-flush-every.")
+    if args.tier4 and args.surprisal_batch_size < 1:
+        raise SystemExit("Expected a positive --surprisal-batch-size.")
     if not 0 < args.bootstrap_confidence < 1 or not 0 <= args.fpr_target <= 1:
         raise SystemExit("Expected confidence in (0, 1) and FPR target in [0, 1].")
     _validate_polarity_margin(args.polarity_inversion_margin)
@@ -3091,6 +3137,8 @@ def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
         return out, None
     if not out.is_file() or out.stat().st_nlink != 1:
         raise SystemExit("--update-ledger requires a regular ledger with a single link.")
+    if os.path.lexists(out.with_name(out.name + ".lock")):
+        raise SystemExit("Existing update lock. Verify the writer before retrying.")
     prior = out.read_bytes()
     rows = _ledger_rows(prior)
     if args.slug is not None:
