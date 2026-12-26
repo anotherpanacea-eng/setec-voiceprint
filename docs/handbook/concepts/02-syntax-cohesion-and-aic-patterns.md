@@ -112,11 +112,11 @@ Tier 3 reads a document's **trajectory**: how its content moves from sentence to
 
 ### Adjacent-sentence cosine, mean
 
-`tier3.adjacent_cosine.mean` · tier3-trajectory · ↓ with an explicit comparator · **heuristic**
+**Signal path** `tier3.adjacent_cosine.mean` · **Family** tier3-trajectory · **Polarity** ↓ with an explicit comparator · **Status** `heuristic` · **Provenance** `null`
 
 **The computation.** Embed every sentence. For each adjacent pair, compute the cosine. Average the series. The result is the typical semantic closeness of consecutive sentences. A text that stays on one topic with explicit transitions scores high. A text with abrupt turns scores lower.
 
-**Reading the arrow.** Higher cosine means tighter local cohesion. The arrow describes the variance audit's legacy check for a mean below 0.60. It requires at least 200 words and an explicit `comparator_class`. The audit excludes this signal from the unbaselined band even when you supply a baseline directory alone. The MAGE study cited in earlier reports reversed the class labels. Its direction and cutoff claims are withdrawn.
+**Reading the arrow.** Higher cosine means tighter local cohesion. The variance audit retains a legacy check for a mean below 0.60. It requires at least 200 words and an explicit `comparator_class`. A baseline directory alone does not enable the check. The MAGE study cited in earlier reports reversed the class labels. It cannot support that direction or the use of this cutoff.
 
 **How to read it.** Read the mean together with the SD (next entry). Genre matters, so a given reading carries different meaning in a software-architecture document than in a personal essay. The glossary's minimum is 2 sentences, and the registry applies a floor of 200 words.
 

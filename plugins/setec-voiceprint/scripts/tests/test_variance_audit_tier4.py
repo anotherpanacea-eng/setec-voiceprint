@@ -267,6 +267,9 @@ class TestCompressionHeuristicsTier4:
         for signal in (
             "adjacent_cosine_mean", "surprisal_mean", "surprisal_sd", "surprisal_acf_lag1",
         ):
+            spec = va.COMPRESSION_HEURISTICS[signal]
+            assert spec.status == "heuristic"
+            assert spec.provenance is None
             assert thresholds[signal]["status"] == "heuristic"
             assert thresholds[signal]["provenance"] is None
             assert thresholds[signal]["provisional"] is True

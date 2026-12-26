@@ -137,7 +137,7 @@ From the card's `do_not_use_when`, the license caveats and known confounds:
 
 - **Tool status (card):** `heuristic`.
 - **Signal status (glossary):** `literature_anchored` for all three Tier 4 signals, provenance DivEye (Basani & Chen, TMLR 2026).
-- The variance registry classifies all three Tier 4 thresholds as `heuristic`. The literature reference above applies to the measurements.
+- **Variance thresholds.** The registry classifies all three as `heuristic`. The literature reference above applies to the measurements.
 - **Bands:** provisional and illustrative (card, license). No shipped threshold is load-bearing; anchored thresholds come from calibrating against your own corpus (`scripts/calibration/PROVENANCE.md`).
 
 ## 8. What it does not license

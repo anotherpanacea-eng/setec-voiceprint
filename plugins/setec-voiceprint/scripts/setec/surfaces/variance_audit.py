@@ -3046,11 +3046,11 @@ def main() -> int:
             "1.98.0+: route per-signal direction through the "
             "ThresholdSpec.direction_by_comparator table for this "
             "comparator class. The legacy 'mage' settings are retained "
-            "for replay. The study used reversed class labels and cannot "
-            "validate these directions or cutoffs. The 'raid' class uses "
-            "its own overrides where present. Unset or unknown classes "
-            "use the default direction. Naming any class also enables "
-            "the adjacent cosine mean check when otherwise eligible."
+            "for replay. The MAGE study used reversed class labels and "
+            "cannot validate these directions or cutoffs. The 'raid' "
+            "class uses its own overrides where present. Unset or unknown "
+            "classes use the default direction. Naming any class also "
+            "enables the adjacent cosine mean check when otherwise eligible."
         ),
     )
     parser.add_argument(
