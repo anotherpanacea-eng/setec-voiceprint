@@ -951,7 +951,9 @@ def survey_one_signal(
     the whole survey.
     """
     spec = COMPRESSION_HEURISTICS[signal]
-    direction = spec.direction
+    direction = ct.calibration_direction(signal, parent_args)
+    if cached_scoring_meta is not None:
+        ct.require_matching_routing(parent_args, cached_scoring_meta)
     heuristic_value = getattr(spec, "value", None)
     if not isinstance(heuristic_value, (int, float)):
         heuristic_value = None
@@ -971,6 +973,8 @@ def survey_one_signal(
             )
         else:
             entry = ct.derive_threshold(inner)
+    except ct.CalibrationRoutingError:
+        raise
     except SystemExit as exc:
         row.error = str(exc) or "derive_threshold raised SystemExit"
         return row
@@ -1204,6 +1208,8 @@ def run_survey(
     """
     if signals is None:
         signals = list(COMPRESSION_HEURISTICS.keys())
+    # Preflight the entire survey before length sampling, scoring or resume.
+    directions = {sig: ct.calibration_direction(sig, parent_args) for sig in signals}
 
     cache_path_str = getattr(parent_args, "records_cache", None)
     cache_path = Path(cache_path_str).expanduser() if cache_path_str else None
@@ -1253,6 +1259,7 @@ def run_survey(
         sys.stderr.write(f"corpus scoring failed: {exc}\n")
         raise
 
+    ct.require_matching_routing(parent_args, cached_scoring_meta)
     workers = max(1, int(getattr(parent_args, "aggregate_workers", 1)))
 
     # Survey-level per-signal checkpoint (#133): load any compatible cached
@@ -1274,6 +1281,13 @@ def run_survey(
         )
         if survey_cache_path is not None else {}
     )
+    for sig, direction in directions.items():
+        row = cached_rows.get(sig)
+        if row is not None and (row.signal != sig or row.direction != direction):
+            raise ct.CalibrationRoutingError(
+                f"Survey checkpoint conflicts with calibration routing for {sig}. "
+                "Use a fresh survey cache."
+            )
     signals_to_run = [s for s in signals if s not in cached_rows]
     # Reused rows first; the _rank_key sort below fixes final ordering.
     rows: list[SurveyRow] = [cached_rows[s] for s in signals if s in cached_rows]
@@ -1716,28 +1730,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--comparator-class", default=None,
         help=(
-            "1.98.2+: route per-signal direction through the "
-            "ThresholdSpec.direction_by_comparator table for this "
-            "comparator class. Mirror of variance_audit.py's and "
-            "calibrate_thresholds.py's --comparator-class flag. "
-            "Example: --comparator-class raid evaluates "
-            "surprisal_sd under direction='lt' (RAID-correct) "
-            "instead of MAGE default 'gt'. None preserves pre-"
-            "1.98.2 behavior. Cache identity is load-bearing on "
-            "this value."
+            "Select the comparator for scoring and cache identity. "
+            "Calibration refuses a request if any selected signal's "
+            "comparator or slice direction conflicts with its default. "
+            "For surprisal_sd, both the default and raid use 'lt'. "
+            "A variance lookup alone does not authorize a different sign."
         ),
     )
     p.add_argument(
         "--judge", default=None,
         help=(
-            "1.X+: per-(judge × generator) slice axis. Mirror of "
-            "variance_audit.py's --judge flag (added 1.100.0) and "
-            "calibrate_thresholds.py's --judge flag. Combined with "
-            "--generator and --comparator-class, consults "
-            "ThresholdSpec.direction_by_comparator_and_slice for "
-            "the 13 RAID ``comparator_dependent`` cells. None "
-            "preserves pre-1.X behavior. Cache identity is "
-            "load-bearing on this value."
+            "With --comparator-class and --generator, check the exact "
+            "judge/generator slice before the comparator fallback. "
+            "A conflicting override blocks calibration. The judge is "
+            "part of the cache identity."
         ),
     )
     p.add_argument(
@@ -1960,11 +1966,15 @@ def run(args: argparse.Namespace) -> int:
             )
             return 2
 
-    survey = run_survey(
-        args, signals=signals,
-        tpr_floor=args.tpr_floor,
-        aggressiveness_tolerance=args.aggressiveness_tolerance,
-    )
+    try:
+        survey = run_survey(
+            args, signals=signals,
+            tpr_floor=args.tpr_floor,
+            aggressiveness_tolerance=args.aggressiveness_tolerance,
+        )
+    except ct.CalibrationRoutingError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 2
 
     out_path = (
         Path(args.out).expanduser() if args.out
