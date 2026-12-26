@@ -244,20 +244,23 @@ class TestDistinguishingEvidence:
         evidence = ca.find_distinguishing_evidence(obs, ranked)
         # Top candidates here predict the same direction → no
         # distinguishing evidence between them.
-        assert isinstance(evidence, list)
+        assert evidence == []
 
-    def test_distinguishing_evidence_when_register_diverges(self):
-        # AI smoothing predicts register-match high (kind of); register
-        # shift predicts low. The matrix has register_match in some
-        # confounders only. Just check the function runs and returns a list.
+    def test_distinguishing_evidence_when_candidates_diverge(self):
+        # The legal/policy style and AI smoothing both predict a high
+        # discourse-marker density; translation cleanup predicts a low one.
         obs = {
-            "register_match": "low",
-            "pos_bigram_kl": "high",
-            "idiolect_survival": "high",
+            "discourse_marker_density": "high",
+            "idiolect_survival": "low",
         }
         ranked = ca.score_confounders(obs)
         evidence = ca.find_distinguishing_evidence(obs, ranked)
-        assert isinstance(evidence, list)
+        assert len(evidence) == 1
+        favored, against = evidence[0].split(" over ")
+        assert "discourse_marker_density=high" in favored
+        assert "ai_smoothing" in favored
+        assert "legal_or_policy_memo_style" in favored
+        assert against == "translation_or_esl_cleanup"
 
 
 # ---------- Missing evidence ----------
