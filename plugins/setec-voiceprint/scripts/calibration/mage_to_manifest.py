@@ -47,8 +47,8 @@ Manifest mapping (aligned with
                       `notes.original_source` for slicing.
   - `language_status` "native" (MAGE is English-only)
   - `use`             "validation" by default
-  - `privacy`         "shareable" (MIT/Apache-2.0 permissive
-                      with attribution; not public_domain)
+  - `privacy`         "shareable" is the existing manifest category.
+                      Check source terms before sharing any output.
   - `source`          "mage"
   - `source_id`       the row's `src` field (the original
                       generator / dataset name; the HF dataset
@@ -61,8 +61,16 @@ Usage:
 
     python3 scripts/calibration/mage_to_manifest.py
 
-    # Smoke-test 100 rows:
-    python3 scripts/calibration/mage_to_manifest.py --limit 100
+    # Smoke test or regenerate with BOTH outputs under a fresh private path:
+    python3 scripts/calibration/mage_to_manifest.py --limit 100 \\
+        --manifest <fresh-dir>/rows.jsonl --text-dir <fresh-dir>/text
+
+One file per logical split. Existing outputs are never reused. The text
+directory must be beneath the manifest's parent. Outputs default to the
+selected source directory. Specify separate paths to keep a snapshot
+unchanged. Publication requires local hard-link support for the manifest.
+After interruption, inspect any unreferenced text or staging folder and
+choose fresh destinations. A successful exit confirms publication.
 
 Defaults:
   --source-dir  ai-prose-baselines-private/mage/
@@ -76,7 +84,9 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import sys
+import tempfile
 from contextlib import ExitStack
 from numbers import Real
 from pathlib import Path
@@ -113,7 +123,9 @@ def _read_rows(source: Path) -> Iterator[dict[str, Any]]:
         # None, dropping every row as "empty."
         fh = source.open("r", encoding="utf-8-sig", newline="")
         try:
-            reader = csv.DictReader(fh)
+            reader = csv.DictReader(fh, strict=True)
+            if not {"text", "label"}.issubset(reader.fieldnames or ()):
+                raise ValueError("expected text and label columns")
             for row in reader:
                 yield dict(row)
         finally:
@@ -263,7 +275,60 @@ def _is_paraphrase_src(src: Any) -> bool:
     return any(token in low for token in PARAPHRASE_SRC_TOKENS)
 
 
+def _output_path(raw: str | Path) -> Path:
+    path = Path(raw).expanduser()
+    if (not str(raw).strip() or not path.name or path.name == ".."
+            or path.is_symlink() or path.is_junction()):
+        raise ValueError("invalid or redirected destination")
+    # Avoid Windows file streams and aliases before probing the final name.
+    if os.name == "nt" and any(
+        ":" in part or part.endswith((" ", ".")) or Path(part).is_reserved()
+        for part in path.parts if part not in (path.anchor, "..")
+    ):
+        raise ValueError("unsupported destination name")
+    return path.parent.resolve() / path.name
+
+
+def _publish(staging: Path, manifest: Path, text_dir: Path) -> None:
+    """Claim the text directory exclusively, then publish the manifest last."""
+    temporary = staging / "pending"
+    # Check support before touching the final text tree. Never replace a file
+    # on a filesystem without atomic no-overwrite publication.
+    os.link(temporary, staging / "probe")
+    if os.path.lexists(manifest):
+        raise FileExistsError
+    text_dir.mkdir(parents=True)
+    try:
+        # At most 256 hash buckets, all inside our newly reserved directory.
+        for bucket in (staging / "text").iterdir():
+            dest = text_dir / bucket.name
+            if os.path.lexists(dest):
+                raise FileExistsError
+            bucket.rename(dest)
+        os.link(temporary, manifest)
+    except BaseException:
+        sys.stderr.write(
+            f"Import interrupted. Inspect unreferenced text at {text_dir}. "
+            "Use fresh paths before retrying.\n"
+        )
+        raise
+
+
 def convert(args: argparse.Namespace) -> int:
+    try:
+        return _convert(args)
+    except FileExistsError:
+        sys.stderr.write("Destination in use. Choose a fresh --manifest and --text-dir.\n")
+    except (OSError, ValueError, RuntimeError, csv.Error) as error:
+        # A parse error may contain source text. Report the class only.
+        sys.stderr.write(
+            f"MAGE import failed ({type(error).__name__}). Check the input, output "
+            "paths and filesystem hard-link support. No manifest published.\n"
+        )
+    return 1
+
+
+def _convert(args: argparse.Namespace) -> int:
     source_dir = Path(args.source_dir).expanduser().resolve()
     if not source_dir.is_dir():
         sys.stderr.write(f"--source-dir not found: {source_dir}\n")
@@ -292,8 +357,24 @@ def convert(args: argparse.Namespace) -> int:
         )
         return 1
 
-    manifest_path = Path(args.manifest).expanduser().resolve()
-    text_dir = Path(args.text_dir).expanduser().resolve()
+    splits = [_split_for_source_file(path.name) for path in source_files]
+    if len(splits) != len(set(splits)):
+        sys.stderr.write("Ambiguous MAGE split. Use only one export per split.\n")
+        return 1
+    if args.limit is not None and args.limit < 0:
+        sys.stderr.write("--limit must be nonnegative.\n")
+        return 1
+    if (args.manifest is None) != (args.text_dir is None):
+        sys.stderr.write("Supply both --manifest and --text-dir or neither.\n")
+        return 1
+    manifest_path = _output_path(
+        source_dir / "manifest.jsonl" if args.manifest is None else args.manifest
+    )
+    text_dir = _output_path(source_dir / "text" if args.text_dir is None else args.text_dir)
+    if (not text_dir.is_relative_to(manifest_path.parent)
+            or text_dir == manifest_path.parent or text_dir.is_relative_to(manifest_path)):
+        sys.stderr.write("--text-dir must be below the manifest parent and separate from the file.\n")
+        return 1
 
     if not args.allow_public_output:
         for p in (manifest_path, text_dir):
@@ -301,14 +382,10 @@ def convert(args: argparse.Namespace) -> int:
                 p.relative_to(PRIVATE_DIR)
             except ValueError:
                 sys.stderr.write(
-                    f"Refusing to write {p} outside "
-                    f"{PRIVATE_DIR}. MAGE is MIT — pass "
-                    "--allow-public-output to override.\n"
+                    "Refusing output outside the private area. Check the source "
+                    "terms before using --allow-public-output.\n"
                 )
                 return 2
-
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    text_dir.mkdir(parents=True, exist_ok=True)
 
     fetch_record = _load_revision_record(source_dir)
     revision = fetch_record.get("revision", "unknown")
@@ -317,8 +394,7 @@ def convert(args: argparse.Namespace) -> int:
     n_skipped_empty = 0
     n_skipped_unknown_label = 0
 
-    # Leave the previous manifest intact if no row is usable.
-    # Once writing starts, a later failure can still leave partial output.
+    # Delay all output until the first usable row, preserving skip counts.
     with ExitStack() as stack:
         fh_out = None
         for source_file in source_files:
@@ -359,11 +435,22 @@ def convert(args: argparse.Namespace) -> int:
                     ai_status = "ai_edited"
 
                 if fh_out is None:
-                    fh_out = stack.enter_context(manifest_path.open("w", encoding="utf-8"))
+                    if os.path.lexists(manifest_path) or os.path.lexists(text_dir):
+                        raise FileExistsError
+                    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+                    staging = Path(stack.enter_context(tempfile.TemporaryDirectory(
+                        dir=manifest_path.parent, prefix=".mage-import-",
+                        ignore_cleanup_errors=True,
+                    )))
+                    fh_out = stack.enter_context(
+                        (staging / "pending").open("x", encoding="utf-8", newline="\n")
+                    )
                 row_id = f"mage_{split}_{row_index:07d}"
                 text_path = _bucketed_text_path(text_dir, row_id)
-                text_path.parent.mkdir(parents=True, exist_ok=True)
-                text_path.write_text(text, encoding="utf-8")
+                staged = staging / "text" / text_path.relative_to(text_dir)
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                with staged.open("xb") as stream:
+                    stream.write(text.encode("utf-8"))
 
                 # MAGE spans 10 source datasets with per-row
                 # source variation; no single `register` value
@@ -420,6 +507,12 @@ def convert(args: argparse.Namespace) -> int:
                 )
                 n_written += 1
 
+        if fh_out is not None:
+            fh_out.flush()
+            os.fsync(fh_out.fileno())
+            fh_out.close()
+            _publish(staging, manifest_path, text_dir)
+
     if not n_written:
         sys.stdout.write(f"Skipped: {n_skipped_empty} empty, {n_skipped_unknown_label} unknown label\n")
         sys.stderr.write("No nonempty MAGE rows with valid binary labels. Manifest unchanged.\n")
@@ -438,9 +531,9 @@ def convert(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Convert MAGE CSV or parquet files (in "
-            "ai-prose-baselines-private/mage/) into a SETEC "
-            "manifest slice."
+            "Convert one MAGE export per split. For regeneration or a smoke "
+            "test, pass both --manifest and --text-dir with fresh paths. "
+            "Existing outputs are protected. The manifest requires hard links."
         )
     )
     parser.add_argument(
@@ -451,16 +544,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
-        "--manifest", default=str(DEFAULT_MANIFEST),
+        "--manifest", default=None,
         help=(
-            "Output manifest JSONL path (default: "
+            "Fresh manifest file. Set both output paths or neither (default: "
             "<source-dir>/manifest.jsonl)."
         ),
     )
     parser.add_argument(
-        "--text-dir", default=str(DEFAULT_TEXT_DIR),
+        "--text-dir", default=None,
         help=(
-            "Output text-spill directory (default: "
+            "New directory below the manifest parent (default: "
             "<source-dir>/text/)."
         ),
     )
@@ -475,8 +568,7 @@ def main(argv: list[str] | None = None) -> int:
         "--allow-public-output", action="store_true",
         help=(
             "Permit writing the manifest and text files "
-            "outside ai-prose-baselines-private/. MAGE is "
-            "MIT-licensed."
+            "outside the private area. Verify source terms separately."
         ),
     )
     # B.4 (v1.50.0+): per SPEC_authorship_states.md §7.2, certain
