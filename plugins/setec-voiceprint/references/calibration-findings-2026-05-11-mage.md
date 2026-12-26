@@ -12,8 +12,9 @@ We joined a saved May 30 validation run to the
 [five upstream splits](https://huggingface.co/datasets/yaful/MAGE/tree/342663f0a2b775455c023f5d36a1341ff0ec5402)
 by split and row position and checked the source field. All 436,606
 binary labels were reversed. The 338,226 rows with Tier 1 scores
-include 217,750 machine and 120,476 human texts. The old raw AUCs
-match this May 11 table to three decimals on all eight signals.
+include 217,750 machine and 120,476 human texts. Under the old labels,
+the May 30 raw AUCs match the May 11 table to three decimals on all
+eight signals.
 That agreement does not establish the identity of the May 11 input.
 
 | Signal | Published raw AUC | May 30 raw AUC with source labels |
@@ -29,7 +30,7 @@ That agreement does not establish the identity of the May 11 input.
 
 Raw ROC AUC here measures how often a machine score exceeds a human
 score, giving ties half credit. Swapping all classes on the same
-scored rows yields `1 − AUC`. Each corrected point estimate falls
+scored rows yields `1 - AUC`. Each corrected point estimate falls
 on the same side of chance as its EditLens counterpart after applying
 the declared direction. Several estimates are close to chance.
 This comparison establishes neither stability nor transportability.

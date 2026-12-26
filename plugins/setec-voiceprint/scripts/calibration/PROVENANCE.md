@@ -193,6 +193,7 @@ Use the [upstream binary convention](https://github.com/yafuly/MAGE/blob/6d11f85
 For a fresh import, point both destinations at a new private directory.
 For example, from the plugin root, with `MAGE` set to the source
 directory and `OUT` to a fresh directory under the private data root,
+run the following command.
 
 ```sh
 python3 scripts/calibration/mage_to_manifest.py --source-dir "$MAGE" \
@@ -208,7 +209,10 @@ python3 scripts/calibration/mage_to_manifest.py --source-dir "$MAGE" \
 - New rows record `notes.label_convention` as `0=machine,1=human`. A
   missing stamp leaves the orientation unknown. A filename, valid JSON
   or successful schema check alone cannot establish the source mapping.
-  Check skips and split counts before using a new import.
+  Check skips, split counts and text fingerprints before reuse. Keep
+  only one export per split in the source tree. Files mapped to the
+  same split can overwrite one another’s text. Check line endings when
+  moving between platforms.
 - Keep old inputs and outputs for audit. Rebuild any reversed or
   unverifiable manifest, invalidate dependent caches for future runs,
   and recompute class counts, metrics, gate decisions and intervals.

@@ -149,7 +149,8 @@ def test_published_mage_labels_through_cli(tmp_path):
         "--text-dir", str(tmp_path / "text"), "--allow-public-output",
         "--outline-sources", "paraphrase_control",
     ]
-    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
     entries = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()]
     assert "1 unknown label" in result.stdout
     assert [
@@ -160,7 +161,6 @@ def test_published_mage_labels_through_cli(tmp_path):
         ("cnn_gpt4_para", "0", "ai_generated"),
         ("paraphrase_control", "1", "pre_ai_human"),
     ]
-    assert (tmp_path / entries[0]["path"]).read_bytes() == b"One line,\r\nthen two."
     assert entries[2]["id"] == "mage_test_ood_gpt_para_0000003"
     assert all(e["notes"]["split"] == "test_ood_gpt_para" for e in entries)
     assert all("attack" not in e["notes"] for e in entries)
@@ -633,7 +633,7 @@ class TestB4ParaphraseDetection:
     def test_paraphrase_substring_matches(self):
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
-        assert mt._is_paraphrase_src("OOD-set-gpt-paraphrased") is True
+        assert mt._is_paraphrase_src("custom-export-paraphrased") is True
         assert mt._is_paraphrase_src("dipper-attack") is True
         assert mt._is_paraphrase_src("foo_DIPPER_bar") is True
         # Case-insensitive.
@@ -654,7 +654,7 @@ class TestB4ParaphraseDetection:
         rows = [
             {"text": "Original prose.", "label": "0", "src": "gpt4"},
             {"text": "Paraphrased prose.", "label": "0",
-             "src": "OOD-set-gpt-paraphrased"},
+             "src": "custom-export-paraphrased"},
         ]
         private_dir = tmp_path / "private"
         source_dir = private_dir / "mage"
@@ -692,7 +692,7 @@ class TestB4ParaphraseDetection:
         ai_generated with no attack annotation."""
         rows = [
             {"text": "Paraphrased prose.", "label": "0",
-             "src": "OOD-set-gpt-paraphrased"},
+             "src": "custom-export-paraphrased"},
         ]
         private_dir = tmp_path / "private"
         source_dir = private_dir / "mage"

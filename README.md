@@ -55,7 +55,7 @@ Both take a pluggable per-document LLM judge (manifest / mock / API backends) an
 
 ## Why no verdict
 
-Three lines of evidence about what stylometric measurement can do honestly.
+Stylometric measurements have limits, even when a benchmark looks convincing.
 
 **Optimization targets.** A maintained ecosystem of "humanizer" tools (OpenClaw skills archive, brandonwise/humanizer with 136 calibration tests, similar projects across HuggingFace and GitHub) exists to help users edit prose to evade AI detectors. These tools detect "AI tells" (banned vocabulary tiers, em-dash overuse, sentence-rhythm patterns, sycophantic phrasing) and rewrite text to suppress them. A framework that ships a single verdict gives the humanizer ecosystem a fixed optimization target. The framework's value reduces to the half-life of that target.
 

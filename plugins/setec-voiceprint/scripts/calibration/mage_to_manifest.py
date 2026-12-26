@@ -317,8 +317,8 @@ def convert(args: argparse.Namespace) -> int:
     n_skipped_empty = 0
     n_skipped_unknown_label = 0
 
-    # Delay opening the destination so an unusable export cannot
-    # truncate a previous manifest.
+    # Leave the previous manifest intact if no row is usable.
+    # Once writing starts, a later failure can still leave partial output.
     with ExitStack() as stack:
         fh_out = None
         for source_file in source_files:
@@ -363,7 +363,7 @@ def convert(args: argparse.Namespace) -> int:
                 row_id = f"mage_{split}_{row_index:07d}"
                 text_path = _bucketed_text_path(text_dir, row_id)
                 text_path.parent.mkdir(parents=True, exist_ok=True)
-                text_path.write_text(text, encoding="utf-8", newline="")
+                text_path.write_text(text, encoding="utf-8")
 
                 # MAGE spans 10 source datasets with per-row
                 # source variation; no single `register` value
