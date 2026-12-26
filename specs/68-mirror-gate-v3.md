@@ -1,6 +1,6 @@
 # Spec 68 draft — External-mirror production gate v3
 
-Status: **built (PR #338, 2026-07-21); no calibration claim**
+Status: **built (PR #338, 2026-07-21); similarity scoring amended 2026-12-26; no calibration claim**
 Board item: **B1 / gate-v3**
 Intended repository: `setec-voiceprint`
 Canonical implementation location: `plugins/setec-voiceprint/scripts/_mirror_gate.py`
@@ -132,10 +132,27 @@ Decode failure is exit `3`; replacement decoding is forbidden.
 
 For the thirteen legacy metrics only, decoded `CRLF` and lone `CR` are
 canonicalized to `LF` before word count, paragraph count, entity analysis, and
-similarity. Similarity remains
-`difflib.SequenceMatcher(None, source_text, mirror_text).ratio()` after that
-newline canonicalization. Its existing default `autojunk` behavior is not
-changed under the already-established thresholds.
+similarity. Similarity is the larger of two scores, both taken after that newline
+canonicalization:
+
+- **character ratio**: `difflib.SequenceMatcher(None, source_text,
+  mirror_text).ratio()`, with difflib's default `autojunk`, as in v2; and
+- **word overlap**: `2 * LCS / (source words + mirror words)`, where LCS is the
+  length of the exact longest common subsequence of the two word sequences. Words
+  are the matches of `[^\W_]+` after three steps: drop apostrophe forms (U+0027,
+  U+2018, U+2019, U+201B, U+02BC, U+02B9, U+2032, U+FF07, U+0060, U+00B4) and
+  invisible characters (U+00AD, U+200B, U+200C, U+200D, U+2060, U+FEFF); apply NFKC;
+  casefold. If either text has no words, the overlap is `0.0`.
+
+**Amendment, 2026-12-26.** This spec first used the character ratio alone. Once the
+mirror reaches 200 characters, `autojunk` ignores every character making up more
+than about 1% of it, which in English is most letters, and near-copies could score
+far below `0.75`. Turning `autojunk` off is not a fix: difflib's matcher is greedy,
+so a repeated phrase can misalign the texts and hide a near-copy, and long texts
+take minutes. The word overlap is exact and bounded by the word ceiling below. Taking
+the larger score keeps every upper-limit rejection the character ratio made. The
+`0.75` and `0.15` values are unchanged. Scores from before this amendment are not
+comparable with later ones.
 
 The remaining v2 calculations are frozen here so the repository implementation
 does not depend on a transient packet copy. `source_words` and `mirror_words`
@@ -153,7 +170,10 @@ spec.
 Hard input ceilings, checked before expensive analysis, are:
 
 - at most **1 MiB (1,048,576 raw bytes)** per source or mirror;
-- at most **20,000 legacy whitespace tokens** per source or mirror; and
+- at most **20,000 legacy whitespace tokens** per source or mirror;
+- at most **40,000 word-overlap words** per source or mirror, also reported as
+  `input_token_limit`, because text joined by punctuation can hold many words in one
+  whitespace token; and
 - at most **1 MiB** for a supplied quote sidecar; and
 - at most **`MAX_QUOTE_SPANS = 4096`** total sidecar region slices.
 
@@ -508,12 +528,17 @@ The scalar never changes `ok_ent` or `all_pass`.
 ## 7. Similarity policy
 
 The rounded display value is not used for decisions. Compare the unrounded
-`SequenceMatcher` ratio:
+similarity defined in section 3:
 
 - `similarity > 0.75` is a hard failure (`ok_sim=false`);
 - `similarity == 0.75` passes the upper hard gate;
 - `similarity < 0.15` sets the lower-floor advisory;
 - `similarity == 0.15` does not set it.
+
+**Known limits.** Both scores follow the order of the source, so a copy whose short
+sentences are moved around intact can pass; the character ratio alone passed it too.
+Required names and quotations count, so a short rewrite made mostly of long official
+names can fail.
 
 The former lower bound becomes advisory because unusually low similarity is a
 review-routing signal, not by itself proof of an invalid mirror. This is a
@@ -644,11 +669,11 @@ explicit independent code-review check, as named in its row.
 | Entity hard set | A phrase containing acronym/internal-cap/digit and a phrase/token recurring noninitially become hard; partial preservation of a hard two-token phrase fails; exact phrase retention passes; unique phrase—not token/occurrence—denominators are asserted. |
 | Entity connectives | Each frozen initial connective alone is excluded, `Now GPT4` retains hard anchor `GPT4`, the same connective spelling mid-sentence is not positionally excluded, and case variants, punctuation, longer tokens, and substrings are untouched. |
 | Entity advisory | Ordinary initial-only titlecase runs and titlecase headings remain advisory; published retention `0.90` does not advise and the next exact rational below does; informal/unknown scalar advisory is `null`; none changes hard pass. |
-| Similarity | Exact unrounded cases below/equal/above `0.15` and `0.75` prove lower advisory and upper-only hard behavior; default `SequenceMatcher` autojunk remains pinned. |
+| Similarity | Exact unrounded cases below/equal/above `0.15` and `0.75` prove lower advisory and upper-only hard behavior; near-copies longer than 200 characters that pass the exact-copy gate fail the upper gate, one with evenly spaced edits and one with a repeated phrase; full, name-heavy and half-quoted rewrites pass every hard gate; a verbatim copy with only its apostrophes changed fails; highly repetitive input at the byte ceiling is scored. |
 | Exact-run minimum | A 12-token run does not count; a 13-token run does; duplicate and overlapping runs union mirror positions once; a quote mask and a paragraph boundary each prevent bridging. |
 | Exact-run denominator | Denominator contains only nonquote mirror tokens; quote-only overlap is exempt; exact integer fixtures at `0.30` pass and the next count above fails. |
 | Insufficient evidence | 0 and 12 eligible mirror tokens produce `coverage:null`, hard false, and `insufficient_nonquote_evidence`. |
-| Ceilings/performance | Exact 1 MiB/20,000-token/4,096-slice limits are accepted; each one-over case uses a raise-on-call similarity seam to prove rejection precedes similarity; a 20,000-token exact-run stress fixture verifies results, while independent code review confirms bounded metadata and no quadratic matrix/substrings. |
+| Ceilings/performance | Exact 1 MiB/20,000-token/40,000-word/4,096-slice limits are accepted; each one-over case uses a raise-on-call similarity seam to prove rejection precedes similarity; a 20,000-token exact-run stress fixture verifies results, while independent code review confirms bounded metadata and no quadratic matrix/substrings. |
 | Privacy | Generated high-entropy sentinels, chosen not to overlap any schema key/enum/diagnostic substring, stand in separately for source text, mirror text, quote payload, entity value, ID, SHA, path, offset, and position; recursive inspection proves each full sentinel and its encoded JSON form are absent on pass, gate fail, and expected error, while implementation review confirms no user-derived values enter output formatting. |
 
 The test suite must use only generated literals and temporary files. No packet,
