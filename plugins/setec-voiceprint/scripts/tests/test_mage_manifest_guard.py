@@ -91,7 +91,9 @@ def test_consistent_unstamped_import_and_unrelated_rows_are_accepted(tmp_path):
     assert validate_manifest(manifest)["n_errors"] == 0
     cache = _legacy_cache(manifest, "complete")
     with mock.patch.object(ct, "score_corpus", side_effect=AssertionError("unexpected rescore")):
-        records, _, hit = ct.load_or_score_corpus(_args(manifest), cache_path=cache)
+        args = _args(manifest)
+        args.require_cache_hit = True  # Explicit read-only inspection of a legacy cache.
+        records, _, hit = ct.load_or_score_corpus(args, cache_path=cache)
     assert hit and records == json.loads(cache.read_text(encoding="utf-8"))["records"]
 
 
@@ -119,7 +121,7 @@ def test_excluded_conflict_blocks_cache_as_it_blocks_fresh_scoring(tmp_path):
         ct.load_or_score_corpus(_args(manifest), cache_path=cache)
 
 
-@pytest.mark.parametrize("operation", ["load_manifest_entries", "_corpus_text_fingerprint"])
+@pytest.mark.parametrize("operation", ["read_validated_manifest", "_corpus_text_fingerprint"])
 def test_failed_cache_preflight_cannot_bypass_the_fingerprint(tmp_path, operation):
     manifest = _manifest(tmp_path, {"notes": {"label": 1}})
     cache = _legacy_cache(manifest, "complete")

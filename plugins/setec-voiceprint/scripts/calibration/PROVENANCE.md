@@ -119,6 +119,29 @@ complete legacy cache is recorded as `null`. Use the original cache for
 replay. A partial cache with an unknown active setting cannot safely resume.
 Choose a fresh path and retain the old file.
 
+New score caches record `scoring_meta.input_snapshot` as
+`manifest-and-text-v1`. The calibrator validates and loads one manifest
+snapshot. It fingerprints only the selected text files, then checks each
+buffer against those fingerprints before it goes into scoring. It checks
+the inputs again before saving a partial, completing the run or publishing
+the standalone ledger entry. Keep inputs stable. These checks cannot lock
+files against a concurrent writer or authenticate a cache supplied by
+someone else.
+
+If the manifest or selected text changes, stop. Restore the original
+bytes and paths before resuming the last good checkpoint, or use fresh
+destinations for new inputs. Preserve the original ledger. Deliberate
+`--refresh-cache` can discard an earlier partial.
+
+Older caches can have correct-looking digests computed after scoring.
+Do not extend a partial without the snapshot marker. For historical
+inspection of a compatible complete cache, use `--require-cache-hit`
+with the original `--records-cache` and a fresh `--out`. The standalone
+command warns and records `replay.input_verification` as
+`unverified_legacy_cache` for this case. A replay from those scores
+cannot verify that the current files produced them. Use a new cache
+and an independent fresh score pass for a new measurement.
+
 Treat the ledger and caches as private. Slugs and simple routing identifiers
 are public labels. Keep operator notes separately. Private paths become
 input slots. The settings digest covers public settings and the names of

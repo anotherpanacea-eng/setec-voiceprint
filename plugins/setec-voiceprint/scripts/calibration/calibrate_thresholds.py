@@ -56,7 +56,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, NamedTuple, NoReturn, Sequence
 
 # After 1.16.0, scripts live inside the plugin directory.
 # parents[4] is the repo root in dev (and the marketplace root after
@@ -67,7 +67,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from setec.paths import scripts_dir
-from setec.core.manifest_core import validate_manifest  # type: ignore
+from setec.core.manifest_core import read_validated_manifest  # type: ignore
 from setec.core.compression_thresholds import (  # type: ignore
     COMPRESSION_HEURISTICS,
     resolve_direction_with_slice,
@@ -1469,6 +1469,7 @@ def _manifest_content_hash(manifest_path: Path) -> str:
 
 def _corpus_text_fingerprint(
     entries: Sequence[dict[str, Any]],
+    *, capture: dict[str, str] | None = None,
 ) -> str:
     """SHA-256 over a canonical (resolved_path, text_sha256) listing.
 
@@ -1491,6 +1492,8 @@ def _corpus_text_fingerprint(
     for entry in entries:
         resolved = entry.get("_resolved_path") or ""
         if not resolved:
+            if capture is not None:
+                _input_changed("text path")
             rows.append((str(entry.get("id") or ""), "no-resolved-path"))
             continue
         try:
@@ -1498,8 +1501,13 @@ def _corpus_text_fingerprint(
                 inner = hashlib.sha256()
                 for chunk in iter(lambda: f.read(64 * 1024), b""):
                     inner.update(chunk)
-                rows.append((str(resolved), inner.hexdigest()))
+                digest = inner.hexdigest()
+                rows.append((str(resolved), digest))
+                if capture is not None and capture.setdefault(str(resolved), digest) != digest:
+                    _input_changed("corpus text")
         except OSError:
+            if capture is not None:
+                _input_changed(f"text on line {entry['_lineno']}")
             rows.append((str(resolved), "unreadable"))
     rows.sort()
     outer = hashlib.sha256()
@@ -1604,19 +1612,119 @@ def _save_score_cache(
     tmp.replace(path)
 
 
-def _require_valid_manifest(manifest_path: Path) -> None:
-    """Apply the same validation before a cache read as before scoring."""
-    validation = validate_manifest(str(manifest_path))
-    if not validation["n_errors"]:
-        return
-    detail = ""
-    for issue in validation.get("issues", []):
-        if issue["field"] == "notes.label" and issue["severity"] == "error":
-            detail = f" Line {issue['lineno']}: {issue['message']}"
-            break
+_INPUT_SNAPSHOT = "manifest-and-text-v1"
+
+
+def _input_changed(subject: str) -> NoReturn:
     raise SystemExit(
-        f"Manifest validation failed with {validation['n_errors']} "
-        f"error(s). Aborting.{detail}"
+        f"Calibration {subject} changed or became unreadable. "
+        "Restore the original inputs before resuming or start with a fresh cache."
+    )
+
+
+class _ScoringInputs(NamedTuple):
+    manifest: Path
+    digest: str
+    entries: list[dict[str, Any]]
+    full_count: int
+    sample: dict[str, Any] | None
+    fingerprint: str
+    hashes: dict[str, str]
+
+    def text(self, entry: dict[str, Any]) -> str:
+        # Hash and decode the very same bytes. A later pass over paths
+        # cannot tell whether a changed file was restored during scoring.
+        name = entry["_resolved_path"]
+        try:
+            data = Path(name).read_bytes()
+        except OSError:
+            _input_changed(f"text on line {entry['_lineno']}")
+        if hashlib.sha256(data).hexdigest() != self.hashes[name]:
+            _input_changed(f"text on line {entry['_lineno']}")
+        # Match Path.read_text(encoding="utf-8", errors="ignore"),
+        # including universal newlines and a real empty string.
+        return data.decode("utf-8", errors="ignore").replace("\r\n", "\n").replace("\r", "\n")
+
+    def verify(self) -> None:
+        try:
+            if _manifest_content_hash(self.manifest) != self.digest:
+                _input_changed("manifest")
+            if _corpus_text_fingerprint(self.entries) != self.fingerprint:
+                _input_changed("corpus text")
+        except OSError:
+            _input_changed("input")
+
+
+def _require_valid_manifest(validation: dict[str, Any]) -> None:
+    if validation["n_errors"]:
+        detail = ""
+        for issue in validation.get("issues", []):
+            if issue["field"] == "notes.label" and issue["severity"] == "error":
+                detail = f" Line {issue['lineno']}: {issue['message']}"
+                break
+        raise SystemExit(
+            f"Manifest validation failed with {validation['n_errors']} "
+            f"error(s). Aborting.{detail}"
+        )
+
+
+def _manifest_rows(path: Path) -> tuple[str | None, list[dict[str, Any]]]:
+    try:
+        validation, digest, rows = read_validated_manifest(path)
+    except OSError:
+        _input_changed("manifest")
+    _require_valid_manifest(validation)
+    if digest is not None and len(rows) != validation.get("n_entries", len(rows)):
+        raise SystemExit("Manifest validation failed to resolve every text path.")
+    return digest, rows
+
+
+def _scoring_inputs(
+    args: argparse.Namespace, *, announce: bool,
+    validated: tuple[str | None, list[dict[str, Any]]] | None = None,
+) -> _ScoringInputs:
+    path = Path(args.manifest)
+    digest, rows = validated if validated is not None else _manifest_rows(path)
+    if digest is None:
+        _input_changed("manifest")
+    if getattr(args, "expect_manifest_sha256", None) not in (None, digest):
+        raise SystemExit("Manifest differs from the replay record.")
+    entries = [
+        e for e in rows if _entry_uses(e, args.use) and not _entry_uses(e, "exclude")
+    ]
+    if not entries:
+        raise SystemExit(f"No entries with use={args.use!r} in {path}. Cannot score or verify a cache.")
+    count = len(entries)
+    entries, sample = _sample_entries(entries, args, announce=announce)
+    # Both the batch and resume paths use record identifiers as keys.
+    if len({_entry_id_for_record(e) for e in entries}) != len(entries):
+        raise SystemExit("Selected record identifiers are ambiguous. Check the manifest.")
+    hashes: dict[str, str] = {}
+    try:
+        fingerprint = _corpus_text_fingerprint(entries, capture=hashes)
+        if _manifest_content_hash(path) != digest:
+            _input_changed("manifest")
+    except Exception:
+        raise SystemExit(
+            "Cannot verify the manifest and corpus fingerprint. "
+            "Check the source files before reusing this cache."
+        ) from None
+    return _ScoringInputs(path, digest, entries, count, sample, fingerprint, hashes)
+
+
+def _check_cache_snapshot(meta: dict[str, Any], *, historical: bool) -> None:
+    if meta.get("input_snapshot") == _INPUT_SNAPSHOT:
+        return
+    if "input_snapshot" in meta:
+        raise SystemExit("Unknown calibration input snapshot. Use a fresh cache path.")
+    if not historical:
+        raise SystemExit(
+            "Cannot verify the inputs used to score this legacy cache. Use a fresh cache "
+            "path. For historical inspection of a complete cache only, use --require-cache-hit."
+        )
+    sys.stderr.write(
+        "WARNING: unverified legacy cache. The input hashes may have been computed "
+        "after scoring. Treat this result as historical only.\n"
     )
 
 
@@ -1676,6 +1784,7 @@ def score_corpus(
     partial_cache_path: Path | None = None,
     flush_every: int = 100,
     refresh: bool = False,
+    _inputs: _ScoringInputs | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Score every (filtered, optionally sub-sampled) manifest entry.
 
@@ -1710,20 +1819,11 @@ def score_corpus(
     """
     _check_scoring_signal(args)
     _bind_runtime_dependencies()
-    manifest_path = Path(args.manifest)
-    _require_valid_manifest(manifest_path)
-
-    entries = [
-        e for e in load_manifest_entries(manifest_path)
-        if _entry_uses(e, args.use) and not _entry_uses(e, "exclude")
-    ]
-    if not entries:
-        raise SystemExit(
-            f"No entries with use={args.use!r} in {manifest_path}."
-        )
-
-    full_entry_count = len(entries)
-    entries, sub_sample_meta = _sample_entries(entries, args, announce=True)
+    inputs = _inputs or _scoring_inputs(args, announce=True)
+    manifest_path = inputs.manifest
+    entries = inputs.entries
+    full_entry_count = inputs.full_count
+    sub_sample_meta = inputs.sample
 
     # ----- Resume from partial cache (1.69.0+).
     # Pre-populate records + scored_ids from the partial cache if it
@@ -1769,17 +1869,15 @@ def score_corpus(
             cache_status = cached.get("status", "complete")
             cache_meta = cached.get("scoring_meta") or {}
             require_matching_routing(args, cache_meta)
-            fresh_hash = _manifest_content_hash(manifest_path)
-            try:
-                fresh_text_fp: str | None = _corpus_text_fingerprint(entries)
-            except Exception:  # noqa: BLE001
-                fresh_text_fp = None
             ok, reason = cache_is_compatible(
                 cache_meta, args,
-                manifest_sha256=fresh_hash,
-                corpus_text_fingerprint=fresh_text_fp,
+                manifest_sha256=inputs.digest,
+                corpus_text_fingerprint=inputs.fingerprint,
             )
             if ok and cache_status == "in_progress":
+                _check_cache_snapshot(cache_meta, historical=False)
+                if getattr(args, "_standalone_cli", False):
+                    _check_cached_request(args, cache_meta, partial=True)
                 records = cached.get("records") or []
                 scored_ids = {
                     r.get("id") for r in records
@@ -1864,15 +1962,6 @@ def score_corpus(
     # is identified from the warning message.
     batched_surprisal_disabled = False
 
-    def _read_entry_text(entry: dict[str, Any]) -> str | None:
-        p = Path(str(
-            entry.get("_resolved_path") or entry.get("path") or ""
-        ))
-        try:
-            return p.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            return None
-
     def _make_precomputed_scorer(series: list[float]):
         # The closure ignores the ``text`` argument because the
         # batched-scoring pre-pass has already produced the series
@@ -1904,8 +1993,7 @@ def score_corpus(
         chunk_texts: list[str] = []
         chunk_ids: list[str] = []
         for ce in chunk:
-            t = _read_entry_text(ce)
-            chunk_texts.append(t if t is not None else "")
+            chunk_texts.append(inputs.text(ce))
             chunk_ids.append(_entry_id_for_record(ce))
         try:
             series_list = batched_surprisal_backend.score_texts(
@@ -1954,12 +2042,12 @@ def score_corpus(
                 f"-> flushing partial cache...\n"
             )
             if partial_cache_path is not None:
+                inputs.verify()
                 interim_meta = {
                     "manifest_path": str(manifest_path),
-                    "manifest_sha256": _manifest_content_hash(manifest_path),
-                    "corpus_text_fingerprint": _corpus_text_fingerprint(
-                        entries,
-                    ),
+                    "manifest_sha256": inputs.digest,
+                    "corpus_text_fingerprint": inputs.fingerprint,
+                    "input_snapshot": _INPUT_SNAPSHOT,
                     "use": args.use,
                     "do_tier2": bool(args.tier2),
                     "do_tier3": bool(args.tier3),
@@ -2125,20 +2213,19 @@ def score_corpus(
                 # Both None preserves pre-1.X behavior.
                 judge=getattr(args, "judge", None),
                 generator=getattr(args, "generator", None),
-                # 1.90.0+: batched-Tier-4 wiring. ``text`` is None on
-                # a cache miss (per-entry path reads from disk as
-                # before); on a hit, the cached text + precomputed
-                # score_fn route audit_text away from the per-row
-                # backend call entirely.
-                text=precomputed_text,
+                # Never reopen an unverified file in the single-row or
+                # fallback path. Batches retain the same checked buffer.
+                text=inputs.text(e) if precomputed_text is None else precomputed_text,
                 tier4_score_fn=precomputed_tier4_score_fn,
             )
         )
 
+    inputs.verify()
     scoring_meta = {
         "manifest_path": str(manifest_path),
-        "manifest_sha256": _manifest_content_hash(manifest_path),
-        "corpus_text_fingerprint": _corpus_text_fingerprint(entries),
+        "manifest_sha256": inputs.digest,
+        "corpus_text_fingerprint": inputs.fingerprint,
+        "input_snapshot": _INPUT_SNAPSHOT,
         "use": args.use,
         "do_tier2": bool(args.tier2),
         "do_tier3": bool(args.tier3),
@@ -2444,14 +2531,13 @@ def load_or_score_corpus(
     """
     _check_scoring_signal(args)
     _bind_runtime_dependencies()
-    manifest_path = Path(args.manifest)
-    fresh_hash = _manifest_content_hash(manifest_path)
-
+    inputs = None
     if cache_path and cache_path.exists() and not refresh:
         # A complete cache bypasses score_corpus. Matching hashes alone
         # cannot show that a legacy manifest mapped its labels correctly.
-        # Validate before loading the cache or filtering by use.
-        _require_valid_manifest(manifest_path)
+        # Validate before loading the cache. Check routing before selecting
+        # rows or opening text files so shard workers handle conflicts first.
+        validated = _manifest_rows(Path(args.manifest))
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as exc:
@@ -2477,31 +2563,19 @@ def load_or_score_corpus(
             cache_status = cached.get("status", "complete")
             if getattr(args, "_standalone_cli", False):
                 _check_cached_request(args, cache_meta, partial=cache_status == "in_progress")
-            # Compute the corpus text fingerprint up-front — costs
-            # only the file-hash pass, not the variance audit pass.
-            # If this matches the cached fingerprint, the cache is
-            # safe to reuse without re-scoring.
-            try:
-                fresh_entries = [
-                    e for e in load_manifest_entries(manifest_path)
-                    if _entry_uses(e, args.use)
-                    and not _entry_uses(e, "exclude")
-                ]
-                fresh_entries, _ = _sample_entries(fresh_entries, args)
-                fresh_text_fp = _corpus_text_fingerprint(fresh_entries)
-            except Exception:  # noqa: BLE001
-                # Passing None to cache_is_compatible skips its fingerprint
-                # check. Do not turn a failed read into a cache hit.
-                raise SystemExit(
-                    "Cannot verify the manifest and corpus fingerprint. "
-                    "Check the source files before reusing this cache."
-                ) from None
+        inputs = _scoring_inputs(args, announce=cached is None, validated=validated)
+        del validated
+        if cached is not None:
             ok, reason = cache_is_compatible(
                 cache_meta, args,
-                manifest_sha256=fresh_hash,
-                corpus_text_fingerprint=fresh_text_fp,
+                manifest_sha256=inputs.digest,
+                corpus_text_fingerprint=inputs.fingerprint,
             )
             if ok and cache_status == "complete":
+                _check_cache_snapshot(
+                    cache_meta, historical=bool(getattr(args, "require_cache_hit", False)),
+                )
+                inputs.verify()
                 records = cached.get("records") or []
                 sys.stdout.write(
                     f"Cache hit: {len(records)} records loaded from "
@@ -2535,6 +2609,7 @@ def load_or_score_corpus(
         partial_cache_path=cache_path,
         flush_every=flush_every,
         refresh=refresh,
+        _inputs=inputs,
     )
     if cache_path:
         _save_score_cache(
@@ -3027,11 +3102,21 @@ def derive_threshold(args: argparse.Namespace) -> dict[str, Any]:
     records, scoring_meta, _hit = load_or_score_corpus(
         args, cache_path=cache_path, refresh=refresh,
     )
-    return derive_threshold_from_records(
+    standalone = getattr(args, "_standalone_cli", False)
+    entry = derive_threshold_from_records(
         records, args=args, scoring_meta=scoring_meta,
-        replay_origin=(("cache" if _hit else "fresh")
-                       if getattr(args, "_standalone_cli", False) else "records_only"),
+        replay_origin=(("cache" if _hit else "fresh") if standalone else "records_only"),
     )
+    if standalone and (_hit or "input_snapshot" in scoring_meta):
+        # A long sweep may outlive its inputs. Re-resolve the selection
+        # and compare it with the snapshot before publishing the ledger.
+        current = _scoring_inputs(args, announce=False)
+        if (current.digest != scoring_meta["manifest_sha256"]
+                or current.fingerprint != scoring_meta["corpus_text_fingerprint"]):
+            _input_changed("input")
+        if "input_snapshot" not in scoring_meta:
+            entry["replay"]["input_verification"] = "unverified_legacy_cache"
+    return entry
 
 
 def _unique_keys(items: list[tuple[str, Any]]) -> dict[str, Any]:
