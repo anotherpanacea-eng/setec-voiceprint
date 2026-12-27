@@ -74,6 +74,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -686,8 +687,12 @@ def _stored_for_another_target(
         stored_hash = stored["sha256"]
         if not isinstance(stored_hash, str):
             raise TypeError("sha256 is not text")
-        if not isinstance(stored["baseline"], (dict, type(None))):
-            raise TypeError("baseline is not a record")
+        baseline = stored["baseline"]
+        if baseline is not None and not (
+            isinstance(baseline["path"], str) and baseline["path"]
+            and re.fullmatch("[0-9a-f]{64}", baseline["sha256"])
+        ):
+            raise ValueError("baseline is not a record")
     except FileNotFoundError:
         pass
     except (OSError, ValueError, KeyError, TypeError):
@@ -732,12 +737,17 @@ def _set_aside(envelopes_dir: Path, suffix: str, why: str) -> None:
 def _baseline_identity(baseline_dir: str | None) -> dict[str, str] | None:
     """Which baseline a run measures against: its folder, and a hash over the
     names and bytes of the files the members read, which are its own ``.txt`` and
-    ``.md`` files. Nothing in a subfolder counts, such as this run's output."""
+    ``.md`` files except a README. Nothing in a subfolder counts, such as this
+    run's output. Raises OSError when the folder or one of them cannot be read."""
     if not baseline_dir:
         return None
     root = Path(baseline_dir)
     digest = hashlib.sha256()
-    for path in sorted([*root.glob("*.txt"), *root.glob("*.md")]):
+    for path in sorted(root.iterdir()):  # glob() takes a folder it may not list as empty
+        if not (path.match("*.txt") or path.match("*.md")) or not path.is_file():
+            continue
+        if path.name.lower().startswith("readme"):
+            continue
         digest.update(json.dumps([path.name, _sha256_file(path)]).encode("ascii"))
     return {"path": str(root.resolve()), "sha256": digest.hexdigest()}
 
@@ -1113,10 +1123,6 @@ def run_set(
             "bad_input", EXIT_CONTRACT,
         )
     envelopes_dir = out_dir / "envelopes"
-    if resume and baseline_dir and not Path(baseline_dir).is_dir():
-        return _error(
-            f"--baseline-dir not found: {baseline_dir}", "bad_input", EXIT_CONTRACT,
-        )
     try:
         baseline = _baseline_identity(baseline_dir)
     except OSError as exc:

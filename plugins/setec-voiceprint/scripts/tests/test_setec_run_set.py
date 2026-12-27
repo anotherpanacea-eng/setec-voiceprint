@@ -38,6 +38,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -947,7 +948,8 @@ class TestResume:
         stored = out / "envelopes" / "variance_audit.json"
         # A record that cannot be read does not clear the folder.
         for broken in (record.read_text(encoding="utf-8")[:20], '{"path": "x"}',
-                       json.dumps({**json.loads(record.read_text(encoding="utf-8")), "baseline": "damaged"})):
+                       *(json.dumps({**json.loads(record.read_text(encoding="utf-8")), "baseline": damaged})
+                         for damaged in ("damaged", {}, {"path": 4, "sha256": False}))):
             record.write_text(broken, encoding="utf-8")
             rc, env = _run_json(monkeypatch, manifest, resume)
             assert rc == 3
@@ -989,8 +991,9 @@ class TestResume:
         assert stored.with_name("voice_distance.json.other-baseline-2").is_file()
         # Only the texts a member reads count, not this run's output kept beside them.
         (new / "notes.db").write_text("x", encoding="utf-8")
-        (new / "sub").mkdir()
-        (new / "sub" / "report.md").write_text("x", encoding="utf-8")
+        (new / "README.md").write_text("x", encoding="utf-8")
+        (new / "run.md").mkdir()
+        (new / "run.md" / "report.md").write_text("x", encoding="utf-8")
         assert _run_json(monkeypatch, manifest, [*run, str(new)])[0] == 0
         assert len(_calls(scripts, "voice_distance")) == 3
         # A missing or mistyped folder keeps the stored result where it is.
@@ -999,6 +1002,29 @@ class TestResume:
             assert rc == 3
             assert "--baseline-dir" in env["reason"]
             assert stored.is_file()
+
+    def test_resume_refuses_a_baseline_folder_it_cannot_list(
+        self, monkeypatch, tmp_path, target, baseline_dir,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        run = ["--surfaces", "voice_distance", "--target", str(target), "--out-dir",
+               str(tmp_path / "run"), "--resume", "--baseline-dir", str(baseline_dir)]
+        assert _run_json(monkeypatch, manifest, run)[0] == 0
+
+        def denied(listing):
+            def list_folder(path=".", *args):
+                if Path(path) == baseline_dir:
+                    raise PermissionError(13, "denied", str(path))
+                return listing(path, *args)
+            return list_folder
+
+        monkeypatch.setattr(os, "scandir", denied(os.scandir))
+        monkeypatch.setattr(os, "listdir", denied(os.listdir))
+        rc, env = _run_json(monkeypatch, manifest, run)
+        assert rc == 3
+        assert "cannot be read" in env["reason"]
+        assert (tmp_path / "run/envelopes/voice_distance.json").is_file()
+        assert len(_calls(scripts, "voice_distance")) == 1
 
     def test_resume_of_an_older_folder_with_a_damaged_target(
         self, monkeypatch, tmp_path, target,
