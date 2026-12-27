@@ -590,7 +590,6 @@ def calibrate(
     n_skipped_unlabelled = 0
     n_skipped_missing_path = 0
     n_skipped_score_failed = 0
-    resolved_score_version: str | None = None
 
     for idx, entry in enumerate(entries):
         if idx and idx % report_every == 0:
@@ -655,8 +654,6 @@ def calibrate(
                     )
                     since_flush = 0
 
-        if resolved_score_version is None and sv is not None:
-            resolved_score_version = sv
         if ratio is None:
             n_skipped_score_failed += 1
             continue
@@ -705,7 +702,9 @@ def calibrate(
         caveats.append(f"skipped_missing_path:{n_skipped_missing_path}")
     if n_skipped_score_failed:
         caveats.append(f"skipped_score_failed:{n_skipped_score_failed}")
+    # Only the scores that were kept say which version this is.
     versions = Counter(str(e["score_version"]) for e in per_entry)
+    resolved_score_version = per_entry[0]["score_version"] if per_entry else None
     if len(versions) > 1:
         resolved_score_version = "mixed"
         counts = ", ".join(f"{v} x{n}" for v, n in sorted(versions.items()))

@@ -23,6 +23,11 @@ from setec.core.markdown_links import split_links
     (r"[a \] b](page.html)", "page.html"),
     ("[![alt](img.png)](page.html)", "page.html"),
     ("[ [one](page.html)", "page.html"),
+    ("[todo](unfinished [one](page.html)", "page.html"),
+    ("[todo](unfinished\n\n[one](page.html)", "page.html"),
+    ("[todo](unfinished\r\n \r\n[one](page.html)", "page.html"),
+    *((f"[one]({'a' * n})", "a" * n) for n in (2047, 2048, 9000)),
+    (f"[one](<{'a' * 9000}> 'title')", "a" * 9000),
 ))
 def test_one_link(text, destination):
     assert split_links(f"See {text} there")[0] == [destination]
@@ -49,7 +54,11 @@ def test_not_a_link(text, bare):
     "[x](a \"" * 10_000,
     "[" * 60_000,
     "[" * 5_000 + "](a" * 5_000,
-), ids=("spaces", "titles", "parentheses", "quotes", "brackets", "nested"))
+    "[x](<a" * 10_000,
+    "[x](a\n\n" * 10_000,
+    "[x](" + "a" * 200_000,
+), ids=("spaces", "titles", "parentheses", "quotes", "brackets", "nested", "angles",
+        "paragraphs", "long"))
 def test_unfinished_links_are_read_quickly(text):
     # Milliseconds to a second or two here; the old pattern needed minutes.
     start = time.perf_counter()

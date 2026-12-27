@@ -19,5 +19,10 @@
   readings of the new text. It also refuses when the folder's record of its
   target cannot be read. A folder from before that record existed is measured
   again, and the old results are kept beside the new ones as `.unverified`.
+- `setec_run_set --resume` measures again when `--baseline-dir` names another
+  folder or its files have changed, and keeps the old results as
+  `.other-baseline`. It used to report them under the new baseline. A resume that
+  leaves out the baseline the folder was measured against is refused. **Adding a
+  baseline on a resume now measures every member again.**
 - `known_editor_profile` states the `--z-threshold` that was used in its license,
   which always said 2.0, and describes when it reports `matches_profile`.

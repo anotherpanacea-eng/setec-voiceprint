@@ -698,7 +698,7 @@ def _stored_for_another_target(
             stored_path = json.loads(path.read_text(encoding="utf-8"))["target"]["path"]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        if not stored_path:
+        if not stored_path or not isinstance(stored_path, str):
             continue
         recorded = Path(stored_path)
         if recorded.name != target_path.name or (
@@ -714,14 +714,30 @@ def _set_aside_unverifiable(out_dir: Path, envelopes_dir: Path) -> None:
     member is measured again before this run records which text it read."""
     if (out_dir / TARGET_RECORD).exists():
         return
+    _set_aside(envelopes_dir, "unverified", "no record of its text")
+
+
+def _set_aside(envelopes_dir: Path, suffix: str, why: str) -> None:
     for path in _runner_envelopes(envelopes_dir):
-        aside, n = path.with_name(path.name + ".unverified"), 1
+        aside, n = path.with_name(f"{path.name}.{suffix}"), 1
         while aside.exists():
             n += 1
-            aside = path.with_name(f"{path.name}.unverified-{n}")
+            aside = path.with_name(f"{path.name}.{suffix}-{n}")
         path.rename(aside)
-        _progress(f"{path.stem}: stored result set aside as {aside.name} "
-                  f"(no record of its text)")
+        _progress(f"{path.stem}: stored result set aside as {aside.name} ({why})")
+
+
+def _baseline_identity(baseline_dir: str | None) -> dict[str, str] | None:
+    """Which baseline a run measures against: its folder, and a hash over the
+    names and bytes of every file in it."""
+    if not baseline_dir:
+        return None
+    root = Path(baseline_dir)
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        name = path.relative_to(root).as_posix()
+        digest.update(json.dumps([name, _sha256_file(path)]).encode("ascii"))
+    return {"path": str(root.resolve()), "sha256": digest.hexdigest()}
 
 
 def _try_resume(
@@ -1095,6 +1111,11 @@ def run_set(
             "bad_input", EXIT_CONTRACT,
         )
     envelopes_dir = out_dir / "envelopes"
+    if resume and baseline_dir and not Path(baseline_dir).is_dir():
+        return _error(
+            f"--baseline-dir not found: {baseline_dir}", "bad_input", EXIT_CONTRACT,
+        )
+    baseline = _baseline_identity(baseline_dir)
     if resume:
         other = _stored_for_another_target(out_dir, envelopes_dir, target_path)
         if other:
@@ -1106,10 +1127,26 @@ def run_set(
                 "bad_input", EXIT_CONTRACT,
             )
         _set_aside_unverifiable(out_dir, envelopes_dir)
+        if (out_dir / TARGET_RECORD).exists():
+            # Every member the runner executes is given the baseline, so a stored
+            # result holds only for the baseline it was measured against.
+            stored = json.loads((out_dir / TARGET_RECORD).read_text(encoding="utf-8"))
+            if stored.get("baseline") and not baseline:
+                return _error(
+                    f"--out-dir {out_dir} holds results measured against a baseline "
+                    f"({stored['baseline'].get('path')}); pass the same "
+                    f"--baseline-dir to --resume, or point --out-dir at a fresh "
+                    f"directory.",
+                    "bad_input", EXIT_CONTRACT,
+                )
+            if stored.get("baseline", "not recorded") != baseline:
+                _set_aside(envelopes_dir, "other-baseline",
+                           "measured against another baseline")
     envelopes_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / TARGET_RECORD).write_text(
         json.dumps(
-            {"path": str(target_path), "sha256": _sha256_file(target_path)}, indent=2,
+            {"path": str(target_path), "sha256": _sha256_file(target_path),
+             "baseline": baseline}, indent=2,
         ) + "\n",
         encoding="utf-8",
     )

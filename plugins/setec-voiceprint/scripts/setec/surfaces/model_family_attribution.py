@@ -88,29 +88,29 @@ _HUMAN_WORDS = frozenset({"human", "humans", "people", "person", "organic", "hum
 _FILLER_WORDS = frozenset({
     "author", "authors", "authored", "writer", "writers", "written", "writing", "text", "texts",
     "prose", "corpus", "baseline", "reference", "references", "class", "group", "only", "real",
-    "by", "the", "a", "v", "ver", "version",
+    "by", "the", "a",
+    # Words that say which version it is. Numbers, and letters joined to one
+    # (`7b`, `2.1b`), are taken off in `_is_human_label`.
+    "v", "ver", "version", "rev", "revision", "release", "build", "patch", "update",
+    "rc", "alpha", "beta", "pre", "preview", "dev", "snapshot", "nightly", "canary",
+    "experimental", "exp", "test", "draft", "final", "stable", "latest",
 })
-
-
-# Where a version starts: `v2.1`, `version 3`, `2.1`. What follows a number says
-# which version it is (`-rc1+win64`, `-SNAPSHOT`), so no word after it can name
-# the family when a word before it already does.
-_VERSION_START_RE = re.compile(r"(?<![^\W_])(?:v|ver|version)?[\W_]?\d")
+# Build metadata after a version (`+win64`, `+exp.sha.5114f85`) runs to the next space.
+_BUILD_METADATA_RE = re.compile(r"(?<=\w)\+[\w.-]+")
 
 
 def _is_human_label(family: str) -> bool:
     """True when `family` names the reserved human class. Casefolded + stripped + inner whitespace/hyphen
     collapsed, then matched against RESERVED_HUMAN_LABELS and the human-word rule above, so neither case
     (`Human`) nor a near-synonym (`humans`, `human_authors`, `people`) can route a 'reads most like HUMAN'
-    ruling around the gate."""
-    norm = "_".join(family.strip().casefold().replace("-", "_").split())
-    def naming_words(text: str) -> list[str]:
-        # Punctuation separates words too, so `Human (v2)` reads as `human`.
-        words = [w.rstrip("0123456789") for w in re.split(r"[\W_]+", text)]
-        return [w for w in words if w and w not in _FILLER_WORDS]
-
-    version = _VERSION_START_RE.search(norm)
-    core = (naming_words(norm[:version.start()]) if version else []) or naming_words(norm)
+    ruling around the gate. A version is passed over wherever it stands, and any other word still counts:
+    `v2.1-beta human` is the human class, `Human v2.1 (GPT)` is not."""
+    label = family.strip().casefold()
+    norm = "_".join(label.replace("-", "_").split())
+    # Punctuation separates words too, so `Human (v2)` reads as `human`.
+    words = re.split(r"[\W_]+", _BUILD_METADATA_RE.sub(" ", label))
+    named = [w.rstrip("0123456789") for w in words if not w[:1].isdigit()]
+    core = [w for w in named if w and w not in _FILLER_WORDS]
     return (
         norm in RESERVED_HUMAN_LABELS
         or "_".join(core) in RESERVED_HUMAN_LABELS

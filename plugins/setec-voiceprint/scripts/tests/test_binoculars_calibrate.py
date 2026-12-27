@@ -152,6 +152,20 @@ def test_calibrate_flags_scores_from_two_versions(tmp_path):
     assert "different score versions" in report and "degenerate threshold layout" not in report
 
 
+@pytest.mark.parametrize("kept", (True, False))
+def test_score_version_comes_from_the_scores_that_were_kept(tmp_path, kept):
+    manifest = _resume_fixture(tmp_path)
+    calls: list[str] = []
+
+    def audit_fn(text, scorer, observer, score_version):
+        calls.append(text)
+        if len(calls) == 1 or not kept:
+            return {"perplexity_ratio": None, "score_version": "v1"}
+        return {"perplexity_ratio": len(calls) / 60, "score_version": "v2"}
+
+    assert _calibrate(manifest, audit_fn)["score_version"] == ("v2" if kept else None)
+
+
 def test_derive_thresholds_no_positives_returns_none():
     derived = cal._derive_thresholds([(1.0, 0)] * 30, fpr_target=0.01, target_tpr=0.5)
     assert derived["low"] is None

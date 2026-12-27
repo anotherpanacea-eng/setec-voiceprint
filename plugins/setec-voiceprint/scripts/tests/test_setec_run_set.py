@@ -964,6 +964,51 @@ class TestResume:
         assert _run_json(monkeypatch, manifest, resume)[0] == 0
         assert len(_calls(scripts, "variance_audit")) == 2
 
+    def test_resume_measures_again_when_the_baseline_changes(
+        self, monkeypatch, tmp_path, target, baseline_dir,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        out = tmp_path / "run"
+        run = ["--surfaces", "voice_distance", "--target", str(target),
+               "--out-dir", str(out), "--resume", "--baseline-dir"]
+        assert _run_json(monkeypatch, manifest, [*run, str(baseline_dir)])[0] == 0
+        assert _run_json(monkeypatch, manifest, [*run, str(baseline_dir)])[0] == 0
+        assert len(_calls(scripts, "voice_distance")) == 1
+        # Another folder, then the same folder with other text in it.
+        new = tmp_path / "new"
+        new.mkdir()
+        (new / "b1.txt").write_text("another baseline\n", encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, str(new)])[0] == 0
+        assert _calls(scripts, "voice_distance")[-1][2] == str(new)
+        (new / "b1.txt").write_text("edited since\n", encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, str(new)])[0] == 0
+        assert len(_calls(scripts, "voice_distance")) == 3
+        stored = out / "envelopes" / "voice_distance.json"
+        assert stored.with_name("voice_distance.json.other-baseline").is_file()
+        assert stored.with_name("voice_distance.json.other-baseline-2").is_file()
+        # A missing or mistyped folder keeps the stored result where it is.
+        for wrong in (run[:-1], [*run, str(tmp_path / "typo")]):
+            rc, env = _run_json(monkeypatch, manifest, wrong)
+            assert rc == 3
+            assert "--baseline-dir" in env["reason"]
+            assert stored.is_file()
+
+    def test_resume_of_an_older_folder_with_a_damaged_target(
+        self, monkeypatch, tmp_path, target,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        out = tmp_path / "run"
+        run = ["--surfaces", "variance_audit", "--target", str(target),
+               "--out-dir", str(out)]
+        assert _run_main(monkeypatch, manifest, run)[0] == 0
+        (out / "run_target.json").unlink()
+        stored = out / "envelopes" / "variance_audit.json"
+        envelope = json.loads(stored.read_text(encoding="utf-8"))
+        envelope["target"]["path"] = 123
+        stored.write_text(json.dumps(envelope), encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, "--resume"])[0] == 0
+        assert len(_calls(scripts, "variance_audit")) == 2
+
     def test_non_empty_out_dir_without_resume_refused(
         self, monkeypatch, tmp_path, target,
     ):
@@ -999,7 +1044,8 @@ class TestResume:
         )
         assert rc == 0
         assert len(_calls(scripts, "voice_distance")) == 1  # now executed
-        assert len(_calls(scripts, "variance_audit")) == 1  # still reused
+        # variance_audit takes the baseline too, so it is measured again.
+        assert len(_calls(scripts, "variance_audit")) == 2
         records = {
             r["surface_id"]: r
             for r in env["results"]["run_set"]["member_records"]

@@ -137,6 +137,12 @@ def _run_xml(text: str) -> str:
                for tag in ("Choice", "Fallback"))
      + "</x:AlternateContent></w:r></w:p>",
      ["Outer.", "Boxed."]),
+    # The same, where only the copy for older readers holds the text.
+    (f"<w:p>{_run_xml('Outer.')}<w:r><x:AlternateContent xmlns:x='urn:mc'>"
+     "<x:Choice><w:drawing/></x:Choice><x:Fallback><w:pict><w:txbxContent>"
+     f"<w:p>{_run_xml('Boxed.')}</w:p></w:txbxContent></w:pict></x:Fallback>"
+     "</x:AlternateContent></w:r></w:p>",
+     ["Outer.", "Boxed."]),
     ("<w:p><w:r><w:t>line one</w:t><w:br/><w:t>line two</w:t></w:r></w:p>",
      ["line one\nline two"]),
 ])

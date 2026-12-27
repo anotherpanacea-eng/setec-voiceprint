@@ -5,6 +5,8 @@
   `human_likely`; it stays under that name and as `negatives_above_high`. When
   some texts were scored with a different score version, the version is `mixed`,
   a caveat gives the counts, and the report offers no thresholds to copy.
+  The version now comes only from scores that were kept; one failed first text
+  used to set it.
 - `conformal_gate --direction two_sided` measures distance from a center that
   includes the target's score. The p-value used to fall at or below alpha more
   often than alpha on small calibration sets. **Two-sided p-values change.**

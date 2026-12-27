@@ -105,15 +105,25 @@ def _attr_val(el: ET.Element) -> str | None:
     return None
 
 
-# The old position of text moved under tracked changes, and the second copy of a
-# drawing that Word keeps for older readers. Both repeat text found elsewhere.
-_DOCX_REPEATS = frozenset({"movefrom", "fallback"})
+# The old position of text moved under tracked changes repeats text found elsewhere.
+_DOCX_REPEATS = frozenset({"movefrom"})
+
+
+def _one_alternative(el: ET.Element) -> list[ET.Element]:
+    """Of the copies of one drawing that Word keeps for newer and older readers
+    (``AlternateContent``), the first that holds text."""
+    for branch in el:
+        if any(_local(t.tag) == "t" and (t.text or "").strip()
+               for t in _walk(branch, _DOCX_REPEATS)):
+            return [branch]
+    return []
 
 
 def _walk(el: ET.Element, skip: frozenset[str]) -> Iterable[ET.Element]:
-    """``el.iter()`` without the subtrees whose tag is in ``skip``."""
+    """``el.iter()`` without the subtrees whose tag is in ``skip``, and with only
+    one copy of a drawing that is stored twice."""
     yield el
-    for child in el:
+    for child in _one_alternative(el) if _local(el.tag) == "alternatecontent" else el:
         if _local(child.tag) not in skip:
             yield from _walk(child, skip)
 
