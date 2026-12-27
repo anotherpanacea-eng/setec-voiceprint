@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -86,7 +87,7 @@ _HUMAN_WORDS = frozenset({"human", "humans", "people", "person", "organic", "hum
 _FILLER_WORDS = frozenset({
     "author", "authors", "authored", "writer", "writers", "written", "writing", "text", "texts",
     "prose", "corpus", "baseline", "reference", "references", "class", "group", "only", "real",
-    "by", "the", "a", "v",
+    "by", "the", "a", "v", "ver", "version",
 })
 
 
@@ -96,7 +97,8 @@ def _is_human_label(family: str) -> bool:
     (`Human`) nor a near-synonym (`humans`, `human_authors`, `people`) can route a 'reads most like HUMAN'
     ruling around the gate."""
     norm = "_".join(family.strip().casefold().replace("-", "_").split())
-    words = [w.rstrip("0123456789") for w in norm.split("_")]
+    # Punctuation separates words too, so `Human v2.1` and `Human (v2)` lose their version.
+    words = [w.rstrip("0123456789") for w in re.split(r"[\W_]+", norm)]
     core = [w for w in words if w and w not in _FILLER_WORDS]
     return (
         norm in RESERVED_HUMAN_LABELS

@@ -253,6 +253,13 @@ def render_report(
 
 # ---------- CLI ----------
 
+def _non_negative_int(raw: str) -> int:
+    value = int(raw)
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Chapter-aware vocabulary repetition audit. Scores "
@@ -281,7 +288,7 @@ def main() -> int:
              "from candidate scoring.",
     )
     parser.add_argument(
-        "--top-per-chapter", type=int, default=None,
+        "--top-per-chapter", type=_non_negative_int, default=None,
         help="Top distinctive words to list per chapter. The Markdown "
              "report lists 10 by default; --json lists every candidate "
              "unless this is given.",

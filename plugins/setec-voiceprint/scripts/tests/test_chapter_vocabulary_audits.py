@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sys
 
+import pytest
+
 import chapter_distinctiveness_audit as cda  # type: ignore  # noqa: E402
 import manuscript_repetition_audit as mra  # type: ignore  # noqa: E402
 
@@ -62,3 +64,13 @@ def test_top_per_chapter_limits_json_only_when_given(tmp_path, monkeypatch, caps
     assert len(listed()["candidates"]) == len(words)
     top = listed("--top-per-chapter", "2")
     assert len(top["candidates"]) == 2 and top["n_candidates"] == len(words)
+    assert listed("--top-per-chapter", "0")["candidates"] == []
+
+
+@pytest.mark.parametrize("output", [[], ["--json"]])
+def test_negative_top_per_chapter_is_refused(tmp_path, monkeypatch, capsys, output):
+    draft = tmp_path / "draft.md"
+    draft.write_text(f"# Chapter 1\n\n{_PLAIN * 20}", encoding="utf-8")
+    with pytest.raises(SystemExit) as stopped:
+        _run(cda, monkeypatch, capsys, draft, "--top-per-chapter", "-1", *output)
+    assert stopped.value.code == 2
