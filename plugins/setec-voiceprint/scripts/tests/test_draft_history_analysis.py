@@ -138,6 +138,19 @@ class TestClassifyTrajectoryVerdict:
         )
         assert verdict == "restored_after_drift"
 
+    @pytest.mark.parametrize("deltas, expected", [
+        # Three versions with all the movement in one step.
+        ([0.1, 20.0], "sudden_shift"),
+        ([10.0, 12.0], "gradual_drift"),
+        # Reverses twice and ends 9 above the start: neither gradual nor restored.
+        ([10.0, -12.0, 11.0], "mixed_direction"),
+        # A reversal inside the noise floor is not a change of direction.
+        ([10.0, -0.1, 12.0], "gradual_drift"),
+    ])
+    def test_shape_follows_the_largest_step_and_the_signs(self, deltas, expected):
+        verdict, _ = dha._classify_trajectory_verdict(deltas=deltas, noise_floor=5.0)
+        assert verdict == expected
+
     def test_unknown_when_no_deltas(self):
         verdict, _ = dha._classify_trajectory_verdict(
             deltas=[None, None],

@@ -28,15 +28,16 @@ Two modes:
   pair, compute per-signal z-scores, and emit a match report.
 
 The match-mode verdicts:
-  - ``matches_profile`` — all signals within ±2 sd of the
-    editor's typical delta. The new pair looks like ordinary
-    editing by this editor.
-  - ``mismatch`` — at least one signal is more than 2 sd away.
+  - ``matches_profile`` — no signal outside the threshold
+    (``--z-threshold``, ±2 sd by default) and at least two inside
+    it; other signals may be untestable. The new pair looks like
+    ordinary editing by this editor.
+  - ``mismatch`` — at least one signal is outside the threshold.
     Either the new pair is NOT this editor's normal work, OR
     the profile is too narrow to cover the new case (a
     function of how many pairs trained the profile).
-  - ``ambiguous`` — profile sd is too small to test (one-pair
-    profiles can't reject anything).
+  - ``ambiguous`` — fewer than two signals could be tested (a
+    one-pair profile has no sd, so it can't reject anything).
 
 Pairs manifest format (JSON):
 
@@ -409,6 +410,7 @@ def match_pair(
             profile=profile,
             verdict=overall,
             n_outside=n_outside,
+            z_threshold=z_threshold,
         ),
     }
 
@@ -418,6 +420,7 @@ def _claim_license(
     profile: dict[str, Any],
     verdict: str,
     n_outside: int,
+    z_threshold: float,
 ) -> ClaimLicense:
     n_pairs = profile.get("n_pairs", 0)
     return ClaimLicense(
@@ -426,11 +429,12 @@ def _claim_license(
             "An editorial-transformation match report. For each "
             "signal in the editor's profile, the report tells "
             "the reader whether the new pair's delta is within "
-            "the editor's typical range (z ≤ 2.0) or outside "
-            "it. The overall verdict aggregates per-signal "
-            "results: matches_profile (all signals inside), "
-            "mismatch (any signal outside), or ambiguous "
-            "(profile too narrow to test)."
+            f"the editor's typical range (|z| ≤ {z_threshold}) or "
+            "outside it. The overall verdict aggregates per-signal "
+            "results: matches_profile (none outside and at least "
+            "two inside; the rest may be untestable), mismatch "
+            "(any signal outside), or ambiguous (fewer than two "
+            "signals could be tested)."
         ),
         does_not_license=(
             "An authorship verdict. A `mismatch` verdict means "
@@ -450,7 +454,7 @@ def _claim_license(
             "profile_n_pairs": n_pairs,
             "verdict": verdict,
             "n_signals_outside": n_outside,
-            "z_threshold": 2.0,
+            "z_threshold": z_threshold,
         },
         additional_caveats=[
             "The profile's interpretive value scales with the "
@@ -477,6 +481,7 @@ def _claim_license_dict(
     profile: dict[str, Any],
     verdict: str,
     n_outside: int,
+    z_threshold: float,
 ) -> dict[str, Any]:
     """Legacy rendered-only shape preserved on match_pair's return for
     render_match_report's consumption.
@@ -484,6 +489,7 @@ def _claim_license_dict(
     return {
         "rendered": _claim_license(
             profile=profile, verdict=verdict, n_outside=n_outside,
+            z_threshold=z_threshold,
         ).render_block().rstrip(),
     }
 
@@ -516,6 +522,7 @@ def build_audit_payload(
         profile={"n_pairs": report.get("profile_n_pairs")},
         verdict=report.get("verdict", "unknown"),
         n_outside=int(report.get("n_signals_outside", 0) or 0),
+        z_threshold=report.get("z_threshold", 2.0),
     )
 
     return build_output(
