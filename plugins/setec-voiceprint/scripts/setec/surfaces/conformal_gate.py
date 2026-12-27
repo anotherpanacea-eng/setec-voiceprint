@@ -44,8 +44,11 @@ SCRIPT_VERSION = "1.0"
 DIRECTIONS = ("higher_is_nonconforming", "lower_is_nonconforming", "two_sided")
 
 
-def load_scores(path: Path) -> list[float]:
+def _read_panel(path: Path) -> tuple[list[float], list[str] | None]:
     """Parse a JSON list or newline-delimited floats.
+
+    Return all scores and just the nonblank IDs. None means no author column
+    was supplied. An explicit but entirely blank column yields an empty list.
 
     Raises ``ValueError`` with a clear message on malformed input (a JSON list
     with a non-numeric entry, or a non-numeric line) rather than letting a raw
@@ -53,7 +56,7 @@ def load_scores(path: Path) -> list[float]:
     """
     raw = path.read_text(encoding="utf-8").strip()
     if not raw:
-        return []
+        return [], None
     # If the file is valid JSON *and* a list, commit to that interpretation —
     # don't fall through to the line parser (which would then try to float()
     # the JSON text itself and raise an uncaught error).
@@ -75,14 +78,15 @@ def load_scores(path: Path) -> list[float]:
                     f"{path}: calibration JSON entry {index} must be finite"
                 )
             parsed.append(score)
-        return parsed
+        return parsed, None
     # Newline-delimited (or a single scalar) fallback.
     out: list[float] = []
+    authors: list[str] | None = None
     for lineno, line in enumerate(raw.splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        token = line.split(",")[0]
+        token, comma, rest = line.partition(",")
         try:
             score = float(token)
         except ValueError as exc:
@@ -94,35 +98,28 @@ def load_scores(path: Path) -> list[float]:
                 f"{path}:{lineno}: calibration score must be finite; got {token!r}"
             )
         out.append(score)
-    return out
+        if comma:
+            if authors is None:
+                authors = []
+            author = rest.partition(",")[0].strip()
+            if author:
+                authors.append(author)
+    return out, authors
+
+
+def load_scores(path: Path) -> list[float]:
+    """Return all calibration scores, independent of author metadata."""
+    return _read_panel(path)[0]
 
 
 def load_author_ids(path: Path) -> list[str] | None:
-    """Author ids from a newline-delimited ``score,author`` calibration file.
-
-    Returns one id per score line, or None unless every score line carries a
-    non-empty second column (JSON lists and bare scores carry no author).
-    """
-    raw = path.read_text(encoding="utf-8").strip()
-    try:
-        if isinstance(json.loads(raw), list):
-            return None
-    except json.JSONDecodeError:
-        pass
-    authors: list[str] = []
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split(",")
-        if len(parts) < 2 or not parts[1].strip():
-            return None
-        authors.append(parts[1].strip())
-    return authors or None
+    """Return one author per score only when every row is annotated."""
+    scores, authors = _read_panel(path)
+    return authors if authors and len(authors) == len(scores) else None
 
 
 def author_unit_warning(n_texts: int, n_authors: int, *,
-                        fpr_bound: float | None) -> str | None:
+                        fpr_bound: float | None, panel: str = "Calibration") -> str | None:
     """Warn when several calibration texts share an author.
 
     Exchangeability holds across authors, not across one author's texts, so
@@ -132,19 +129,54 @@ def author_unit_warning(n_texts: int, n_authors: int, *,
     if n_authors >= n_texts:
         return None
     warning = (
-        f"Calibration carries {n_texts} texts from {n_authors} authors. The "
-        "author, not the text, is the exchangeable unit, so this pooled "
+        f"{panel} carries {n_texts} texts from {n_authors} authors. The "
+        "author is the exchangeable unit, so this pooled "
         "per-text calibration does not carry its stated guarantee for a new "
-        "author; an author-level guarantee needs author-level calibration "
+        "author. An author-level guarantee needs author-level calibration "
         "(for example, one score per author)."
     )
     if fpr_bound is not None and math.floor(fpr_bound * n_authors + 1e-9) == 0:
         warning += (
             f" Even then, {n_authors} authors cannot express fpr_bound = "
-            f"{fpr_bound}; that needs at least {math.ceil(1 / fpr_bound)} "
-            "authors."
+            f"{fpr_bound} under this gate."
         )
+        # A valid, very small bound can have an infinite float reciprocal.
+        required = 1 / fpr_bound
+        if math.isfinite(required):
+            warning += f" This gate requires at least {math.ceil(required)} authors."
     return warning
+
+
+def _report_authors(payload: dict[str, Any], n: int, authors: list[str] | None, *,
+                    positive: bool = False, fpr_bound: float | None = None) -> None:
+    if authors is None:
+        return
+    name = "Positive calibration" if positive else "Reference calibration"
+    known = len(set(authors))
+    if len(authors) < n:
+        warning = (
+            f"{name} has author IDs for {len(authors)} of {n} scores "
+            f"({known} distinct known IDs). The complete author count is "
+            "unknown. The pooled scores cannot establish a guarantee for a new author."
+        )
+        if known < len(authors):
+            warning += " Some annotated scores share an author."
+        # Each missing ID could add a separate author. Only warn about
+        # insufficient support if even that best case fails the size gate.
+        upper = known + n - len(authors)
+        if fpr_bound is not None and math.floor(fpr_bound * upper + 1e-9) == 0:
+            warning += (
+                f" There are at most {upper} authors. Even this many cannot "
+                f"express fpr_bound = {fpr_bound} under this gate."
+            )
+        payload["warnings"].append(warning)
+        return
+
+    if payload["available"] and not positive:
+        payload["results"]["n_calibration_authors"] = known
+    warning = author_unit_warning(n, known, fpr_bound=fpr_bound, panel=name)
+    if warning:
+        payload["warnings"].append(warning)
 
 
 def _require_finite_scores(values: list[float], *, name: str) -> None:
@@ -459,7 +491,7 @@ def render_report(payload: dict[str, Any]) -> str:
         "",
     ]
     if not payload["available"]:
-        lines.append("_No calibration scores — no conformal gate produced._")
+        lines.append("_No conformal gate produced._")
         for w in payload.get("warnings", []):
             lines.append(f"- {w}")
         return "\n".join(lines) + "\n"
@@ -632,12 +664,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        calibration = load_scores(cal_path)
+        calibration, authors = _read_panel(cal_path)
     except ValueError as exc:
         sys.stderr.write(f"Could not read calibration scores: {exc}\n")
         return 2
-    authors = load_author_ids(cal_path) if calibration else None
-    n_authors = len(set(authors)) if authors else None
+    cal_pos: list[float] = []
+    positive_authors = None
     if not calibration:
         payload = build_payload(
             {}, target_path=cal_path, available=False,
@@ -660,7 +692,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"Positive calibration file not found: {pos_path}\n")
             return 2
         try:
-            cal_pos = load_scores(pos_path)
+            cal_pos, positive_authors = _read_panel(pos_path)
         except ValueError as exc:
             sys.stderr.write(f"Could not read positive calibration scores: {exc}\n")
             return 2
@@ -681,13 +713,8 @@ def main(argv: list[str] | None = None) -> int:
             reference_label=args.reference_label)
         payload = build_payload(results, target_path=cal_path, available=True)
 
-    if n_authors is not None:
-        if payload["available"]:
-            payload["results"]["n_calibration_authors"] = n_authors
-        warning = author_unit_warning(
-            len(calibration), n_authors, fpr_bound=args.fpr_bound)
-        if warning:
-            payload["warnings"].append(warning)
+    _report_authors(payload, len(calibration), authors, fpr_bound=args.fpr_bound)
+    _report_authors(payload, len(cal_pos), positive_authors, positive=True)
     if fpr_bound_mode and payload["available"] and len(set(calibration)) == 1:
         payload["warnings"].append(
             "All calibration scores are identical, so the FPR-bound threshold "
