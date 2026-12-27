@@ -32,10 +32,10 @@ HELP_CASES = (
     ("rank_turbulence_audit.py", "Σ"),
     ("reference_ecology_audit.py", "→"),
     ("rewriting_invariance_audit.py", "⇒"),
-    ("calibration/aitdna_to_manifest.py", ""),
-    ("calibration/fetch_aitdna.py", ""),
-    ("calibration/polarity_audit.py", ""),
-    ("calibration/slice_bakeoff_v2.py", ""),
+    ("calibration/aitdna_to_manifest.py", "τ"),
+    ("calibration/fetch_aitdna.py", "τ"),
+    ("calibration/polarity_audit.py", "→"),
+    ("calibration/slice_bakeoff_v2.py", "→"),
 )
 
 
@@ -55,8 +55,7 @@ def _run_cp1252(script, *args, code_page="cp1252"):
 def test_help_prints_under_a_windows_code_page(script, symbol):
     result = _run_cp1252(script, "--help")
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
-    if symbol:
-        assert symbol in result.stdout.decode("utf-8")
+    assert symbol in result.stdout.decode("utf-8")
 
 
 def test_reports_print_under_a_windows_code_page(tmp_path):
@@ -137,16 +136,25 @@ def test_other_runners_carry_any_character_from_a_script(tmp_path, monkeypatch, 
     assert result.stdout.strip() == "Δ Łódź"
 
 
-@pytest.mark.parametrize("script", (
-    "external_mirror/build_prompts.py",
-    "acquisition_sources/build_opengrants_zenodo_source_list.py",
-    "surfaces/evidence_pack.py",
+@pytest.mark.parametrize("script, symbol", (
+    ("setec/external_mirror/build_prompts.py", ""),
+    ("setec/acquisition_sources/build_opengrants_zenodo_source_list.py", ""),
+    ("setec/surfaces/evidence_pack.py", "—"),
+    ("calibration/fetch_aitdna.py", "τ"),
+    ("calibration/polarity_audit.py", "→"),
+    ("external_mirror/ingest_outputs.py", ""),
+    ("replication/pipeline.py", ""),
 ))
-def test_nested_script_runs_directly_from_another_folder(tmp_path, script):
-    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-    result = subprocess.run([sys.executable, str(SCRIPTS / "setec" / script), "--help"],
+def test_standalone_script_needs_no_package_on_the_path(tmp_path, script, symbol):
+    # Safe-path mode hides the script's own folder, and the only setec that can
+    # be found is an unrelated one.
+    (tmp_path / "other" / "setec").mkdir(parents=True)
+    (tmp_path / "other" / "setec" / "__init__.py").write_text("", encoding="utf-8")
+    env = {**code_page_env(), "PYTHONSAFEPATH": "1", "PYTHONPATH": str(tmp_path / "other")}
+    result = subprocess.run([sys.executable, str(SCRIPTS / script), "--help"],
                             env=env, cwd=tmp_path, capture_output=True, timeout=120)
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert symbol in result.stdout.decode("utf-8")
 
 
 def test_text_wrappers_keep_stream_identity_and_each_error_policy(monkeypatch):

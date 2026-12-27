@@ -1149,14 +1149,14 @@ def test_passage_human_summary_is_encodable_on_cp1252_console(tmp_path, monkeypa
 
 
 @_needs_datasketch
-def test_document_human_summary_escapes_unicode_dropped_id_on_cp1252_console(
+def test_document_human_summary_prints_unicode_dropped_id_as_utf8_on_cp1252_console(
     tmp_path, monkeypatch
 ):
     manifest = tmp_path / "input.jsonl"
     out = tmp_path / "output.jsonl"
     manifest.write_text(
         "\n".join(json.dumps(row) for row in [
-            {"id": "dropped-漢", "text": BASE, "author": "Author"},
+            {"id": "dropped-漢-\ud800", "text": BASE, "author": "Author"},
             {"id": "kept", "text": NEAR_DUP, "author": "Author"},
         ]) + "\n",
         encoding="utf-8",
@@ -1168,11 +1168,12 @@ def test_document_human_summary_escapes_unicode_dropped_id_on_cp1252_console(
 
     assert ndd.main([str(manifest), "--out", str(out), "--threshold", "0.6"]) == 0
     assert out.exists()
-    assert b"dropped-\\u6f22" in encoded_stdout.buffer.getvalue()
+    # Only the unpaired surrogate, which UTF-8 cannot encode, is escaped.
+    assert "dropped-漢-\\ud800" in encoded_stdout.buffer.getvalue().decode("utf-8")
 
 
 @_needs_datasketch
-def test_passage_export_human_summary_escapes_unicode_output_path_on_cp1252_console(
+def test_passage_export_human_summary_prints_unicode_output_path_as_utf8_on_cp1252_console(
     tmp_path, monkeypatch
 ):
     m = _passage_manifest(tmp_path, [
@@ -1195,7 +1196,9 @@ def test_passage_export_human_summary_escapes_unicode_output_path_on_cp1252_cons
     assert out.exists()
     assert checkpoint.exists()
     assert list(passage_dir.glob("*.txt"))
-    assert b"\\u6f22" in encoded_stdout.buffer.getvalue()
+    printed = encoded_stdout.buffer.getvalue().decode("utf-8")
+    assert out.name in printed
+    assert passage_dir.name in printed
 
 
 def test_passage_checkpoint_resume_is_bound_and_skips_completed_stage(tmp_path, monkeypatch):

@@ -53,11 +53,6 @@ import os
 import sys
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parents[1]
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
-from setec.core.script_console import enable_utf8_stdio  # noqa: E402
-
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PRIVATE_DIR = REPO_ROOT / "ai-prose-baselines-private"
 TARGET_DIR = PRIVATE_DIR / "mage"
@@ -244,7 +239,13 @@ def _write_revision_record(
 
 
 def main(argv: list[str] | None = None) -> int:
-    enable_utf8_stdio()
+    # Write UTF-8 even where Windows defaults to a local code page. Written out
+    # here because this script also runs alone, without the setec package.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)  # type: ignore[union-attr]
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(
         description=(
             "Download MAGE from HuggingFace into "

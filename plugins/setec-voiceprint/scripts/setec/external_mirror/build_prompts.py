@@ -38,13 +38,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
-from importlib.util import find_spec
 from pathlib import Path
-
-if find_spec("setec") is None:  # Run directly, without the launcher in scripts/.
-    sys.path.insert(0, str(Path(sys.path[0]).resolve().parents[1]))
-
-from setec.core.script_console import enable_utf8_stdio
 
 
 # ============================================================
@@ -470,7 +464,13 @@ def _parse_int_list(s: str) -> list[int]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    enable_utf8_stdio()
+    # Write UTF-8 even where Windows defaults to a local code page. Written out
+    # here because this script also runs alone, without the setec package.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)  # type: ignore[union-attr]
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(
         description="Phase A prompt builder for External Mirror Discrimination."
     )

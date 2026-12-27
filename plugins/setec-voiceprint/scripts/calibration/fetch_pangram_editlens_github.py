@@ -62,11 +62,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parents[1]
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
-from setec.core.script_console import enable_utf8_stdio  # noqa: E402
-
 # Resolve REPO_ROOT robustly (mirrors the HF fetcher's pattern).
 # parents[4] is the actual repo root after the 1.16.0 plugin reorg.
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -538,7 +533,13 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    enable_utf8_stdio()
+    # Write UTF-8 even where Windows defaults to a local code page. Written out
+    # here because this script also runs alone, without the setec package.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)  # type: ignore[union-attr]
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)
