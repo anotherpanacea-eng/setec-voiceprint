@@ -122,6 +122,32 @@ def test_docx_paragraphs_and_chaptering(tmp_path):
     assert len(segs) == 2
 
 
+def _run_xml(text: str) -> str:
+    return f"<w:r><w:t>{text}</w:t></w:r>"
+
+
+@pytest.mark.parametrize("body, expected", [
+    # Tracked move: only the new position.
+    (f"<w:p>{_run_xml('Kept.')}<w:moveFrom>{_run_xml('Moved.')}</w:moveFrom></w:p>"
+     f"<w:p><w:moveTo>{_run_xml('Moved.')}</w:moveTo></w:p>",
+     ["Kept.", "Moved."]),
+    # Text box, with the copy Word writes for older readers.
+    (f"<w:p>{_run_xml('Outer.')}<w:r><x:AlternateContent xmlns:x='urn:mc'>"
+     + "".join(f"<x:{tag}><w:txbxContent><w:p>{_run_xml('Boxed.')}</w:p></w:txbxContent></x:{tag}>"
+               for tag in ("Choice", "Fallback"))
+     + "</x:AlternateContent></w:r></w:p>",
+     ["Outer.", "Boxed."]),
+    ("<w:p><w:r><w:t>line one</w:t><w:br/><w:t>line two</w:t></w:r></w:p>",
+     ["line one\nline two"]),
+])
+def test_docx_text_appears_once_and_keeps_line_breaks(tmp_path, body, expected):
+    p = tmp_path / "n.docx"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("word/document.xml",
+                   f'<w:document xmlns:w="{_W}"><w:body>{body}</w:body></w:document>')
+    assert [text for text, _ in am._docx_paragraphs(p)] == expected
+
+
 def test_discover_mixed_dir(tmp_path):
     d = tmp_path / "ms"; d.mkdir()
     (d / "a.md").write_text("# One\n" + _prose(120, 1), encoding="utf-8")
