@@ -888,6 +888,26 @@ def test_audit_v2_requested_with_incompatible_tokenizers_falls_back():
     assert any("incompatible" in c for c in result["caveats"])
 
 
+def test_explicit_v2_thresholds_do_not_classify_v1_fallback():
+    # The tokenizers match but these particular token sequences differ.
+    scorer = V2StubBackend("left")
+    observer = V2StubBackend("right", token_ids=list(range(1, 102)))
+    kwargs = dict(scorer=scorer, observer=observer, threshold_low=1.2, threshold_high=1.5)
+    result = bin_audit.audit("text", **kwargs, use_cross_perplexity=True)
+    assert result["perplexity_ratio"] == 1.0
+    assert result["score_version"] == bin_audit.SCORE_VERSION_V1
+    assert result["thresholds"] == {"low": 1.2, "high": 1.5}
+    assert result["verdict_band"] == "uncalibrated"
+    assert "v2_thresholds_withheld_on_v1_fallback" in result["caveats"]
+    assert "no_calibrated_thresholds_supplied" not in result["caveats"]
+    for mode in (None, False):
+        assert bin_audit.audit("text", **kwargs, use_cross_perplexity=mode)["verdict_band"] == "ai_likely"
+    kwargs["observer"] = V2StubBackend("matched")
+    matched = bin_audit.audit("text", **kwargs, use_cross_perplexity=True)
+    assert matched["score_version"] == bin_audit.SCORE_VERSION_V2
+    assert matched["verdict_band"] == "ai_likely"
+
+
 def test_audit_v1_forced_skips_cross_perplexity_even_when_compatible():
     """use_cross_perplexity=False forces v1 even with matched
     tokenizers. Preserves legacy v1 behavior."""

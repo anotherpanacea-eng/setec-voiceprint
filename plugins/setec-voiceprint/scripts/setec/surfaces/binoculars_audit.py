@@ -223,7 +223,8 @@ def audit(
         scorer + observer share a tokenizer identity, fall back to
         the v1 perplexity-ratio baseline otherwise.
       - ``True``: require cross-perplexity. Errors via a caveat if
-        tokenizers are incompatible and falls back to PR.
+        tokenizers are incompatible and falls back to PR without
+        applying v2 thresholds to the resulting v1 ratio.
       - ``False``: always use the v1 PR baseline (legacy v1 behavior).
 
     The v2 path requires ``scorer.score_text_with_distributions``
@@ -338,12 +339,21 @@ def audit(
         else:
             ratio = scorer_mean / observer_mean
 
-    verdict_band = _band(ratio, threshold_low, threshold_high)
-
-    if verdict_band == "uncalibrated":
-        caveats.append("no_calibrated_thresholds_supplied")
-    elif threshold_low is not None and threshold_high is not None:
-        caveats.append("thresholds_operator_supplied_not_framework_calibrated")
+    # A v1 ratio is still useful for diagnosis, but v2 cutoffs are on a
+    # different scale. Keep the requested values for the evidence record.
+    withhold = (
+        use_cross_perplexity is True and score_version == SCORE_VERSION_V1
+        and threshold_low is not None and threshold_high is not None
+    )
+    if withhold:
+        verdict_band = _band(ratio, None, None)
+        caveats.append("v2_thresholds_withheld_on_v1_fallback")
+    else:
+        verdict_band = _band(ratio, threshold_low, threshold_high)
+        if verdict_band == "uncalibrated":
+            caveats.append("no_calibrated_thresholds_supplied")
+        elif threshold_low is not None and threshold_high is not None:
+            caveats.append("thresholds_operator_supplied_not_framework_calibrated")
 
     return {
         "scorer": {
@@ -511,7 +521,8 @@ def main(argv: list[str] | None = None) -> int:
             "caveat otherwise. 'v1' forces the perplexity-ratio "
             "baseline (Hans et al. 2024 prior method). 'v2' "
             "requests true cross-perplexity Binoculars; falls back "
-            "to v1 with a caveat if tokenizers are incompatible."
+            "to v1 with a caveat if tokenizers are incompatible. "
+            "On v2 fallback the ratio is reported without applying v2 thresholds."
         ),
     )
     args = parser.parse_args(argv)

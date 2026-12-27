@@ -32,8 +32,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import random
+import shlex
 import sys
 import time
 from collections import Counter
@@ -654,11 +656,11 @@ def calibrate(
                     )
                     since_flush = 0
 
-        if resolved_score_version is None and sv is not None:
-            resolved_score_version = sv
         if ratio is None:
             n_skipped_score_failed += 1
             continue
+        if resolved_score_version is None and sv is not None:
+            resolved_score_version = sv
         scores_with_labels.append((float(ratio), label))
         per_entry.append({
             "path": str(path),
@@ -795,6 +797,46 @@ def compose_envelope(
     )
 
 
+def _replay_options(results: dict[str, Any]) -> list[str]:
+    """Recover the CLI settings for the scores that actually set the cutoffs."""
+    version = results.get("score_version")
+    if version == "mixed":
+        raise ValueError("texts scored with different score versions")
+    if version == bin_audit.SCORE_VERSION_V1:
+        mode = "v1"
+    elif version == bin_audit.SCORE_VERSION_V2:
+        mode = "v2"
+    else:
+        raise ValueError("unknown score version")
+    rows = results.get("per_entry_scores") or []
+    if not rows or len(rows) != results.get("n_entries_scored") or any(
+        row.get("score_version") != version for row in rows
+    ):
+        raise ValueError("missing or inconsistent score versions")
+
+    options = []
+    dtype = None
+    for role in ("scorer", "observer"):
+        model = results.get(role) or {}
+        identity = model.get("identifier_block") or {}
+        model_id = model.get("model_id")
+        if not model_id or model_id != identity.get("id") or "revision" not in identity:
+            raise ValueError(f"incomplete or inconsistent {role} identity")
+        for flag, value in ((role, model_id), (f"{role}-revision", identity["revision"])):
+            if value is None:
+                continue
+            if not isinstance(value, str) or not value.strip() or not value.isprintable() or "```" in value:
+                raise ValueError(f"cannot render --{flag} safely")
+            options.append(f"--{flag}={value}")
+        requested = identity.get("dtype_requested")
+        if requested not in ("auto", "fp32", "fp16", "bf16") or (
+            dtype is not None and requested != dtype
+        ):
+            raise ValueError("missing or inconsistent requested precision")
+        dtype = requested
+    return [*options, f"--surprisal-dtype={dtype}", f"--score-version={mode}"]
+
+
 def render_markdown(envelope: dict[str, Any]) -> str:
     results = envelope["results"]
 
@@ -835,8 +877,8 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     lines.append(f"- **Target TPR (operator-chosen):** {derived.get('target_tpr')}")
     low = derived.get("low")
     high = derived.get("high")
-    lines.append(f"- **Threshold-low** (score below → ai_likely): {f'{low:.4f}' if low is not None else '(unavailable)'}")
-    lines.append(f"- **Threshold-high** (score above → human_likely): {f'{high:.4f}' if high is not None else '(unavailable)'}")
+    lines.append(f"- **Threshold-low** (score below → ai_likely): {low if low is not None else '(unavailable)'}")
+    lines.append(f"- **Threshold-high** (score above → human_likely): {high if high is not None else '(unavailable)'}")
     tpr = derived.get("tpr_at_low")
     fpr = derived.get("fpr_at_low")
     above = derived.get("negatives_above_high")
@@ -853,60 +895,44 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     # language so the markdown can't be skimmed and used as a
     # recommendation when the gates said the calibration isn't
     # defensible.
-    gates_for_replay = results.get("gates", {}) or {}
-    all_gates_pass = all(gates_for_replay.values()) if gates_for_replay else False
-    non_degenerate = (
-        low is not None and high is not None and low < high
-    )
-    can_recommend = (
-        all_gates_pass and non_degenerate
-        and results.get("score_version") != "mixed"
-    )
-
+    gates = results.get("gates") or {}
+    required = {"polarity_correct", "sufficient_positives", "sufficient_negatives", "auc_sufficient"}
+    reasons = sorted(name for name in required.union(gates) if gates.get(name) is not True)
     if low is not None and high is not None:
-        if can_recommend:
+        if not (math.isfinite(low) and math.isfinite(high) and low < high):
+            reasons.append("degenerate threshold layout (need finite low < high)")
+        try:
+            options = _replay_options(results)
+        except ValueError as exc:
+            reasons.append(str(exc))
+        if not reasons:
             lines.append("**To use these thresholds in subsequent audits:**")
             lines.append("")
-            lines.append("```")
-            lines.append(f"python3 binoculars_audit.py TARGET.txt \\")
-            lines.append(f"    --scorer {(results['scorer'] or {}).get('model_id')} \\")
-            lines.append(f"    --observer {(results['observer'] or {}).get('model_id')} \\")
-            lines.append(f"    --threshold-low {low:.4f} \\")
-            lines.append(f"    --threshold-high {high:.4f}")
-            lines.append("```")
-        else:
-            # Provisional / inspection-only block.
-            failed_gates = [
-                name for name, ok in gates_for_replay.items() if not ok
-            ]
-            reasons = list(failed_gates)
-            mixed = results.get("score_version") == "mixed"
-            if mixed:
-                reasons.append("texts scored with different score versions")
-            if not non_degenerate:
-                reasons.append("degenerate threshold layout (low >= high)")
-            reason = ", ".join(reasons)
-            lines.append("**Thresholds — INSPECTION ONLY (do not use):**")
-            lines.append("")
             lines.append(
-                f"The discipline gates failed ({reason}), so these "
-                f"numeric thresholds are not defensible for use in "
-                f"`binoculars_audit.py`. The values below are surfaced "
-                f"for inspection only:"
+                "Run in a POSIX shell. Unpinned models and automatic precision "
+                "still depend on the environment."
             )
             lines.append("")
+            lines.append("```")
+            # '--name=value' also preserves values that begin with a dash.
+            parts = [*options, f"--threshold-low={low}", f"--threshold-high={high}"]
+            lines.append(" \\\n    ".join([
+                "python3 binoculars_audit.py TARGET.txt", *map(shlex.quote, parts),
+            ]))
+            lines.append("```")
+        else:
+            lines.append("**Thresholds — INSPECTION ONLY (do not use):**")
+            lines.append("")
+            lines.append("Replay withheld because of " + ", ".join(reasons) + ".")
+            lines.append("")
             lines.append("```text")
-            lines.append(f"# threshold-low  = {low:.4f}")
-            lines.append(f"# threshold-high = {high:.4f}")
-            lines.append("# DO NOT pass these to binoculars_audit.py;")
-            lines.append("# the calibration corpus is too small / too noisy /")
-            lines.append("# polarity-inverted / overlapping-distribution to")
-            lines.append("# support a defensible operating point.")
+            lines.append(f"# threshold-low  = {low}")
+            lines.append(f"# threshold-high = {high}")
+            lines.append("# DO NOT pass these to binoculars_audit.py.")
             lines.append("```")
         lines.append("")
 
     # Gate verdicts.
-    gates = results.get("gates", {}) or {}
     lines.append("## Discipline gates")
     lines.append("")
     for name, ok in gates.items():
