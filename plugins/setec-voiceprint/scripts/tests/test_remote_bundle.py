@@ -533,6 +533,8 @@ def test_capture_and_compare(tmp_path, fake, tool):
                                       (BIN, ["--scorer", "smollm2_360m", "--observer", "smollm2_360m_instruct"]),
                                       (LAP, ["--pair", "qwen25_0_5b"])])
 def test_cli_pack_and_allowlist(tmp_path, monkeypatch, capsys, tool, flags):
+    # Embedded callers can pass all arguments directly to main.
+    monkeypatch.setattr(sys, "argv", [])
     assert cli.main(["allowlist"]) == 0
     allowed = json.loads(capsys.readouterr().out)
     assert allowed["models"]["openai-community/gpt2"]["license"] == "MIT"
@@ -565,6 +567,8 @@ def test_pack_preview_paths_on_narrow_pipes(tmp_path, case):
 
     args = [sys.executable, "-B", "-S", str(CLI), "pack", source.name, "--dry-run",
             "--provenance", "synthetic", "--tool", LAP, "--pair", "smollm2_360m"]
+    if case == "mapping" and sys.version_info >= (3, 11):
+        args.insert(1, "-P")  # No script directory on the import path.
     if case == "missing-explicit":
         listing = tmp_path / "参照.txt"
         args += ["--protected-list", str(listing)]
@@ -572,10 +576,11 @@ def test_pack_preview_paths_on_narrow_pipes(tmp_path, case):
     # Keep the local git version lookup, but isolate configuration and stdin.
     env = {k: os.environ[k] for k in ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC")
            if k in os.environ}
+    # Off Windows, use UTF-8 for filesystem names independent of locale.
+    # PYTHONIOENCODING still forces the two redirected streams to CP1252.
     env.update(HOME=str(tmp_path), USERPROFILE=str(tmp_path), APPDATA=str(tmp_path),
                LOCALAPPDATA=str(tmp_path), XDG_CONFIG_HOME=str(config),
-               PYTHONUTF8="0", PYTHONIOENCODING="cp1252",
-               LC_ALL="en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8")
+               PYTHONUTF8="0" if os.name == "nt" else "1", PYTHONIOENCODING="cp1252")
 
     def contents():
         return {p: p.read_bytes() if p.is_file() else None for p in tmp_path.rglob("*")}
