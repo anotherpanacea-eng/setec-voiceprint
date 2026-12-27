@@ -800,12 +800,20 @@ def disposable_import(tmp_path):
     tool = tmp_path / "a" / "b" / "c" / "d" / "mage_to_manifest.py"
     tool.parent.mkdir(parents=True)
     tool.write_bytes((CALIB_DIR / tool.name).read_bytes())
+    # Restrict imports to the disposable script tree and standard library.
+    for name in ("setec/__init__.py", "setec/core/__init__.py", "setec/core/script_console.py"):
+        target = tool.parent.parent / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
 
     def invoke(*args, private=False, ascii_output=False):
         flags = ["-I"]
         if ascii_output:
+            # Force a real reporting failure even when the CLI configures UTF-8.
+            # A strict codec writer over the binary buffer cannot be reconfigured.
             flags.extend(["-c", (
-                "import runpy,sys;sys.stdout.reconfigure(encoding='ascii',errors='strict');"
+                "import codecs,runpy,sys;"
+                "sys.stdout=codecs.getwriter('ascii')(sys.stdout.buffer,errors='strict');"
                 "sys.argv.pop(0);runpy.run_path(sys.argv[0],run_name='__main__')"
             )])
         result = subprocess.run(
@@ -850,7 +858,8 @@ def test_reporting_failure_after_publication(disposable_import):
     _one_csv(data / "test.csv")
     out = data / "\u4f8b" / "rows.jsonl"
     result = run("--manifest", out, "--text-dir", out.parent / "text", ascii_output=True)
-    assert result.returncode != 0
+    assert result.returncode == 1
+    assert "UnicodeEncodeError" in result.stderr
     assert len(_check_import(out)) == 1
     assert "Manifest published" in result.stderr
     assert "No manifest published" not in result.stderr
