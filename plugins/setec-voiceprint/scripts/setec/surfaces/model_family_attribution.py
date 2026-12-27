@@ -80,14 +80,29 @@ RESERVED_HUMAN_LABELS = frozenset({
     "human", "humans", "human_writers", "human-writers", "humanwritten", "human_written",
     "human-written", "people", "person", "organic", "non_ai", "non-ai", "nonai", "not_ai", "not-ai",
 })
+# A label made only of a human word and words that add nothing to it is the human class too:
+# `human_authors`, `human text`. One other word makes it a different family (`gpt_humanlike`).
+_HUMAN_WORDS = frozenset({"human", "humans", "people", "person", "organic", "humanwritten"})
+_FILLER_WORDS = frozenset({
+    "author", "authors", "authored", "writer", "writers", "written", "writing", "text", "texts",
+    "prose", "corpus", "baseline", "reference", "references", "class", "group", "only", "real",
+    "by", "the", "a", "v",
+})
 
 
 def _is_human_label(family: str) -> bool:
     """True when `family` names the reserved human class. Casefolded + stripped + inner whitespace/hyphen
-    collapsed, then matched against RESERVED_HUMAN_LABELS, so neither case (`Human`) nor a near-synonym
-    (`humans`, `human_writers`, `people`) can route a 'reads most like HUMAN' ruling around the gate."""
+    collapsed, then matched against RESERVED_HUMAN_LABELS and the human-word rule above, so neither case
+    (`Human`) nor a near-synonym (`humans`, `human_authors`, `people`) can route a 'reads most like HUMAN'
+    ruling around the gate."""
     norm = "_".join(family.strip().casefold().replace("-", "_").split())
-    return norm in RESERVED_HUMAN_LABELS
+    words = [w.rstrip("0123456789") for w in norm.split("_")]
+    core = [w for w in words if w and w not in _FILLER_WORDS]
+    return (
+        norm in RESERVED_HUMAN_LABELS
+        or "_".join(core) in RESERVED_HUMAN_LABELS
+        or (bool(core) and set(core) <= _HUMAN_WORDS)
+    )
 
 
 # ---- feature extraction (named, model-free) ----------------------------------
@@ -386,9 +401,9 @@ def _claim_license() -> ClaimLicense:
         additional_caveats=[
             "Abstention-first: attribution_available is False by default — it is True only when every "
             "gate (>=2 families, min docs/family, relative-OOD, top-2 margin, human-not-top) passes.",
-            "The relative-OOD gate uses each family's OWN within-scatter, not a fixed floor, so it can "
-            "tell 'true source absent' from 'register mismatch' rather than always picking a nearest "
-            "centroid.",
+            "The relative-OOD gate compares the distance to the top family with that family's OWN "
+            "within-scatter, not a fixed floor. It can say the target is an outlier; it cannot say "
+            "whether the true source is absent or the register is different.",
         ],
         references=[
             "arXiv:2410.16107 (Biber-feature separation of LLM families)",
