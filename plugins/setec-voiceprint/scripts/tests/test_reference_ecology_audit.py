@@ -106,6 +106,12 @@ def test_link_domain_breadth():
     assert r["links"]["distinct_domains"] == 2
 
 
+def test_bare_url_in_parentheses_is_a_link():
+    r = rea.audit_references("a source (https://example.org/a) and [x](https://b.com)")
+    assert r["links"]["bare_urls"] == 1
+    assert r["links"]["total"] == r["links"]["distinct_domains"] == 2
+
+
 def test_www_domain_normalized():
     r = rea.audit_references("a https://www.wired.com/x and https://wired.com/y")
     # www.wired.com and wired.com collapse to one domain

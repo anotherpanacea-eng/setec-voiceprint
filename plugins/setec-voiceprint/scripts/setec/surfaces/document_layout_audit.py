@@ -64,8 +64,9 @@ _OL_ITEM_RE = re.compile(r"^\s*\d+[.)]\s+\S")
 _BLOCKQUOTE_RE = re.compile(r"^\s*>\s?")
 _FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 _HR_RE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
+_SETEXT_RE = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _MD_LINK_RE = re.compile(r"\[[^\]]+\]\([^)]+\)")
-_BARE_URL_RE = re.compile(r"(?<!\()\bhttps?://[^\s)]+")
+_BARE_URL_RE = re.compile(r"(?<!\]\()\bhttps?://[^\s)]+")
 _TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
 
 
@@ -97,8 +98,21 @@ def audit_layout(text: str) -> dict[str, Any]:
 
     section_word_counts: list[int] = []
     current_section_words = 0
+    # Words of the paragraph just above, or None. A row of = or - under a
+    # paragraph is its heading underline, not a thematic break.
+    paragraph_words: int | None = None
+    # A line directly under a list item or quotation belongs to it.
+    in_container = False
+    # The --- that closes front matter is not an underline either.
+    front_matter_end = 0
+    if lines and lines[0].rstrip() == "---":
+        front_matter_end = next(
+            (n for n, ln in enumerate(lines[1:], 1) if ln.rstrip() in ("---", "...")), 0)
 
-    for line in lines:
+    for i, line in enumerate(lines):
+        above, paragraph_words = paragraph_words, None
+        if i <= front_matter_end:
+            above = None
         if _FENCE_RE.match(line):
             if in_fence:
                 fenced_count += 1  # count complete pairs on close
@@ -120,12 +134,24 @@ def audit_layout(text: str) -> dict[str, Any]:
             current_section_words = 0
             heading_levels[len(hm.group(1))] += 1
             prev_list = False
+            in_container = False
             continue
 
-        current_section_words += count_words(line)
+        setext = _SETEXT_RE.match(line)
+        if setext and above is not None:
+            section_word_counts.append(current_section_words - above)
+            current_section_words = 0
+            heading_levels[1 if setext.group(1)[0] == "=" else 2] += 1
+            prev_list = False
+            in_container = False
+            continue
+
+        line_words = count_words(line)
+        current_section_words += line_words
+        is_break = bool(_HR_RE.match(line))
 
         is_list = False
-        um = _UL_ITEM_RE.match(line)
+        um = None if is_break else _UL_ITEM_RE.match(line)
         if um:
             ul_items += 1
             bullet_markers[um.group(1)] += 1
@@ -137,12 +163,17 @@ def audit_layout(text: str) -> dict[str, Any]:
             list_blocks += 1
         prev_list = is_list
 
-        if _BLOCKQUOTE_RE.match(line):
-            blockquote_lines += 1
-        if _HR_RE.match(line):
-            hr_count += 1
-        if _TABLE_ROW_RE.match(line):
-            table_rows += 1
+        is_quote = bool(_BLOCKQUOTE_RE.match(line))
+        is_table = bool(_TABLE_ROW_RE.match(line))
+        blockquote_lines += is_quote
+        hr_count += is_break
+        table_rows += is_table
+        if not line.strip() or is_break or is_table:
+            in_container = False
+        elif is_list or is_quote:
+            in_container = True
+        elif not in_container:
+            paragraph_words = line_words + (above or 0)
 
     section_word_counts.append(current_section_words)
     nonempty_sections = [w for w in section_word_counts if w > 0]

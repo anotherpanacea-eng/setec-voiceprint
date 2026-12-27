@@ -195,14 +195,17 @@ def _load_baseline(baseline_dir: str) -> tuple[list[dict[str, Any]], list[Path]]
 
 def baseline_deviation(target: dict[str, Any],
                        baseline_profiles: list[dict[str, Any]]) -> dict[str, Any]:
-    """Per-metric {draft, baseline_mean, baseline_sd, z}. Descriptive only."""
+    """Per-metric {draft, baseline_mean, baseline_sd, z}. Descriptive only.
+
+    ``z`` is None when the baseline has no spread (one file, or identical
+    values): there is nothing to scale the difference by."""
     out: dict[str, Any] = {}
     for key in METRIC_KEYS:
         vals = [float(p[key]) for p in baseline_profiles]
         mean = statistics.fmean(vals) if vals else 0.0
         sd = statistics.pstdev(vals) if len(vals) > 1 else 0.0
         draft = float(target[key])
-        z = round((draft - mean) / sd, 3) if sd else 0.0
+        z = round((draft - mean) / sd, 3) if sd else None
         out[key] = {
             "draft": round(draft, 3),
             "baseline_mean": round(mean, 3),
@@ -291,9 +294,10 @@ def render_report(payload: dict[str, Any]) -> str:
         lines.append("## Deviation vs. baseline")
         lines.append("")
         for key, dev in r["baseline_deviation"].items():
+            z = "n/a, no baseline spread" if dev["z"] is None else dev["z"]
             lines.append(
                 f"- **{key}:** draft {dev['draft']} vs "
-                f"{dev['baseline_mean']}±{dev['baseline_sd']} (z={dev['z']})"
+                f"{dev['baseline_mean']}±{dev['baseline_sd']} (z={z})"
             )
         lines.append("")
     lines.append(payload["claim_license_rendered"] or "")
