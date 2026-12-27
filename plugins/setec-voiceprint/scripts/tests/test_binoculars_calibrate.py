@@ -1070,7 +1070,17 @@ def test_mage_rejects_invalid_or_contradictory_explicit_label(tmp_path, literal,
     assert "MAGE" in message and "rebuild" in message.lower() and "private-token" not in message
 
 
+def test_loader_keeps_legacy_line_breaks_and_whitespace(tmp_path):
+    manifest = tmp_path / "example.jsonl"
+    manifest.write_bytes('{"item":1}\r\v\f\r{"item":2}\xa0\r\n{"item":3}\n'.encode())
+    assert cal._load_manifest(manifest) == [{"item": 1}, {"item": 2}, {"item": 3}]
+    manifest.write_bytes(b"{}\r\rnull")
+    with pytest.raises(ValueError, match="line 3"):
+        cal._load_manifest(manifest)
+
+
 @pytest.mark.parametrize("row", [
+    pytest.param(b'{"source":"mage","notes":{"label":' + b"1" * 5000 + b'}}', id="huge-label"),
     b'{"source":"mage","source":"other"}', b'{"notes":{"label":1,"label":0}}',
     b'{"source":"mage","ai_status":[]}', b'{"notes":{"label":NaN}}',
     b'{"private-token":', b'null', b'[]', b'# not JSON', b'\xff',
@@ -1137,17 +1147,24 @@ def test_mage_cli_checks_before_scoring_cache_access_and_publication(
     manifest = _make_manifest(tmp_path, rows)
     cache, report, md = (tmp_path / name for name in ("scores.json", "out.json", "out.md"))
     monkeypatch.setattr(cal.bin_audit, "SurprisalBackend", lambda model_id, **kw: StubBackend(model_id))
-    monkeypatch.setattr(cal.bin_audit, "audit", lambda text, **kw: {
-        "perplexity_ratio": 0.4, "score_version": cal.bin_audit.SCORE_VERSION_V1,
-    })
+    scored = []
+
+    def record(text, **kw):
+        scored.append(text)
+        return {"perplexity_ratio": 0.4, "score_version": cal.bin_audit.SCORE_VERSION_V1}
+
+    monkeypatch.setattr(cal.bin_audit, "audit", record)
     args = [str(manifest), "--scores-cache", str(cache), "--out", str(report), "--out-md", str(md)]
     if state in ("partial", "complete"):
         assert cal.main(args) == 0
         capsys.readouterr()
         args.append("--resume")
     if state == "unselected":
-        # Random(42).shuffle([0, 1]) puts the conflicting first row outside the sample.
-        args.extend(["--max-entries", "1", "--max-entries-seed", "42"])
+        sample = ["--max-entries", "1", "--max-entries-seed", "42"]
+        assert cal.main([str(manifest), *sample, "--out", str(report), "--out-md", str(md)]) == 0
+        assert scored == [files[1].read_text(encoding="utf-8")]
+        capsys.readouterr()
+        args.extend(sample)
     rows[0]["notes"]["label"] = 1
     _make_manifest(tmp_path, rows)
     if cache.exists():

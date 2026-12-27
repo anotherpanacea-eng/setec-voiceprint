@@ -368,9 +368,12 @@ def _load_manifest(
     """Read a JSONL path or its exact checkpoint snapshot, checking every row."""
     data = manifest_path if isinstance(manifest_path, bytes) else manifest_path.read_bytes()
     entries: list[dict[str, Any]] = []
-    for lineno, raw in enumerate(io.BytesIO(data), 1):
+    # bytes.splitlines handles CR, CRLF and LF like the original text reader.
+    # Split one LF-delimited chunk at a time to avoid a second full row list.
+    rows = (row for chunk in io.BytesIO(data) for row in chunk.splitlines())
+    for lineno, raw in enumerate(rows, 1):
         try:
-            line = decode_manifest_bytes(raw).strip(" \t\r\n")
+            line = decode_manifest_bytes(raw).strip()
             if not line:
                 continue
             entry = parse_manifest_row(line)
