@@ -31,9 +31,9 @@ B < 0 indicates sub-Poisson regularity (mode collapse). B = 0 is Poisson-like. B
 
 **Why LLMs trip it.** Training rewards fluent middle-length sentences. Most outputs cluster 14-22 words. Decoding heuristics (top-k, nucleus) further compress variance.
 
-**Human reference.** Variance in matched-genre human essays runs 80-200 tokens². Matched RLHF-LLM essays run 15-60 tokens² (Muñoz-Ortiz et al., Cognitive Computation 2024).
+**Human reference.** Working ranges, with no published source on record: 80-200 tokens² for matched-genre human essays and 15-60 tokens² for matched RLHF-LLM essays. Muñoz-Ortiz et al. (Artificial Intelligence Review 2024, §4.1.1) report that sentence lengths vary less in news text from six LLMs (LLaMA, Falcon and Mistral models) than in human news articles. They do not give these ranges.
 
-**Caveat.** Diffusion-based LLMs (LLaDA) produce burstiness much closer to human; this signal is autoregressive-LLM-specific (Tarım & Onan 2025).
+**Caveat.** The evidence on diffusion-based LLMs is mixed. Tarım & Onan (2025) describe LLaDA's burstiness as close to human, but they report lower mean burstiness than human text for both LLaDA and the autoregressive LLaMA, with LLaDA lowest in the generation task (0.184, against 0.334 for human text; Table 2, §5.2). They measure burstiness as σ/μ of sentence lengths, not as B. The paper does not show that this signal is specific to autoregressive models.
 
 **Interpretation.** σ < 8 and B near 0 is heavily smoothed. σ in 8-12 with B slightly positive is moderately smoothed. σ > 12 with B > 0.2 is human territory for most prose registers. Literary fiction often shows σ > 15.
 
@@ -49,7 +49,7 @@ MATTR = (1/(N − w + 1)) · Σ_k V_k / w
 
 where w is window size, V_k is unique types in window k, N is total tokens.
 
-**Why LLMs trip it.** RLHF-trained LLMs at default temperature show constrained diversity; they prefer canonical synonym distributions. Reviriego et al. (ACM TIST 2024) show MATTR rises with sampling temperature, meaning the signal is tunable but predictable at default settings.
+**Why LLMs trip it.** RLHF-trained LLMs at default temperature show constrained diversity; they prefer canonical synonym distributions. Martínez et al. (ACM TIST 2025) tested ChatGPT and found that, across the temperatures that still produced valid text, MATTR rose only slightly with temperature.
 
 **Human reference.** MATTR for fluent native-English fiction at window 50: typically 0.70-0.82. LLM outputs at default temperature: 0.62-0.72.
 
@@ -113,7 +113,7 @@ FKGL_i = 0.39 · (W_i / 1) + 11.8 · (Sy_i / W_i) − 15.59
 
 per sentence, where W_i = words, Sy_i = syllables.
 
-**Why LLMs trip it.** RLHF compresses readability to a Goldilocks zone, typically FKGL 9-13 with std ≈ 1.0. Human writing shows std ≈ 3-4 on matched material; technical paragraphs spike to grade 14, anecdotes drop to grade 6 (Liu et al., medRxiv 2024).
+**Why LLMs trip it.** RLHF compresses readability to a Goldilocks zone, typically FKGL 9-13 with std ≈ 1.0. Human writing shows std ≈ 3-4 on matched material; technical paragraphs spike to grade 14, anecdotes drop to grade 6. These figures were attributed to a 2024 medRxiv preprint by Liu et al. that could not be found, so treat them as unsourced.
 
 **Human reference.** Native fluent prose: FKGL std typically 3-5 across sentences. LLM outputs: typically 0.8-1.5.
 
@@ -194,7 +194,7 @@ MDD(sentence) = (1/(n−1)) · Σ |DD_i|
 
 over n−1 non-root edges. Report MDD per sentence; take SD across sentences.
 
-**Why LLMs trip it.** Liu Haitao (J. Cognitive Science 2008) and Futrell, Mahowald, Gibson (PNAS 2015) established that natural-text MDD is significantly smaller than for random projective linearizations of the same dependency tree (the dependency-distance minimization principle). LLMs do not violate DDM; they cluster MDD in a narrower distribution. Lee et al. (2024) on Wikipedia simplification show human simplification drops MDD by ≈ 0.3 while ChatGPT simplification drops it by ≈ 0.03, a tenfold-smaller effect, consistent with LLMs producing pre-smoothed prose with less optimization headroom.
+**Why LLMs trip it.** Liu Haitao (J. Cognitive Science 2008) and Futrell, Mahowald, Gibson (PNAS 2015) established that natural-text MDD is significantly smaller than for random projective linearizations of the same dependency tree (the dependency-distance minimization principle). That LLMs cluster MDD in a narrower distribution is this layer's working assumption, not a finding of either paper. Lee et al. (2024) compared simplifications of 220 sentences and report a mean MDD of 2.90 for the originals, 2.77 after human simplification and 2.87 after ChatGPT-3.5 simplification. The difference across the three sets was not statistically significant (p = 0.07), and the standard deviations were nearly equal (0.63, 0.60 and 0.62), which gives no sign of a narrower spread.
 
 **Human reference.** Native fluent prose: MDD-SD across sentences typically 0.8-1.4. LLM outputs: typically 0.4-0.7.
 
@@ -263,7 +263,7 @@ If Layer A is clean and Layer B flags fire, the smoothing is below the variance 
 
 **ESL writing.** Lower lexical diversity, lower MATTR, lower text perplexity, narrower sentence-length variance are typical of fluent non-native English. This places ESL writing in the same low-variance region as LLM output. Do not run this skill on ESL-authored text as if its compressed variance were AI provenance. Pangram's hard-negative mining on ESL corpora handles this for production detection; this skill defers to the writer's judgment about whether ESL conventions explain the signature.
 
-**Diffusion LLMs.** Burstiness signal weakens for diffusion-based models (LLaDA). The other ten signals remain valid.
+**Diffusion LLMs.** Whether these signals hold for diffusion-based models (LLaDA) is not established. Tarım & Onan (2025) tested burstiness, perplexity and type-token ratio, with mixed results (see Signal 1). They did not test most of the other signals here.
 
 **Domain shift.** Baselines built on contemporary literary fiction will mis-calibrate for historical pastiche, experimental prose, or genre-marked work (epistolary, found-document, dialect). When the writer is working in such a register, ask for a custom baseline (their own prior work in the same register).
 
@@ -289,12 +289,12 @@ Layers B and C handle these questions. Layer A's job is to magnitude the smoothi
 - Liu Haitao (2008). Dependency distance as a metric of language comprehension difficulty. *Journal of Cognitive Science* 9(2).
 - Futrell, Mahowald, Gibson (2015). Large-scale evidence of dependency length minimization in 37 languages. *PNAS* 112(33).
 - Tanaka-Ishii and Aihara (2015). Computational constancy measures of texts. *Computational Linguistics* 41(3).
-- Reviriego et al. (2024). Beware of words: Evaluating the lexical diversity of conversational LLMs. *ACM Transactions on Intelligent Systems and Technology*.
-- Muñoz-Ortiz, Gómez-Rodríguez, Vilares (2024). Contrasting linguistic patterns in human and LLM-generated news text. *Cognitive Computation*.
-- Lee et al. (2024). Comparing dependency distance in human and ChatGPT-simplified texts.
-- Liu et al. (2024). Readability variance in GPT-4 lay summaries. medRxiv preprint.
-- Tarım and Onan (2025). Burstiness signal robustness against diffusion LLMs. arXiv 2507.10475.
-- Xu and Zubiaga (2025). RLHF-induced readability mode collapse. arXiv 2503.17965.
+- Martínez, Hernández, Conde, Reviriego, Merino-Gómez (2025). Beware of words: Evaluating the lexical diversity of conversational LLMs using ChatGPT as case study. *ACM Transactions on Intelligent Systems and Technology* 16(6). arXiv 2402.15518.
+- Muñoz-Ortiz, Gómez-Rodríguez, Vilares (2024). Contrasting linguistic patterns in human and LLM-generated news text. *Artificial Intelligence Review* 57(10).
+- Lee, Leroy, Kauchak, Just (2024). Role of dependency distance in text simplification: A human vs ChatGPT simplification comparison. arXiv 2406.17787.
+- Liu et al. (2024). Readability variance in GPT-4 lay summaries. medRxiv preprint. *Not found: no matching record in Crossref or by web search as of December 2026.*
+- Tarım and Onan (2025). Can you detect the difference? arXiv 2507.10475.
+- Xu and Zubiaga (2025). Understanding the effects of RLHF on the quality and detectability of LLM-generated texts. arXiv 2503.17965. (Finds RLHF outputs longer, more repetitive and easier to detect. It does not report a collapse in readability variance.)
 - Sadasivan, Kumar, Balasubramanian, Wang, Feizi (2023). Can AI-generated text be reliably detected? arXiv 2303.11156.
 - Evert et al. (2017). Understanding and explaining Delta measures for authorship attribution. *Digital Scholarship in the Humanities*.
 - Burrows (2002). Delta: A measure of stylistic difference and a guide to likely authorship. *Literary and Linguistic Computing* 17(3).

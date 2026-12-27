@@ -19,10 +19,13 @@ robustness card, or any other SETEC output licenses the claim that:
 - a detector **reliably detects AI** / **reliably separates AI from human**, or
 - any text is **AI-detectable** as a settled property.
 
-The grounding result (arXiv:2303.11156) is that a **determined
-paraphraser/humanizer can collapse any of these signals** — the gap between AI
-and human prose can be driven arbitrarily small, so no detector is reliable
-against an adaptive adversary. SETEC's outputs are therefore **evidence under
+The grounding result (arXiv:2303.11156) has two parts. In its experiments,
+**recursive paraphrasing significantly reduced detection rates** for most of the
+detectors tested, by varying amounts. In its theory (Theorem 1), the distance
+between the AI and human text distributions caps the AUROC of even the best
+possible detector, so detection gets harder as that gap narrows. The paper
+tested related detectors (a green-list watermark, likelihood and log-rank
+thresholds, DetectGPT), not SETEC's own implementations. SETEC's outputs are therefore **evidence under
 stated conditions** (a named corpus, a fixed embedding model, an operator-
 supplied calibration set, an exchangeability assumption), **never a reliability
 claim** about AI/human separability in general.
