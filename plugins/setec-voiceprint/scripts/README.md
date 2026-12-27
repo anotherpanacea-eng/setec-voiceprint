@@ -1881,7 +1881,7 @@ python3 calibration_survey.py \
 
 ## calibrate_thresholds.py
 
-Derive a threshold for one signal at a target false-positive rate from a labeled manifest or a compatible records cache. The survey has additional options, including length stratification. A standalone run on the full manifest can use a different sample.
+Derive a threshold for one signal at a target false-positive rate from a labeled manifest, optionally reusing a compatible records cache. The survey has additional options, including length stratification. A standalone run on the full manifest can use a different sample.
 
 ### Usage
 
