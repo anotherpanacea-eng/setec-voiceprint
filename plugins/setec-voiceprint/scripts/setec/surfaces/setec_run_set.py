@@ -686,6 +686,8 @@ def _stored_for_another_target(
         stored_hash = stored["sha256"]
         if not isinstance(stored_hash, str):
             raise TypeError("sha256 is not text")
+        if not isinstance(stored["baseline"], (dict, type(None))):
+            raise TypeError("baseline is not a record")
     except FileNotFoundError:
         pass
     except (OSError, ValueError, KeyError, TypeError):
@@ -729,14 +731,14 @@ def _set_aside(envelopes_dir: Path, suffix: str, why: str) -> None:
 
 def _baseline_identity(baseline_dir: str | None) -> dict[str, str] | None:
     """Which baseline a run measures against: its folder, and a hash over the
-    names and bytes of every file in it."""
+    names and bytes of the files the members read, which are its own ``.txt`` and
+    ``.md`` files. Nothing in a subfolder counts, such as this run's output."""
     if not baseline_dir:
         return None
     root = Path(baseline_dir)
     digest = hashlib.sha256()
-    for path in sorted(p for p in root.rglob("*") if p.is_file()):
-        name = path.relative_to(root).as_posix()
-        digest.update(json.dumps([name, _sha256_file(path)]).encode("ascii"))
+    for path in sorted([*root.glob("*.txt"), *root.glob("*.md")]):
+        digest.update(json.dumps([path.name, _sha256_file(path)]).encode("ascii"))
     return {"path": str(root.resolve()), "sha256": digest.hexdigest()}
 
 
@@ -1115,7 +1117,13 @@ def run_set(
         return _error(
             f"--baseline-dir not found: {baseline_dir}", "bad_input", EXIT_CONTRACT,
         )
-    baseline = _baseline_identity(baseline_dir)
+    try:
+        baseline = _baseline_identity(baseline_dir)
+    except OSError as exc:
+        return _error(
+            f"--baseline-dir {baseline_dir} cannot be read ({exc})",
+            "bad_input", EXIT_CONTRACT,
+        )
     if resume:
         other = _stored_for_another_target(out_dir, envelopes_dir, target_path)
         if other:
@@ -1131,7 +1139,7 @@ def run_set(
             # Every member the runner executes is given the baseline, so a stored
             # result holds only for the baseline it was measured against.
             stored = json.loads((out_dir / TARGET_RECORD).read_text(encoding="utf-8"))
-            if stored.get("baseline") and not baseline:
+            if stored["baseline"] and not baseline:
                 return _error(
                     f"--out-dir {out_dir} holds results measured against a baseline "
                     f"({stored['baseline'].get('path')}); pass the same "
@@ -1139,7 +1147,7 @@ def run_set(
                     f"directory.",
                     "bad_input", EXIT_CONTRACT,
                 )
-            if stored.get("baseline", "not recorded") != baseline:
+            if stored["baseline"] != baseline:
                 _set_aside(envelopes_dir, "other-baseline",
                            "measured against another baseline")
     envelopes_dir.mkdir(parents=True, exist_ok=True)

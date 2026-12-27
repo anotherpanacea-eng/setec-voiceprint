@@ -946,7 +946,8 @@ class TestResume:
         record = out / "run_target.json"
         stored = out / "envelopes" / "variance_audit.json"
         # A record that cannot be read does not clear the folder.
-        for broken in (record.read_text(encoding="utf-8")[:20], '{"path": "x"}'):
+        for broken in (record.read_text(encoding="utf-8")[:20], '{"path": "x"}',
+                       json.dumps({**json.loads(record.read_text(encoding="utf-8")), "baseline": "damaged"})):
             record.write_text(broken, encoding="utf-8")
             rc, env = _run_json(monkeypatch, manifest, resume)
             assert rc == 3
@@ -986,6 +987,12 @@ class TestResume:
         stored = out / "envelopes" / "voice_distance.json"
         assert stored.with_name("voice_distance.json.other-baseline").is_file()
         assert stored.with_name("voice_distance.json.other-baseline-2").is_file()
+        # Only the texts a member reads count, not this run's output kept beside them.
+        (new / "notes.db").write_text("x", encoding="utf-8")
+        (new / "sub").mkdir()
+        (new / "sub" / "report.md").write_text("x", encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, str(new)])[0] == 0
+        assert len(_calls(scripts, "voice_distance")) == 3
         # A missing or mistyped folder keeps the stored result where it is.
         for wrong in (run[:-1], [*run, str(tmp_path / "typo")]):
             rc, env = _run_json(monkeypatch, manifest, wrong)

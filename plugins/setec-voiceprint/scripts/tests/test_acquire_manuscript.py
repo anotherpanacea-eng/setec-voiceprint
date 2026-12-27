@@ -145,6 +145,14 @@ def _run_xml(text: str) -> str:
      ["Outer.", "Boxed."]),
     ("<w:p><w:r><w:t>line one</w:t><w:br/><w:t>line two</w:t></w:r></w:p>",
      ["line one\nline two"]),
+    # A drawing whose copies hold only a tab.
+    (f"<w:p>{_run_xml('One')}<w:r><x:AlternateContent xmlns:x='urn:mc'><x:Choice><w:tab/></x:Choice>"
+     f"<x:Fallback><w:tab/></x:Fallback></x:AlternateContent></w:r>{_run_xml('Two')}</w:p>",
+     ["One\tTwo"]),
+    # Drawings inside drawings: the time may not double with each level.
+    ("<w:p>" + "<x:AlternateContent xmlns:x='urn:mc'><x:Choice>" * 200 + _run_xml("Deep.")
+     + "</x:Choice><x:Fallback/></x:AlternateContent>" * 200 + "</w:p>",
+     ["Deep."]),
 ])
 def test_docx_text_appears_once_and_keeps_line_breaks(tmp_path, body, expected):
     p = tmp_path / "n.docx"

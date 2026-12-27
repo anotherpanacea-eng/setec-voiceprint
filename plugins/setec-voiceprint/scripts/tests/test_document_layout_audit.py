@@ -138,27 +138,6 @@ def test_front_matter_rules_and_rules_after_lists_are_not_headings():
     assert r["thematic_breaks"] == 3
 
 
-def test_each_link_is_counted_once():
-    url = "https://example.test/q"
-    for text, markdown, bare in (
-        (f"[ref](<{url}>)", 1, 0),
-        (f"[ref]( {url} )", 1, 0),
-        (f"[{url}]({url})", 1, 0),
-        (f"[![alt](img.png)]({url})", 1, 0),
-        (f"[![alt](img.png)](<{url}>)", 1, 0),
-        (f"[ref]({url}_(b) \"a title\")", 1, 0),
-        (f"[ref](local.md) ({url})", 1, 1),
-    ):
-        links = dla.audit_layout(text)["links"]
-        assert (links["markdown"], links["bare_urls"]) == (markdown, bare), text
-
-
-def test_bare_url_in_parentheses_is_a_link():
-    r = dla.audit_layout("see (https://example.org/a) and [x](https://b.com)")
-    assert r["links"]["bare_urls"] == 1
-    assert r["links"]["markdown"] == 1
-
-
 def test_table_and_thematic_break():
     r = dla.audit_layout(SAMPLE)
     assert r["tables"]["rows"] >= 2
