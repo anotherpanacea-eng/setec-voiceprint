@@ -888,8 +888,9 @@ class TestResume:
     def test_resume_of_a_folder_without_a_target_record(
         self, monkeypatch, tmp_path, target,
     ):
-        """Older folders are judged by the runner's own envelopes. An attached
-        idiolect_detector report names a manifest, not the target."""
+        """Older folders are judged by the runner's own envelopes, and those are
+        measured again. An attached idiolect_detector report names a manifest,
+        not the target, and is kept."""
         scripts, manifest = self._setup(tmp_path)
         run = ["--surfaces", "variance_audit", "--out-dir", str(tmp_path / "run")]
         rc, _ = _run_main(monkeypatch, manifest, [*run, "--target", str(target)])
@@ -913,7 +914,47 @@ class TestResume:
             monkeypatch, manifest, [*run, "--target", str(target), "--resume"],
         )
         assert rc == 0
-        assert len(_calls(scripts, "variance_audit")) == 1
+        assert len(_calls(scripts, "variance_audit")) == 2
+        assert stored.with_name("idiolect_detector.json").is_file()
+        # The folder has a record now, so the next resume reuses the result.
+        rc, _ = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(target), "--resume"],
+        )
+        assert rc == 0
+        assert len(_calls(scripts, "variance_audit")) == 2
+
+    def test_same_file_name_in_another_folder_does_not_share_results(
+        self, monkeypatch, tmp_path, target,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        out = tmp_path / "run"
+        run = ["--surfaces", "variance_audit", "--out-dir", str(out)]
+        rc, _ = _run_main(monkeypatch, manifest, [*run, "--target", str(target)])
+        assert rc == 0
+        other = tmp_path / "elsewhere" / target.name
+        other.parent.mkdir()
+        other.write_text("A different text altogether.", encoding="utf-8")
+        resume = [*run, "--target", str(other), "--resume"]
+        record = out / "run_target.json"
+        stored = out / "envelopes" / "variance_audit.json"
+        # A record that cannot be read does not clear the folder.
+        for broken in (record.read_text(encoding="utf-8")[:20], '{"path": "x"}'):
+            record.write_text(broken, encoding="utf-8")
+            rc, env = _run_json(monkeypatch, manifest, resume)
+            assert rc == 3
+            assert "run_target.json cannot be read" in env["reason"]
+            assert record.read_text(encoding="utf-8") == broken
+        record.unlink()
+        # Without a record, a different absolute path is a different target.
+        envelope = json.loads(stored.read_text(encoding="utf-8"))
+        envelope["target"]["path"] = str(target)
+        stored.write_text(json.dumps(envelope), encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, resume)[0] == 3
+        # A relative path cannot tell them apart, so the text is measured again.
+        envelope["target"]["path"] = target.name
+        stored.write_text(json.dumps(envelope), encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, resume)[0] == 0
+        assert len(_calls(scripts, "variance_audit")) == 2
 
     def test_non_empty_out_dir_without_resume_refused(
         self, monkeypatch, tmp_path, target,

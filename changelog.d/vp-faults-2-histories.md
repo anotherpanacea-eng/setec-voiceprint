@@ -16,6 +16,8 @@
   come from `--periods-json`.
 - `setec_run_set --resume` refuses a folder whose stored results are for another
   target, or for the same file before it was edited. It used to report them as
-  readings of the new text.
+  readings of the new text. It also refuses when the folder's record of its
+  target cannot be read. A folder from before that record existed is measured
+  again, and the old results are kept beside the new ones as `.unverified`.
 - `known_editor_profile` states the `--z-threshold` that was used in its license,
   which always said 2.0, and describes when it reports `matches_profile`.

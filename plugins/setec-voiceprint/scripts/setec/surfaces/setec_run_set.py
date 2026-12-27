@@ -669,15 +669,22 @@ def _stored_for_another_target(
 ) -> str | None:
     """Say which other target the stored results belong to, or None.
 
-    The run's own record decides, by content. A folder written before that
-    record existed is judged by the target paths in the envelopes the runner
-    made; attached ones may name a manifest or a bare text id instead."""
+    The run's own record decides, by content; one that cannot be read cannot
+    clear the folder. A folder written before that record existed is judged by
+    the target paths in the envelopes the runner made; attached ones may name a
+    manifest or a bare text id instead."""
     try:
         stored = json.loads((out_dir / TARGET_RECORD).read_text(encoding="utf-8"))
-        same = stored["sha256"] == _sha256_file(target_path)
-        return None if same else f"{stored.get('path')} as it was then"
-    except (OSError, ValueError, KeyError, TypeError):
+        stored_hash = stored["sha256"]
+        if not isinstance(stored_hash, str):
+            raise TypeError("sha256 is not text")
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"unknown: {TARGET_RECORD} cannot be read"
+    else:
+        same = stored_hash == _sha256_file(target_path)
+        return None if same else f"{stored.get('path')} as it was then"
     for path in sorted(envelopes_dir.glob("*.json")):
         if path.stem in ATTACH_ONLY:
             continue
@@ -685,9 +692,26 @@ def _stored_for_another_target(
             stored_path = json.loads(path.read_text(encoding="utf-8"))["target"]["path"]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        if stored_path and Path(stored_path).name != target_path.name:
+        if not stored_path:
+            continue
+        recorded = Path(stored_path)
+        if recorded.name != target_path.name or (
+            recorded.is_absolute() and recorded.resolve() != target_path.resolve()
+        ):
             return str(stored_path)
     return None
+
+
+def _set_aside_unverifiable(out_dir: Path, envelopes_dir: Path) -> None:
+    """Without a target record, a path that matches does not show that the text
+    is the same. Move the runner's own envelopes out of the way, so that every
+    member is measured again before this run records which text it read."""
+    if (out_dir / TARGET_RECORD).exists():
+        return
+    for path in sorted(envelopes_dir.glob("*.json")):
+        if path.stem not in ATTACH_ONLY:
+            path.replace(path.with_name(path.name + ".unverified"))
+            _progress(f"{path.stem}: stored result set aside (no record of its text)")
 
 
 def _try_resume(
@@ -1071,6 +1095,7 @@ def run_set(
                 f"a fresh directory.",
                 "bad_input", EXIT_CONTRACT,
             )
+        _set_aside_unverifiable(out_dir, envelopes_dir)
     envelopes_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / TARGET_RECORD).write_text(
         json.dumps(
