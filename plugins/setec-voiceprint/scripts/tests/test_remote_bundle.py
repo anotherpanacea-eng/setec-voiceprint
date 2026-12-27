@@ -4,6 +4,7 @@ import builtins
 import importlib.util
 import json
 import math
+import os
 import tempfile
 import re
 import socket
@@ -548,6 +549,55 @@ def test_cli_pack_and_allowlist(tmp_path, monkeypatch, capsys, tool, flags):
         cli.main(["import", "missing.zip"])
     if tool == SUR:
         assert cli.main(args + ["--model", "openai-community/gpt2"]) != 0
+
+
+@pytest.mark.parametrize("case", ["missing-default", "mapping", "missing-explicit", "protected"])
+def test_pack_preview_paths_on_narrow_pipes(tmp_path, case):
+    # The first two cases hit different prints. The default warning comes
+    # before the input mapping, so an empty list isolates the second one.
+    config = tmp_path / ("設定" if case == "missing-default" else "config")
+    listing = config / "setec-voiceprint" / "protected-folders.txt"
+    source = tmp_path / ("試験.txt" if case in ("mapping", "protected") else "sample.txt")
+    source.write_bytes(b"One two\n")
+    if case in ("mapping", "protected"):
+        listing.parent.mkdir(parents=True)
+        listing.write_text(str(tmp_path) if case == "protected" else "", encoding="utf-8")
+
+    args = [sys.executable, "-B", "-S", str(CLI), "pack", source.name, "--dry-run",
+            "--provenance", "synthetic", "--tool", LAP, "--pair", "smollm2_360m"]
+    if case == "missing-explicit":
+        listing = tmp_path / "参照.txt"
+        args += ["--protected-list", str(listing)]
+
+    # Keep the local git version lookup, but isolate configuration and stdin.
+    env = {k: os.environ[k] for k in ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC")
+           if k in os.environ}
+    env.update(HOME=str(tmp_path), USERPROFILE=str(tmp_path), APPDATA=str(tmp_path),
+               LOCALAPPDATA=str(tmp_path), XDG_CONFIG_HOME=str(config),
+               PYTHONUTF8="0", PYTHONIOENCODING="cp1252",
+               LC_ALL="en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8")
+
+    def contents():
+        return {p: p.read_bytes() if p.is_file() else None for p in tmp_path.rglob("*")}
+
+    before = contents()
+    proc = subprocess.run(args, cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
+                          capture_output=True, timeout=30)
+    assert contents() == before
+    output, error = proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8")
+    assert "Traceback" not in error and "UnicodeEncodeError" not in error
+    if case in ("missing-explicit", "protected"):
+        assert proc.returncode == 1
+        assert "input-001.txt" not in output
+        if case == "missing-explicit":
+            assert f"Protected-folder list not found at {listing}" in error
+        else:
+            assert f"Refusing protected input {source.resolve()}" in error
+    else:
+        assert proc.returncode == 0, error
+        assert f"{str(source.resolve())!r} -> input-001.txt" in output
+        if case == "missing-default":
+            assert f"no protected-folder list found at {listing}" in output
 
 
 def test_cli_file_operations_hermetic(tmp_path, fake, monkeypatch):
