@@ -126,7 +126,7 @@ def audit_layout(text: str) -> dict[str, Any]:
 
         # Links counted on every non-code line (incl. headings/lists).
         md_links += len(_MD_LINK_RE.findall(line))
-        bare_urls += len(_BARE_URL_RE.findall(line))
+        bare_urls += len(_BARE_URL_RE.findall(_MD_LINK_RE.sub(" ", line)))
 
         hm = _ATX_HEADING_RE.match(line)
         if hm:

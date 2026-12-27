@@ -106,6 +106,19 @@ def test_link_domain_breadth():
     assert r["links"]["distinct_domains"] == 2
 
 
+def test_each_link_is_counted_once():
+    url = "https://example.test/q"
+    for text, markdown, bare in (
+        (f"[ref](<{url}>)", 1, 0),
+        (f"[ref]( {url} )", 1, 0),
+        (f"[{url}]({url})", 1, 0),
+        (f"[![alt](img.png)]({url})", 1, 0),
+        (f"[ref](local.md) ({url})", 1, 1),
+    ):
+        links = rea.audit_references(text)["links"]
+        assert (links["markdown"], links["bare_urls"]) == (markdown, bare), text
+
+
 def test_bare_url_in_parentheses_is_a_link():
     r = rea.audit_references("a source (https://example.org/a) and [x](https://b.com)")
     assert r["links"]["bare_urls"] == 1

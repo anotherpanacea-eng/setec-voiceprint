@@ -105,7 +105,7 @@ def audit_references(text: str) -> dict[str, Any]:
     blockquote_lines = len(_BLOCKQUOTE_RE.findall(text))
 
     md_links = len(_MD_LINK_RE.findall(text))
-    bare_urls = len(_BARE_URL_RE.findall(text))
+    bare_urls = len(_BARE_URL_RE.findall(_MD_LINK_RE.sub(" ", text)))
     link_total = md_links + bare_urls
     domains = Counter(
         _norm_domain(m.group(1)) for m in _NETLOC_RE.finditer(text)
