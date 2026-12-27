@@ -36,6 +36,7 @@ import os
 import random
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -187,6 +188,8 @@ def _derive_thresholds(
             "fpr_target": fpr_target,
             "target_tpr": target_tpr,
             "tpr_at_low": None,
+            "fpr_at_low": None,
+            "negatives_above_high": None,
             "fpr_at_high": None,
             "indeterminate_rate": None,
         }
@@ -210,9 +213,12 @@ def _derive_thresholds(
     # (We don't clamp here — let the caller surface the gate failure
     # via the indeterminate_rate metric.)
 
-    # Diagnostic metrics: TPR at threshold_low, FPR at threshold_high.
+    # Diagnostic metrics. Scores below threshold_low read as AI, so the
+    # false-positive rate is the share of negatives below it. Negatives above
+    # threshold_high read as human_likely, which is correct.
     tpr_at_low = sum(1 for p in pos if p < threshold_low) / len(pos)
-    fpr_at_high = sum(1 for n in neg if n > threshold_high) / len(neg)
+    fpr_at_low = sum(1 for n in neg if n < threshold_low) / len(neg)
+    negatives_above_high = sum(1 for n in neg if n > threshold_high) / len(neg)
 
     # Indeterminate rate: fraction of ALL labelled entries between
     # threshold_low and threshold_high.
@@ -232,7 +238,11 @@ def _derive_thresholds(
         "fpr_target": fpr_target,
         "target_tpr": target_tpr,
         "tpr_at_low": tpr_at_low,
-        "fpr_at_high": fpr_at_high,
+        "fpr_at_low": fpr_at_low,
+        "negatives_above_high": negatives_above_high,
+        # Old name of negatives_above_high, kept for readers of earlier
+        # reports. It is not a false-positive rate.
+        "fpr_at_high": negatives_above_high,
         "indeterminate_rate": indeterminate_rate,
     }
 
@@ -694,6 +704,15 @@ def calibrate(
         caveats.append(f"skipped_missing_path:{n_skipped_missing_path}")
     if n_skipped_score_failed:
         caveats.append(f"skipped_score_failed:{n_skipped_score_failed}")
+    versions = Counter(str(e["score_version"]) for e in per_entry)
+    if len(versions) > 1:
+        resolved_score_version = "mixed"
+        counts = ", ".join(f"{v} x{n}" for v, n in sorted(versions.items()))
+        caveats.append(
+            f"mixed_score_versions: {counts}. The versions are on different "
+            "scales, so the thresholds and AUC computed over all of them are "
+            "not usable"
+        )
 
     return {
         "scorer": {
@@ -819,10 +838,12 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     lines.append(f"- **Threshold-low** (score below → ai_likely): {f'{low:.4f}' if low is not None else '(unavailable)'}")
     lines.append(f"- **Threshold-high** (score above → human_likely): {f'{high:.4f}' if high is not None else '(unavailable)'}")
     tpr = derived.get("tpr_at_low")
-    fpr = derived.get("fpr_at_high")
+    fpr = derived.get("fpr_at_low")
+    above = derived.get("negatives_above_high")
     ind = derived.get("indeterminate_rate")
     lines.append(f"- **TPR at threshold-low:** {f'{tpr:.3f}' if tpr is not None else '(unavailable)'}")
-    lines.append(f"- **FPR at threshold-high:** {f'{fpr:.3f}' if fpr is not None else '(unavailable)'}")
+    lines.append(f"- **FPR at threshold-low:** {f'{fpr:.3f}' if fpr is not None else '(unavailable)'}")
+    lines.append(f"- **Negatives above threshold-high** (read as human_likely): {f'{above:.3f}' if above is not None else '(unavailable)'}")
     lines.append(f"- **Indeterminate rate:** {f'{ind:.3f}' if ind is not None else '(unavailable)'}")
     lines.append("")
     # Per PR #115 review fix: only render the copy-pasteable
@@ -837,7 +858,10 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     non_degenerate = (
         low is not None and high is not None and low < high
     )
-    can_recommend = all_gates_pass and non_degenerate
+    can_recommend = (
+        all_gates_pass and non_degenerate
+        and results.get("score_version") != "mixed"
+    )
 
     if low is not None and high is not None:
         if can_recommend:
@@ -855,11 +879,13 @@ def render_markdown(envelope: dict[str, Any]) -> str:
             failed_gates = [
                 name for name, ok in gates_for_replay.items() if not ok
             ]
-            reason = (
-                ", ".join(failed_gates)
-                if failed_gates
-                else "degenerate threshold layout (low >= high)"
-            )
+            reasons = list(failed_gates)
+            mixed = results.get("score_version") == "mixed"
+            if mixed:
+                reasons.append("texts scored with different score versions")
+            if not non_degenerate:
+                reasons.append("degenerate threshold layout (low >= high)")
+            reason = ", ".join(reasons)
             lines.append("**Thresholds — INSPECTION ONLY (do not use):**")
             lines.append("")
             lines.append(

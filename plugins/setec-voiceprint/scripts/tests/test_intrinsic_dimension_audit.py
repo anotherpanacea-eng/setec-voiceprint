@@ -148,3 +148,20 @@ def test_envelope_shape():
     md = ida.render_markdown(envelope)
     assert "Intrinsic-Dimension Audit" in md
     assert "PHD" in md
+
+
+def test_word_units_are_flagged():
+    """A run-on text passes the point floor with one point per word."""
+    run_on = " ".join(f"word{i}" for i in range(ida.MIN_STABLE_POINTS + 40))
+    flag = "word_units_not_sentences_phd_not_comparable"
+    results = ida.audit(run_on, embed=_stub_embed(), embedding_model_id="stub/x")
+    assert flag in results["caveats"]
+    results = ida.audit(_make_text(12), embed=_stub_embed(), embedding_model_id="stub/x")
+    assert flag not in results["caveats"]
+
+
+def test_short_text_fit_names_the_dimension_its_slope_gives():
+    results = ida.audit(_make_text(40), embed=_stub_embed(), embedding_model_id="stub/x")
+    fit = results["fit"]
+    assert fit["phd_stability"]["first_fit_phd"] == pytest.approx(1 / (1 - fit["slope"]))
+    assert "median" in results["method"]["fit"]

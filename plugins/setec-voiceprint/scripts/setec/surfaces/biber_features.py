@@ -281,6 +281,14 @@ def run_biber_panel(
             f"target has only {n_words} words (< 150); Biber rates may be unstable at this length"
         ]
 
+    n_cut = getattr(biber_tagger, "truncated_chunks", 0) if detail else 0
+    if n_cut:
+        warnings = (warnings or []) + [
+            f"{n_cut} of {detail['n_chunks']} chunk(s) were longer than the "
+            f"{NEUROBIBER_MAX_TOKENS} tokens the model reads, and their ends were not tagged; "
+            "pass a smaller --chunk-words (about 350 for English prose) to tag the whole text"
+        ]
+
     result: dict[str, Any] = {
         "biber_panel": {
             "n_features": len(BIBER_FEATURE_SCHEMA),
@@ -386,6 +394,8 @@ class _NeurobiberTagger:
             )
         self._chunk_words = max(1, int(chunk_words))
         self._batch_size = batch_size
+        # Chunks of the last text that were longer than the model reads.
+        self.truncated_chunks = 0
 
     def detail(self, text: str) -> tuple[dict[str, float], dict[str, float], int]:
         torch = self._torch
@@ -395,6 +405,8 @@ class _NeurobiberTagger:
         if not chunks:
             zeros = {fid: 0.0 for fid in self._ids}
             return zeros, dict(zeros), 0
+        self.truncated_chunks = sum(
+            len(ids) > NEUROBIBER_MAX_TOKENS for ids in self._tok(chunks, verbose=False)["input_ids"])
         probs = []
         with torch.no_grad():
             for i in range(0, len(chunks), self._batch_size):

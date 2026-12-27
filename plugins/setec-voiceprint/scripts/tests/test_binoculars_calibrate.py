@@ -115,6 +115,43 @@ def test_derive_thresholds_diagnostic_metrics_computed():
     assert derived["indeterminate_rate"] is not None
 
 
+def test_false_positive_rate_is_the_share_of_negatives_read_as_ai():
+    pos = [(0.1 * i, 1) for i in range(10)]
+    neg = [(1.0 + 0.1 * i, 0) for i in range(10)]
+    derived = cal._derive_thresholds(pos + neg, fpr_target=0.2, target_tpr=0.9)
+    assert derived["fpr_at_low"] == 0.2
+    assert derived["negatives_above_high"] == 1.0
+
+
+def test_calibrate_flags_scores_from_two_versions(tmp_path):
+    files = _make_text_files(tmp_path, 80)
+    manifest = _make_manifest(tmp_path, [
+        {"path": str(f), "ai_status": "ai_generated" if i % 2 else "pre_ai_human"}
+        for i, f in enumerate(files)
+    ])
+    calls = []
+
+    def audit_fn(text, scorer, observer, score_version):
+        calls.append(text)
+        n = len(calls)
+        # Overlapping scores, so the two thresholds are in a usable order.
+        return {"perplexity_ratio": n / 80 if n % 2 == 0 else 0.05 if n == 1 else 0.9 + n / 80,
+                "score_version": "v1" if n <= 10 else "v2"}
+
+    results = cal.calibrate(
+        manifest_path=manifest, scorer=StubBackend("s"), observer=StubBackend("o"),
+        positive_statuses={"ai_generated"}, negative_statuses={"pre_ai_human"},
+        audit_fn=audit_fn,
+    )
+    assert results["score_version"] == "mixed"
+    assert any("v1 x10, v2 x70" in c for c in results["caveats"])
+    report = cal.render_markdown(cal.compose_envelope(manifest_path=manifest, results=results))
+    assert results["derived_thresholds"]["low"] < results["derived_thresholds"]["high"]
+    assert all(results["gates"].values())
+    assert "To use these thresholds" not in report
+    assert "different score versions" in report and "degenerate threshold layout" not in report
+
+
 def test_derive_thresholds_no_positives_returns_none():
     derived = cal._derive_thresholds([(1.0, 0)] * 30, fpr_target=0.01, target_tpr=0.5)
     assert derived["low"] is None
