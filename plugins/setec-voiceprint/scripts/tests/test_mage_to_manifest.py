@@ -1186,6 +1186,29 @@ def test_limit_verifies_but_does_not_parse_later_parquet(disposable_import):
     _refuses_snapshot(data, run, "--limit", "1")
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_unverified_cache_links_remain_usable(disposable_import, tmp_path, legacy):
+    data, run = disposable_import
+    cache = tmp_path / "cache"
+    _one_csv(cache / "blob")
+    _one_csv(cache / "train.csv")
+    try:
+        (data / "test.csv").symlink_to(cache / "blob")
+        (data / "other").symlink_to(cache, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    if legacy:
+        (data / ".fetch_record.json").write_text(json.dumps({
+            "repo_id": "yaful/MAGE", "revision": _REVISION,
+        }), encoding="utf-8")
+
+    result = run()
+    assert result.returncode == 0 and "unverified" in result.stderr.lower()
+    row, = _check_import(data / "manifest.jsonl")
+    assert row["notes"]["source_file"] == "test.csv"
+    assert row["notes"]["hf_revision"] == "unknown"
+
+
 @pytest.mark.parametrize("redirect", ["record", "file", "folder"])
 def test_redirect_cannot_supply_a_matching_snapshot(disposable_import, tmp_path, redirect):
     data, run = disposable_import

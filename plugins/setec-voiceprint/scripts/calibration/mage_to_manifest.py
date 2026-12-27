@@ -61,7 +61,8 @@ When a fetch inventory is present, every CSV and parquet file under the
 source directory must match it, even for --limit. Allow temporary space
 for the largest input file. A recorded revision means the input bytes
 match the local declaration. It does not authenticate the declaration
-or the license. Older exports and ad hoc files are imported with an
+or the license. The record must be a regular file. Older exports and
+ad hoc files, including cached file symlinks, are imported with an
 unknown revision. A malformed or incomplete record stops the import.
 
 Usage:
@@ -176,9 +177,14 @@ class _SnapshotError(ValueError):
     """A local receipt cannot account for the inputs. Never echo its fields."""
 
 
-def _source_files(root: Path) -> list[Path]:
-    # rglob can silently omit an unreadable subtree. Never follow a redirect
-    # to add data from outside the selected snapshot.
+def _source_files(root: Path, inventory: dict[str, dict]) -> list[Path]:
+    if not inventory:
+        # Preserve the older discovery rules, including file symlinks into
+        # a local cache. Never attribute a revision to these inputs.
+        return sorted([*root.rglob("*.csv"), *root.rglob("*.parquet")])
+
+    # rglob can silently omit an unreadable subtree. Do not follow any
+    # redirect while matching a declared inventory.
     def failed(error: OSError) -> None:
         raise error
 
@@ -195,6 +201,8 @@ def _source_files(root: Path) -> list[Path]:
                 if not stat.S_ISREG(path.lstat().st_mode):
                     raise _SnapshotError
                 files.append(path)
+    if {p.relative_to(root).as_posix() for p in files} != inventory.keys():
+        raise _SnapshotError
     return sorted(files)
 
 
@@ -209,9 +217,7 @@ def _invalid_number(_: str) -> None:
     raise _SnapshotError
 
 
-def _load_revision_record(
-    source_dir: Path, paths: list[Path],
-) -> tuple[str, dict[Path, dict]]:
+def _load_revision_record(source_dir: Path) -> tuple[str, dict[str, dict]]:
     """Return only claims backed by a complete local inventory, never a Hub attestation."""
     record = source_dir / ".fetch_record.json"
     try:
@@ -235,15 +241,14 @@ def _load_revision_record(
         return "unknown", {}
 
     names, inventory = data.get("files"), data.get("inventory")
-    actual = {path.relative_to(source_dir).as_posix(): path for path in paths}
     if (not re.fullmatch("[0-9a-f]{40}", revision)
             or not isinstance(names, list) or not all(isinstance(n, str) for n in names)
             or len(names) != len({n.casefold() for n in names})
             or not isinstance(inventory, dict) or not inventory
-            or set(names) != inventory.keys() or inventory.keys() != actual.keys()
+            or set(names) != inventory.keys()
             or not all(isinstance(v, dict) for v in inventory.values())):
         raise _SnapshotError
-    return revision, {path: inventory[name] for name, path in actual.items()}
+    return revision, inventory
 
 
 def _verify(source: Path, identity: dict, copy: BinaryIO | None = None) -> None:
@@ -482,7 +487,8 @@ def _convert(args: argparse.Namespace, state: _Publication) -> int:
         args, "no_paraphrase_detection", False,
     )
 
-    source_files = _source_files(source_dir)
+    revision, inventory = _load_revision_record(source_dir)
+    source_files = _source_files(source_dir, inventory)
     if not source_files:
         sys.stderr.write(
             f"No .csv or .parquet files under {source_dir}. Run "
@@ -520,7 +526,6 @@ def _convert(args: argparse.Namespace, state: _Publication) -> int:
                 )
                 return 2
 
-    revision, inventory = _load_revision_record(source_dir, source_files)
     if not inventory:
         sys.stderr.write(
             "Warning: unverified MAGE input (no fetch inventory). "
@@ -535,13 +540,14 @@ def _convert(args: argparse.Namespace, state: _Publication) -> int:
     with ExitStack() as stack:
         fh_out = None
         for source_file in source_files:
+            name = source_file.relative_to(source_dir).as_posix()
+            identity = inventory[name] if inventory else None
             if args.limit and n_written >= args.limit:
-                if not inventory:
+                if identity is None:
                     break
-                _verify(source_file, inventory[source_file])
+                _verify(source_file, identity)
                 continue
             split = _split_for_source_file(source_file.name)
-            identity = inventory[source_file] if inventory else None
             rows = stack.enter_context(closing(_checked_rows(source_file, identity)))
             for row_index, row in enumerate(rows):
                 text = row.get("text")
