@@ -1,3 +1,3 @@
 # Which chapters differ from the writer’s baseline?
 
-Check the chapter labels first. By default only headings like `# Chapter 3` start a new chapter. Anything else, including “Chapter One”, comes through as one unit called “Whole text” and cannot reveal chapter-to-chapter movement. Use `--chapter-pattern` or `--chapter-dir` to split it.
+Check the chapter labels first. By default only headings like `# Chapter 3` start a new chapter. If no heading matches, the draft comes through as one unit called “Whole text” and cannot reveal chapter-to-chapter movement. If only some match, the audit silently leaves out everything before the first match, and a heading it does not recognize, such as “Chapter One”, is folded into the chapter above it. Compare the labels with your contents list, especially when heading styles change partway. Use `--chapter-pattern` or `--chapter-dir` to split it.
