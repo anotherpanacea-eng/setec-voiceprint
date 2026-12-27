@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import os
@@ -39,11 +40,14 @@ import shlex
 import sys
 import time
 from collections import Counter
+from collections.abc import Collection
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_output  # type: ignore
+from setec.core.manifest_core import ManifestParseError, decode_manifest_bytes, parse_manifest_row
 from surprisal_backend import VALID_DTYPES  # type: ignore
 
 import binoculars_audit as bin_audit  # type: ignore
@@ -318,21 +322,66 @@ def _build_caveats(
 # ============================================================
 
 
-def _load_manifest(manifest_path: Path) -> list[dict[str, Any]]:
-    """Load a JSONL manifest. Skips empty lines and rejects malformed
-    JSON with a clear error naming the offending line."""
+def _check_mage_label(
+    entry: dict[str, Any], line: str, lineno: int,
+    positive: Collection[str], negative: Collection[str],
+) -> None:
+    """Check explicit upstream evidence, including the operator's own class map."""
+    source = entry.get("source")
+    notes = entry.get("notes")
+    if not (isinstance(source, str) and source.strip().lower() == "mage"
+            and isinstance(notes, dict) and "label" in notes):
+        return
+
+    # https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md
+    label = notes["label"]
+    if isinstance(label, str):
+        digit = label.strip()
+        label = int(digit) if digit in ("0", "1") else None
+    elif isinstance(label, float):
+        # The strict parser has already ruled out duplicate keys. Recheck a
+        # floating-point label exactly, since e.g. 1e-400 rounds to 0.0.
+        try:
+            label = json.loads(line, parse_float=Decimal)["notes"]["label"]
+        except InvalidOperation:
+            label = None
+    guidance = "Check the source and rebuild the manifest with 0 for machine and 1 for human."
+    if type(label) not in (int, Decimal) or label not in (0, 1):
+        raise ValueError(f"manifest line {lineno}: invalid MAGE label. {guidance}")
+
+    status = entry.get("ai_status")
+    # Check both sets independently. A status in both cannot be consistent
+    # with either source label, even though the scorer checks positives first.
+    machine = status in ("ai_generated", "ai_generated_from_outline", "ai_edited") or status in positive
+    human = status in ("pre_ai_human", "human") or status in negative
+    if (label == 1 and machine) or (label == 0 and human):
+        raise ValueError(
+            f"manifest line {lineno}: MAGE label conflicts with ai_status or its class. {guidance}"
+        )
+
+
+def _load_manifest(
+    manifest_path: Path | bytes, *,
+    positive_statuses: Collection[str] = DEFAULT_POSITIVE_STATUSES,
+    negative_statuses: Collection[str] = DEFAULT_NEGATIVE_STATUSES,
+) -> list[dict[str, Any]]:
+    """Read a JSONL path or its exact checkpoint snapshot, checking every row."""
+    data = manifest_path if isinstance(manifest_path, bytes) else manifest_path.read_bytes()
     entries: list[dict[str, Any]] = []
-    with manifest_path.open(encoding="utf-8") as f:
-        for i, line in enumerate(f, 1):
-            stripped = line.strip()
-            if not stripped:
+    for lineno, raw in enumerate(io.BytesIO(data), 1):
+        try:
+            line = decode_manifest_bytes(raw).strip(" \t\r\n")
+            if not line:
                 continue
-            try:
-                entries.append(json.loads(stripped))
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"manifest line {i}: malformed JSON: {exc}"
-                ) from exc
+            entry = parse_manifest_row(line)
+        except ManifestParseError:
+            raise ValueError(f"manifest line {lineno}: malformed JSON or invalid UTF-8") from None
+        if not isinstance(entry, dict):
+            raise ValueError(f"manifest line {lineno}: expected a JSON object")
+        if isinstance(entry.get("ai_status"), (dict, list)):
+            raise ValueError(f"manifest line {lineno}: invalid ai_status")
+        _check_mage_label(entry, line, lineno, positive_statuses, negative_statuses)
+        entries.append(entry)
     return entries
 
 
@@ -537,8 +586,12 @@ def calibrate(
             "no negative class for the FPR-target computation)."
         )
 
-    entries = _load_manifest(manifest_path)
-    manifest_sha256 = _sha256_bytes(manifest_path.read_bytes())
+    manifest_bytes = manifest_path.read_bytes()
+    entries = _load_manifest(
+        manifest_bytes, positive_statuses=positive_statuses, negative_statuses=negative_statuses,
+    )
+    manifest_sha256 = _sha256_bytes(manifest_bytes)
+    del manifest_bytes
 
     if max_entries is not None and len(entries) > max_entries:
         rng = random.Random(max_entries_seed)

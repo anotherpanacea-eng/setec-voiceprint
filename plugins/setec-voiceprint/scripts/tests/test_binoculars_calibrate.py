@@ -1052,6 +1052,150 @@ def _calibrate(manifest, audit_fn, **kw):
     )
 
 
+@pytest.mark.parametrize("literal,status", [
+    ("1", "ai_generated"), ('" 1 "', "ai_generated_from_outline"), ("1.0", "ai_edited"),
+    ("0", "pre_ai_human"), ('" 0 "', "human"),
+    ("true", "unknown"), ("false", "unknown"), ("null", "unknown"),
+    ("-1", "unknown"), ("1.5", "unknown"), ('"01"', "unknown"), ('"1.0"', "unknown"),
+    ('"private-token"', "unknown"), ("[]", "unknown"), ("{}", "unknown"),
+    ("1e-400", "unknown"), ("1.00000000000000001", "unknown"),
+])
+def test_mage_rejects_invalid_or_contradictory_explicit_label(tmp_path, literal, status):
+    manifest = tmp_path / "test.jsonl"
+    row = '{"source":" MaGe ","ai_status":"%s","notes":{"label":%s}}' % (status, literal)
+    manifest.write_bytes(b"{}\r\n\r\n" + row.encode())
+    with pytest.raises(ValueError, match="line 3") as caught:
+        _calibrate(manifest, _scored_audit([]))
+    message = str(caught.value)
+    assert "MAGE" in message and "rebuild" in message.lower() and "private-token" not in message
+
+
+@pytest.mark.parametrize("row", [
+    b'{"source":"mage","source":"other"}', b'{"notes":{"label":1,"label":0}}',
+    b'{"source":"mage","ai_status":[]}', b'{"notes":{"label":NaN}}',
+    b'{"private-token":', b'null', b'[]', b'# not JSON', b'\xff',
+])
+def test_binoculars_refuses_ambiguous_or_malformed_rows(tmp_path, row):
+    manifest = tmp_path / "test.jsonl"
+    manifest.write_bytes(b"{}\n\n" + row + b"\n")
+    with pytest.raises(ValueError, match="line 3") as caught:
+        _calibrate(manifest, _scored_audit([]))
+    assert "private-token" not in str(caught.value)
+
+
+@pytest.mark.parametrize("status,positive,negative,label", [
+    ("custom", "custom", "human", 1), ("custom", "ai_generated", "custom", 0),
+    ("both", "both", "both", 0), ("both", "both", "both", 1),
+    ("ai_generated", "custom", "ai_generated", 0), ("human", "human", "custom", 1),
+])
+def test_mage_checks_both_configured_classes(tmp_path, status, positive, negative, label):
+    manifest = _make_manifest(tmp_path, [
+        {"source": "mage", "ai_status": status, "notes": {"label": label}},
+    ])
+    with pytest.raises(ValueError, match="MAGE"):
+        cal.calibrate(manifest_path=manifest, scorer=StubBackend("left"),
+                      observer=StubBackend("right"), positive_statuses={positive},
+                      negative_statuses={negative}, audit_fn=_scored_audit([]))
+
+
+def test_mage_valid_and_unrelated_rows_keep_their_original_classes(tmp_path):
+    files = _make_text_files(tmp_path, 9)
+    entries = [
+        {"source": "mage", "ai_status": "custom", "notes": {"label": 0.0}},
+        {"source": "mage", "ai_status": "human", "notes": {"label": " 1 "}},
+        {"source": "mage", "ai_status": "human", "notes": {"label": 1.0}},
+        {"source": "mage", "ai_status": "custom", "notes": {"label": " 0 "}},
+        {"source": "mage", "ai_status": "custom", "notes": {}},
+        {"source": "mage", "ai_status": "human", "notes": "legacy"},
+        {"source": "other", "ai_status": "custom", "notes": {"label": False}},
+        {"ai_status": "human", "notes": {"label": 0}},
+        {"source": "mage", "ai_status": "unknown", "notes": {"label": 1}},
+    ]
+    manifest = _make_manifest(tmp_path, [dict(e, path=p.name) for e, p in zip(entries, files)])
+    calls = []
+
+    def score(text, *_):
+        calls.append(text)
+        return {"perplexity_ratio": 0.5, "score_version": cal.bin_audit.SCORE_VERSION_V1}
+
+    r = cal.calibrate(manifest_path=manifest, scorer=StubBackend("left"),
+                      observer=StubBackend("right"), positive_statuses={"custom"},
+                      negative_statuses={"human"}, audit_fn=score)
+    assert len(calls) == 8
+    assert (r["n_positives"], r["n_negatives"]) == (4, 4)
+
+
+@pytest.mark.parametrize("state", ["cold", "partial", "complete", "unselected"])
+def test_mage_cli_checks_before_scoring_cache_access_and_publication(
+    state, tmp_path, monkeypatch, capsys,
+):
+    import hashlib
+
+    files = _make_text_files(tmp_path, 2)
+    rows = [{"path": p.name, "source": "mage", "ai_status": "ai_generated",
+             "notes": {"label": 0}} for p in files]
+    manifest = _make_manifest(tmp_path, rows)
+    cache, report, md = (tmp_path / name for name in ("scores.json", "out.json", "out.md"))
+    monkeypatch.setattr(cal.bin_audit, "SurprisalBackend", lambda model_id, **kw: StubBackend(model_id))
+    monkeypatch.setattr(cal.bin_audit, "audit", lambda text, **kw: {
+        "perplexity_ratio": 0.4, "score_version": cal.bin_audit.SCORE_VERSION_V1,
+    })
+    args = [str(manifest), "--scores-cache", str(cache), "--out", str(report), "--out-md", str(md)]
+    if state in ("partial", "complete"):
+        assert cal.main(args) == 0
+        capsys.readouterr()
+        args.append("--resume")
+    if state == "unselected":
+        # Random(42).shuffle([0, 1]) puts the conflicting first row outside the sample.
+        args.extend(["--max-entries", "1", "--max-entries-seed", "42"])
+    rows[0]["notes"]["label"] = 1
+    _make_manifest(tmp_path, rows)
+    if cache.exists():
+        # Recreate an otherwise matching checkpoint from the old, permissive reader.
+        saved = json.loads(cache.read_text(encoding="utf-8"))
+        saved["meta"]["manifest_sha256"] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        if state == "partial":
+            saved["status"] = "in_progress"
+            saved["scored"].popitem()
+        cache.write_text(json.dumps(saved), encoding="utf-8")
+
+    def artifacts():
+        return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in (cache, report, md) if p.exists()}
+
+    before = artifacts()
+    with monkeypatch.context() as m:
+        def unexpected(*args, **kw):
+            pytest.fail("invalid manifest reached scoring or checkpoint I/O")
+        m.setattr(cal.bin_audit, "audit", unexpected)
+        m.setattr(cal, "_load_scores_cache", unexpected)
+        m.setattr(cal, "_save_scores_cache", unexpected)
+        assert cal.main(args) == 1
+    message = capsys.readouterr().err
+    assert "line 1" in message and "MAGE" in message and "rebuild" in message.lower()
+    assert artifacts() == before
+
+
+def test_manifest_fingerprint_covers_the_only_read(tmp_path, monkeypatch):
+    import hashlib
+
+    manifest = _resume_fixture(tmp_path, 2)
+    original = manifest.read_bytes()
+    cache = tmp_path / "scores.json"
+    reads = []
+    original_open = Path.open
+
+    def track(path, *args, **kwargs):
+        if path == manifest:
+            reads.append(path)
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track)
+    _calibrate(manifest, _scored_audit([]), scores_cache=cache)
+    assert len(reads) == 1
+    saved = json.loads(cache.read_text(encoding="utf-8"))
+    assert saved["meta"]["manifest_sha256"] == hashlib.sha256(original).hexdigest()
+
+
 def test_interrupted_run_resumes_to_identical_results_without_rescoring(tmp_path):
     import io
 
