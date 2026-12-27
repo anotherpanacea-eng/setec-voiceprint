@@ -650,6 +650,13 @@ _COMMENT_LANGUAGE_RE = re.compile(
     r"|\bregulat(?:ion|ions|ory|e|es|ed)\b|\b(?:urge|oppose|recommend)s?\b",
     re.IGNORECASE,
 )
+# Someone speaking for themselves, to a reader or making a request. A letter
+# can do that without any of the words above; a roster, dataset or statute
+# does not. Case matters: "US" is not a pronoun.
+_SPEAKER_RE = re.compile(
+    r"\b(?:I|[Mm]y|[Ww]e|[Oo]ur|[Yy]ou|[Yy]our|[Pp]lease|[Pp]etition(?:ers?|s)?)\b"
+    r"|\b[Ii]n response to\b"
+)
 _COMMENT_MARKER_RE = re.compile(
     r"\bdocket\b|\bproposed (?:rule|rulemaking)\b|\bnotice of proposed\b"
     r"|\bcomments? (?:on|regarding|in response)\b"
@@ -730,15 +737,17 @@ def web_form_cover_fields(text: str) -> list[str]:
 def prior_publication_signals(text: str) -> list[str]:
     """Publication signals when the text reads as an attached publication.
 
-    Two or more signals and no comment-letter marker in the opening.
+    Two or more signals and no comment-letter marker in the opening, or a
+    text with neither comment language nor anyone speaking in it.
     """
     opening = text[:_OPENING_CHARS]
     if _COMMENT_MARKER_RE.search(opening):
         return []
     if (len(re.findall(r"[A-Za-z]{2,}", text)) >= _NO_COMMENT_LANGUAGE_MIN_WORDS
-            and not _COMMENT_LANGUAGE_RE.search(text)):
+            and not _COMMENT_LANGUAGE_RE.search(text) and not _SPEAKER_RE.search(text)):
         # Nothing anywhere speaks to a rule, a proposal or the agency's
-        # request: an attached study, dataset, roster or statute.
+        # request, and nobody speaks for themselves: an attached study,
+        # dataset, roster or statute.
         return ["no_comment_language"]
     signals = [name for name, rx in _PUBLICATION_SIGNALS.items() if rx.search(text)]
     signals += [name for name, rx in _OPENING_PUBLICATION_SIGNALS.items() if rx.search(opening)]

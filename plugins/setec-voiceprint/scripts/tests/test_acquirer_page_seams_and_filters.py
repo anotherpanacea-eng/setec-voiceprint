@@ -233,6 +233,18 @@ def test_reflow_moves_footnotes_and_furniture_out_of_a_cut_sentence():
     ]
 
 
+def test_reflow_keeps_list_items_between_the_lines_around_them():
+    blocks = [
+        "Please follow these two instructions when you arrive at the public loading dock",
+        "- No service on holidays",
+        "- No overnight idling",
+        "The gate will reopen at six every morning.",
+    ]
+    for marks in (("- ", "- "), ("• ", "• "), ("1. ", "2. "), ("(a) ", "(b) ")):
+        listed = [blocks[0], *(m + b[2:] for m, b in zip(marks, blocks[1:3])), blocks[3]]
+        assert ac.reflow_hard_wraps("\n\n".join(listed) + "\n").split("\n\n") == listed
+
+
 def test_reflow_leaves_a_terminated_paragraph_before_footnotes_alone():
     text = (
         "The rule takes effect in 2020 and applies to every covered plan sponsor.\n"

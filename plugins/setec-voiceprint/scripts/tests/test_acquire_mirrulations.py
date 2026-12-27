@@ -763,6 +763,34 @@ _SCIENTIST_LETTER = (
 )
 
 
+_PLAIN_LETTER = (
+    "I am writing in response to your request for public input about the county "
+    "transfer station. Please deny the permit to extend the hours of operation. "
+    + "Last spring a truck left the station after dark and nearly struck two children "
+      "who were walking home from practice along the shoulder of the road. " * 5
+    + "Enter this letter in the official record."
+)
+
+
+def test_original_letter_is_kept_whatever_words_it_uses(tmp_path):
+    """A resident who writes "public input" and "official record" is kept as one
+    who writes "public comment" and "official docket" is. A roster is not."""
+    objects = {
+        _key("input"): _PLAIN_LETTER.encode(),
+        _key("comment"): _PLAIN_LETTER.replace("public input", "public comment").encode(),
+        _key("docket"): _PLAIN_LETTER.replace("official record", "official docket").encode(),
+        _key("roster"): ("Station Operators by County\n\n"
+                         + "The northern station employs nine operators. " * 30).encode(),
+    }
+    rc, summary, output_dir = _filter_run(tmp_path, "vocabulary", objects)
+    assert rc == 0
+    assert sorted(e["source"] for e in read_manifest(output_dir / "d.jsonl")) == sorted(
+        [_key("input"), _key("comment"), _key("docket")]
+    )
+    (skip,) = summary["skip_log"]
+    assert (skip["url"], skip["detail"]) == (_key("roster"), "signals=no_comment_language")
+
+
 def test_content_filters_review_cases(tmp_path):
     """Review finding 7: an Outlook printout without addresses and an
     upper-case journal article were kept; a memo with counsel's address on

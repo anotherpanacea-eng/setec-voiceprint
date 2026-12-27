@@ -1911,9 +1911,12 @@ def _resumes_prose(paragraph: str) -> bool:
 
 def _seam_interrupter(paragraph: str) -> bool:
     """A footnote, or short unpunctuated page furniture (a running head, a
-    classification line, a stray glyph), lying inside a cut sentence."""
+    classification line, a stray glyph), lying inside a cut sentence. A list
+    item is the author's text, so it ends the scan."""
     if _FOOTNOTE_PARAGRAPH_RE.match(paragraph):
         return True
+    if _LIST_ITEM_RE.match(paragraph):
+        return False
     words = paragraph.split()
     return len(words) <= _SEAM_FURNITURE_MAX_WORDS and not _TERMINAL_END_RE.search(paragraph)
 
