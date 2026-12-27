@@ -1,5 +1,5 @@
 # Did the same benchmark values change after a software update?
 
-Hold the benchmark files fixed. Compare the measurement and its threshold separately to identify which moved.
+Hold the benchmark files fixed. Compare the measurement and its threshold separately to identify which moved. Tier 1 values are compared one by one. The smoothing summary is compared too, with no allowance, and any change there counts as drift. Tier 2 (spaCy) values are not listed even when Tier 2 is on, so a clean check does not show that they held still.
 
-The snapshot and check used the same eight baseline essays and software stack, with Tier 2 disabled. Make the snapshot with `python3 "$scripts/calibration_drift_monitor.py" snapshot --benchmark-dir baseline --no-tier2 --out snapshot.json` before running the check. The 925 stable values are comparisons across benchmark files, not independent tests of accuracy. This tool returns top-level fields and a rendered license.
+The snapshot and check used the same eight baseline essays and software stack, with Tier 2 disabled. Make the snapshot with `python3 "$scripts/calibration_drift_monitor.py" snapshot --benchmark-dir baseline --no-tier2 --out snapshot.json` before running the check. The 925 stable values are comparisons across benchmark files, not independent tests of accuracy. Stable does not mean identical: by default a value may move by 10%, or by a fixed allowance if that is larger. Each value's `delta` shows how far it moved. This tool returns top-level fields and a rendered license.

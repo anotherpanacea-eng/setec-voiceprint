@@ -343,7 +343,7 @@ def paper(key, card, path, run, cards, sigs, signals, md, catalog):
         return f'<h2>{number}. {title}</h2>' + body
     start = add(1, "Question", md(question))
     if card["status"] == "todo":
-        return question, start + '<h2>Blocked · does not run yet</h2><p>' + escape(card["todo_reason"]) + '</p>'
+        return question, start + '<h2>Blocked · does not run yet</h2><p>' + escape(card["todo_reason"]) + '</p>' + md(parts[5])
     current = setup(card, run)
     limits = describe(card.get("do_not_use_when", []))
     if path.parent.name == "operators":

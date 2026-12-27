@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "voiceprint_version": "2.1.0",
   "inputs": "64 short passages: 32 public-domain cuts from 16 Federalist papers labeled human, and 32 paragraphs written for this example by Qwen2.5-0.5B-Instruct (Apache-2.0, revision 7ae557604adf) labeled machine-generated; scored by TinyLlama 1.1B (step 1431k-3T, Apache-2.0, revision 59f6f375b26b) and GPT-2 small (MIT, revision 607a30d783df), fp32 on a GPU",
-  "reading": "The cutoff set for a 5% false-positive rate caught none of the 32 machine-written paragraphs, although all four built-in checks passed and the AUC was 0.70. The upper cutoff sits at the median of the machine-written scores, so about half of those paragraphs would land above it with 81% of the human cuts. The two groups differ in century and subject as well as in who wrote them, and every rate is measured on the same passages that set the cutoffs.",
+  "reading": "The cutoff set for a 5% false-positive rate caught none of the 32 machine-written paragraphs, although all four built-in checks passed and the AUC was 0.70. The upper cutoff (0.7164) sits just above the median of the machine-written scores (0.7154), so about half of those paragraphs would land above it with 81% of the human cuts. The two groups differ in century and subject as well as in who wrote them, and every rate is measured on the same passages that set the cutoffs.",
   "task_surface": "calibration",
   "available": true,
   "results_excerpt": {
