@@ -6,6 +6,7 @@ Same pyarrow-mock strategy as test_raid_to_manifest.py.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -59,6 +60,14 @@ def _install_mock_pyarrow(rows_by_file: dict[str, list[dict]]) -> None:
     class _FakeParquetFile:
         def __init__(self, path):
             self._path = Path(path)
+            rows = rows_by_file.get(self._path.name) or []
+            self.schema_arrow = types.SimpleNamespace(names=list(rows[0]) if rows else [])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
 
         def iter_batches(self):
             yield _FakeBatch(
@@ -437,6 +446,7 @@ class TestConvertEndToEnd:
             assert e["source"] == "mage"
             assert e["privacy"] == "shareable"
             assert e["language_status"] == "native"
+            assert e["notes"]["hf_revision"] == "unknown"
             assert e["editing_status"] == "raw_draft"
             assert "register" not in e
             text_file = manifest_path.parent / e["path"]
@@ -1032,3 +1042,209 @@ if __name__ == "__main__":
         sys.stderr.write("pytest not installed; cannot run tests.\n")
         sys.exit(2)
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+_REVISION = "a1" * 20
+
+
+def _receipt(data, *names):
+    """Build the fetcher's wire format without a Hub client."""
+    inventory = {}
+    for name in names:
+        body = (data / name).read_bytes()
+        if name == names[0]:
+            kind = "git"
+            digest = hashlib.sha1(
+                b"blob %d\0" % len(body) + body, usedforsecurity=False,
+            ).hexdigest()
+        else:
+            kind = "sha256"
+            digest = hashlib.sha256(body).hexdigest()
+        inventory[name] = {"size": len(body), "kind": kind, "digest": digest}
+    record = data / ".fetch_record.json"
+    info = {
+        "repo_id": "yaful/MAGE", "revision": _REVISION,
+        "license": "skipped", "license_observed": None,
+        "fetch_date": "2026-01-01", "split": "all",
+        "files": list(names), "inventory": inventory,
+    }
+    record.write_text(json.dumps(info), encoding="utf-8")
+    return record, info
+
+
+def _refuses_snapshot(data, run, *args):
+    before = _saved_files(data)
+    result = run(*args)
+    assert result.returncode == 1 and result.stderr
+    assert "fixture" not in result.stderr and "example" not in result.stderr
+    assert _saved_files(data) == before
+    assert not (data / "text").exists() and not list(data.glob(".mage-import-*"))
+
+
+def test_matching_fetch_inventory_through_cli(disposable_import):
+    data, run = disposable_import
+    _one_csv(data / "a/valid.csv", b'\xef\xbb\xbftext,label,src\r\n"one,\r\ntwo",0,fixture\r\n')
+    _one_csv(data / "test_ood_set_gpt_para.csv")
+    # Inventory order, disk order and logical split names can differ.
+    _receipt(data, "test_ood_set_gpt_para.csv", "a/valid.csv")
+    result = run()
+    assert result.returncode == 0 and "unverified" not in result.stderr.lower()
+    rows = _check_import(data / "manifest.jsonl")
+    assert [r["notes"]["source_file"] for r in rows] == ["valid.csv", "test_ood_set_gpt_para.csv"]
+    assert [r["notes"]["split"] for r in rows] == ["val", "test_ood_gpt_para"]
+    assert [r["ai_status"] for r in rows] == ["ai_generated", "pre_ai_human"]
+    assert all(r["notes"]["hf_revision"] == _REVISION for r in rows)
+    assert (data / rows[0]["path"]).read_bytes() == b"one,\r\ntwo"
+
+
+@pytest.mark.parametrize("case", ["no-record", "pre-inventory"])
+def test_unverified_import_never_attributes_a_revision(disposable_import, case):
+    data, run = disposable_import
+    _one_csv(data / "train.csv")
+    if case == "pre-inventory":
+        (data / ".fetch_record.json").write_text(json.dumps({
+            "repo_id": "yaful/MAGE", "revision": _REVISION,
+            "fetch_date": "2026-01-01", "split": "all",
+        }), encoding="utf-8")
+    result = run()
+    assert result.returncode == 0 and "unverified" in result.stderr.lower()
+    row, = _check_import(data / "manifest.jsonl")
+    assert row["notes"]["hf_revision"] == "unknown"
+
+
+@pytest.mark.parametrize("change", [
+    "label", "late", "truncated", "extra", "missing", "renamed", "directory",
+    "partial", "no-inventory", "malformed", "duplicate-key", "duplicate-path",
+    "case", "repo", "revision", "bool-size", "wrong-kind", "invalid-digest",
+])
+def test_verify_entire_inventory_before_publishing(disposable_import, change):
+    data, run = disposable_import
+    early, late = data / "test.csv", data / "z/train.csv"
+    _one_csv(early)
+    _one_csv(late)
+    if change == "bool-size":
+        # True would compare equal to the correct integer size.
+        late.write_bytes(b"x")
+    record, info = _receipt(data, "test.csv", "z/train.csv")
+    identity = info["inventory"]["test.csv"]
+    if change in ("label", "late"):
+        path = early if change == "label" else late
+        path.write_bytes(path.read_bytes().replace(b",1,", b",0,"))
+    elif change == "truncated":
+        late.write_bytes(b"")
+    elif change == "extra":
+        _one_csv(data / "valid.csv")
+    elif change == "missing":
+        late.unlink()
+    elif change == "renamed":
+        late.rename(data / "train.csv")
+    elif change == "directory":
+        record.unlink()
+        record.mkdir()
+    elif change == "malformed":
+        record.write_text("not-json-example", encoding="utf-8")
+    elif change == "duplicate-key":
+        original = record.read_text(encoding="utf-8")
+        record.write_text(original.replace('"size":', '"size":0,"size":', 1), encoding="utf-8")
+    else:
+        if change == "partial":
+            del info["inventory"], info["files"]
+        elif change == "no-inventory":
+            del info["inventory"]
+        elif change == "duplicate-path":
+            info["files"].append("test.csv")
+        elif change == "case":
+            info["files"][1] = "Z/train.csv"
+            info["inventory"]["Z/train.csv"] = info["inventory"].pop("z/train.csv")
+        elif change == "repo":
+            info["repo_id"] = "other/data"
+        elif change == "revision":
+            info["revision"] = "abc"
+        elif change == "bool-size":
+            info["inventory"]["z/train.csv"]["size"] = True
+        elif change == "wrong-kind":
+            identity["kind"] = "other"
+        elif change == "invalid-digest":
+            identity["digest"] = "0" * 39
+        else:
+            raise AssertionError(change)
+        record.write_text(json.dumps(info), encoding="utf-8")
+    _refuses_snapshot(data, run, "--limit", "1")
+
+
+def test_limit_verifies_but_does_not_parse_later_parquet(disposable_import):
+    data, run = disposable_import
+    _one_csv(data / "test.csv")
+    late = _write_fake_parquet(data, "train.parquet")
+    _receipt(data, "test.csv", late.name)
+    # The isolated subprocess has no third-party modules.
+    args = ["--limit", "1", "--manifest", data / "first.jsonl", "--text-dir", data / "first"]
+    assert run(*args).returncode == 0
+    row, = _check_import(data / "first.jsonl")
+    assert row["notes"]["hf_revision"] == _REVISION
+    late.write_bytes(b"x" * late.stat().st_size)
+    _refuses_snapshot(data, run, "--limit", "1")
+
+
+@pytest.mark.parametrize("redirect", ["record", "file", "folder"])
+def test_redirect_cannot_supply_a_matching_snapshot(disposable_import, tmp_path, redirect):
+    data, run = disposable_import
+    path = data / "nested/test.csv"
+    _one_csv(path)
+    record, _ = _receipt(data, "nested/test.csv")
+    original = {"record": record, "file": path, "folder": path.parent}[redirect]
+    moved = tmp_path / "elsewhere"
+    original.rename(moved)
+    try:
+        original.symlink_to(moved, target_is_directory=moved.is_dir())
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    _refuses_snapshot(data, run)
+
+
+def test_reader_uses_the_bytes_that_were_checked(tmp_path, monkeypatch):
+    mt = _import_mage_to_manifest()
+    path = tmp_path / "test.csv"
+    _one_csv(path)
+    _receipt(tmp_path, path.name)
+    original = mt.csv.DictReader
+
+    def change_original_before_read(*args, **kwargs):
+        path.write_bytes(path.read_bytes().replace(b",1,", b",0,"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(mt.csv, "DictReader", change_original_before_read)
+    assert mt.main(["--source-dir", str(tmp_path), "--allow-public-output"]) == 0
+    assert b",0," in path.read_bytes()
+    row, = _check_import(tmp_path / "manifest.jsonl")
+    assert (row["ai_status"], row["notes"]["hf_revision"]) == ("pre_ai_human", _REVISION)
+
+
+def test_digest_valid_csv_cannot_overwrite_a_label(disposable_import):
+    data, run = disposable_import
+    _one_csv(data / "test.csv", b"text,label,label,src\nexample,1,0,fixture\n")
+    _receipt(data, "test.csv")
+    _refuses_snapshot(data, run)
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_real_parquet_inventory(tmp_path, duplicate):
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    path = tmp_path / "test.parquet"
+    names = ["text", "label", "label" if duplicate else "src"]
+    columns = [["example"], [1], [0] if duplicate else ["fixture"]]
+    pq.write_table(pa.table(columns, names=names), path)
+    _receipt(tmp_path, path.name)
+    result = subprocess.run([
+        sys.executable, "-B", "-I", "-X", "utf8", str(CALIB_DIR / "mage_to_manifest.py"),
+        "--source-dir", str(tmp_path), "--allow-public-output",
+    ], capture_output=True, encoding="utf-8", timeout=60)
+    assert "Traceback" not in result.stderr, result.stderr
+    if duplicate:
+        assert result.returncode == 1 and "example" not in result.stderr
+        assert not (tmp_path / "manifest.jsonl").exists() and not (tmp_path / "text").exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        row, = _check_import(tmp_path / "manifest.jsonl")
+        assert (row["notes"]["hf_revision"], row["ai_status"]) == (_REVISION, "pre_ai_human")
