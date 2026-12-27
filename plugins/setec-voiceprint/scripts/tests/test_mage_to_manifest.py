@@ -807,7 +807,8 @@ def disposable_import(tmp_path):
         target.write_bytes((ROOT / name).read_bytes())
 
     def invoke(*args, private=False, ascii_output=False):
-        flags = ["-I"]
+        # Match the child and reader even if the Windows locale is not UTF-8.
+        flags = ["-I", "-X", "utf8"]
         if ascii_output:
             # Force a real reporting failure even when the CLI configures UTF-8.
             # A strict codec writer over the binary buffer cannot be reconfigured.
@@ -819,7 +820,7 @@ def disposable_import(tmp_path):
         result = subprocess.run(
             [sys.executable, "-B", "-S", *flags, str(tool), "--source-dir", str(data),
              *([] if private else ["--allow-public-output"]), *map(str, args)],
-            cwd=tmp_path, capture_output=True, text=True, timeout=30,
+            cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=30,
         )
         assert "Traceback" not in result.stderr, result.stderr
         return result
@@ -871,6 +872,7 @@ def test_source_defaults_then_fresh_limited_run(disposable_import, tmp_path):
         _one_csv(data / (name + ".csv"), f"text,label,src\n{name},1,fixture\n".encode())
     result = run()
     assert result.returncode == 0, result.stderr
+    assert str((data / "manifest.jsonl").resolve()) in result.stdout
     entries = _check_import(data / "manifest.jsonl")
     assert {e["id"] for e in entries} == {
         f"mage_{split}_0000000"
