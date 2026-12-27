@@ -128,7 +128,8 @@ TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_everycrsreport"
 # 1.2: legacy text is boilerplate-stripped, loses its data tables and is
 # reflowed (content hashes differ from 1.1 output for the same report).
-SCRAPER_VERSION = "1.2"
+# 1.3: page-seam reflow (sentences cut at a PDF page break are rejoined).
+SCRAPER_VERSION = "1.3"
 
 # The public bulk index. Positional ``reports_csv_url`` defaults to this.
 DEFAULT_REPORTS_CSV_URL = "https://www.everycrsreport.com/reports.csv"
