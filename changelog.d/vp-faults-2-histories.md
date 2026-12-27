@@ -24,5 +24,7 @@
   `.other-baseline`. It used to report them under the new baseline. A resume that
   leaves out the baseline the folder was measured against is refused. **Adding a
   baseline on a resume now measures every member again.**
+- `setec_run_set` stops with `bad_input` when the `--baseline-dir` folder is missing
+  or cannot be read, on a first run too.
 - `known_editor_profile` states the `--z-threshold` that was used in its license,
   which always said 2.0, and describes when it reports `matches_profile`.
