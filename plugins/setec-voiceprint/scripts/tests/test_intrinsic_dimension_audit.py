@@ -156,8 +156,10 @@ def test_word_units_are_flagged():
     flag = "word_units_not_sentences_phd_not_comparable"
     results = ida.audit(run_on, embed=_stub_embed(), embedding_model_id="stub/x")
     assert flag in results["caveats"]
-    results = ida.audit(_make_text(12), embed=_stub_embed(), embedding_model_id="stub/x")
-    assert flag not in results["caveats"]
+    one_word_sentences = " ".join(f"Item{i}." for i in range(ida.MIN_STABLE_POINTS + 40))
+    for sentences in (_make_text(12), one_word_sentences):
+        results = ida.audit(sentences, embed=_stub_embed(), embedding_model_id="stub/x")
+        assert flag not in results["caveats"]
 
 
 def test_short_text_fit_names_the_dimension_its_slope_gives():

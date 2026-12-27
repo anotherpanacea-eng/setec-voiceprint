@@ -167,16 +167,19 @@ MAX_SCORED_TOKENS = 512
 
 
 def _truncation_caveat(model: Any, text: str) -> str | None:
-    """Say so when the checkpoint reads only the start of ``text``."""
+    """Say so when the checkpoint reads only one end of ``text``."""
     tokenizer = getattr(model, "tokenizer", None)
     if tokenizer is None:
         return None
     n_tokens = len(tokenizer(text, verbose=False)["input_ids"])
     if n_tokens <= MAX_SCORED_TOKENS:
         return None
+    # The checkpoint's own tokenizer decides which end is cut.
+    cut_start = getattr(tokenizer, "truncation_side", "right") == "left"
+    which, end = ("last", "end") if cut_start else ("first", "start")
     return (
-        f"target_truncated: the model read the first {MAX_SCORED_TOKENS} of "
-        f"{n_tokens} tokens, so the score describes the start of the text, "
+        f"target_truncated: the model read the {which} {MAX_SCORED_TOKENS} of "
+        f"{n_tokens} tokens, so the score describes the {end} of the text, "
         "not the whole document."
     )
 

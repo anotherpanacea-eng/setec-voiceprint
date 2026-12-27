@@ -108,8 +108,14 @@ from setec.core.textprims import count_words_alpha_lower as count_words
 
 
 def split_units(text: str) -> list[str]:
+    """The units of :func:`split_units_with_kind`, without their kind."""
+    return split_units_with_kind(text)[0]
+
+
+def split_units_with_kind(text: str) -> tuple[list[str], str]:
     """Split target text into embedding units (sentences, with a token-ish
-    fallback for sentence-poor inputs).
+    fallback for sentence-poor inputs), and say which: ``"sentences"`` or
+    ``"words"``.
 
     Sentences are the natural unit for a contextual-embedding cloud: each
     sentence becomes one point. When the text has very few sentence
@@ -119,9 +125,9 @@ def split_units(text: str) -> list[str]:
     """
     units = [s.strip() for s in _SENT_SPLIT_RE.split(text) if s.strip()]
     if len(units) >= _MIN_POINTS_PER_SAMPLE:
-        return units
+        return units, "sentences"
     # Sentence-poor: fall back to word tokens so we still produce a cloud.
-    return [w for w in re.split(r"\s+", text.strip()) if w]
+    return [w for w in re.split(r"\s+", text.strip()) if w], "words"
 
 
 # ----------------------------------------------------------------------
@@ -391,9 +397,8 @@ def audit(
     """
     caveats: list[str] = []
 
-    units = split_units(target_text)
-    if units and units == target_text.split():
-        # Fewer than _MIN_POINTS_PER_SAMPLE sentences: split_units used words.
+    units, unit_kind = split_units_with_kind(target_text)
+    if units and unit_kind == "words":
         caveats.append("word_units_not_sentences_phd_not_comparable")
     raw = embed(units)
     points = np.asarray(raw, dtype="float64")

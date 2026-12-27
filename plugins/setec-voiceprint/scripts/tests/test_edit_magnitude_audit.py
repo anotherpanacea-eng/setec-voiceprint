@@ -281,6 +281,21 @@ def test_text_past_the_model_limit_is_reported_as_cut(words, cut):
     assert any(f"first 512 of {words} tokens" in c for c in results["caveats"]) is cut
 
 
+def test_cut_text_warning_names_the_end_the_tokenizer_keeps():
+    """A checkpoint can truncate on the left, so it reads the end of the text."""
+    class LeftTruncating:
+        truncation_side = "left"
+
+        def __call__(self, text, **_):
+            return {"input_ids": text.split()}
+
+    model = StubModel()
+    model.tokenizer = LeftTruncating()
+    caveats = ema.audit("word " * 3000, model=model, score_fn=_const_score_fn(0.4))["caveats"]
+    (cut,) = [c for c in caveats if c.startswith("target_truncated")]
+    assert "last 512 of 3000 tokens" in cut and "end of the text" in cut
+
+
 def test_missing_checkpoint_message_does_not_send_the_reader_to_a_trainer_that_cannot_run(tmp_path):
     with pytest.raises(ema.EditMagnitudeModelError, match="not implemented"):
         ema.default_load_model(str(tmp_path / "absent"))

@@ -8,7 +8,8 @@
 - `conformal_gate --direction two_sided` measures distance from a center that
   includes the target's score. The p-value used to fall at or below alpha more
   often than alpha on small calibration sets. **Two-sided p-values change.**
-- `edit_magnitude_audit` says when the model read only the first 512 tokens. The
+- `edit_magnitude_audit` says when the model read only 512 tokens of a
+  longer text, and which end it read. The
   missing-checkpoint message and `--model` help no longer say that
   `train_edit_magnitude.py` produces a checkpoint; its training step is not
   implemented.
