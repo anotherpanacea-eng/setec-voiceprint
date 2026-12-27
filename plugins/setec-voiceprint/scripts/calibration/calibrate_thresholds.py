@@ -1451,15 +1451,17 @@ def _sample_entries(
     }
 
 
-def _manifest_content_hash(manifest_path: Path) -> str:
-    """SHA-256 of the manifest file content. Used as the cache
-    invalidation key — if the user edits the manifest, the cache
-    invalidates."""
+def _file_sha256(path: str | Path) -> str:
     h = hashlib.sha256()
-    with manifest_path.open("rb") as f:
+    with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(64 * 1024), b""):
             h.update(chunk)
-    return f"sha256:{h.hexdigest()}"
+    return h.hexdigest()
+
+
+def _manifest_content_hash(manifest_path: Path) -> str:
+    """Preserve the existing prefixed manifest digest used for cache identity."""
+    return "sha256:" + _file_sha256(manifest_path)
 
 
 def _corpus_text_fingerprint(
@@ -1492,14 +1494,10 @@ def _corpus_text_fingerprint(
             rows.append((str(entry.get("id") or ""), "no-resolved-path"))
             continue
         try:
-            with open(resolved, "rb") as f:
-                inner = hashlib.sha256()
-                for chunk in iter(lambda: f.read(64 * 1024), b""):
-                    inner.update(chunk)
-                digest = inner.hexdigest()
-                rows.append((str(resolved), digest))
-                if capture is not None and capture.setdefault(str(resolved), digest) != digest:
-                    _input_changed("corpus text")
+            digest = _file_sha256(resolved)
+            rows.append((str(resolved), digest))
+            if capture is not None and capture.setdefault(str(resolved), digest) != digest:
+                _input_changed("corpus text")
         except OSError:
             if capture is not None:
                 _input_unreadable(f"text on line {entry['_lineno']}")
@@ -1611,14 +1609,18 @@ _INPUT_SNAPSHOT = "manifest-and-text-v1"
 _UNVERIFIED_LEGACY = "unverified_legacy_cache"
 
 
+class CalibrationInputError(SystemExit):
+    """Refuse unsafe scoring inputs without turning a worker failure into a pause."""
+
+
 def _input_unreadable(subject: str) -> NoReturn:
-    raise SystemExit(
+    raise CalibrationInputError(
         f"Cannot read calibration {subject}. Check the source files before scoring or using a cache."
     ) from None
 
 
 def _input_changed(subject: str) -> NoReturn:
-    raise SystemExit(
+    raise CalibrationInputError(
         f"Calibration {subject} changed or became unreadable. "
         "Restore the original inputs before resuming or start with a fresh cache."
     )
@@ -1651,8 +1653,12 @@ class _ScoringInputs(NamedTuple):
         try:
             if _manifest_content_hash(self.manifest) != self.digest:
                 _input_changed("manifest")
-            if _corpus_text_fingerprint(self.entries) != self.fingerprint:
-                _input_changed("corpus text")
+            # Check every selected file, but hash each distinct path once.
+            # The original snapshot already holds its digest. There is no
+            # need to materialize and sort another full listing per flush.
+            for path, expected in self.hashes.items():
+                if _file_sha256(path) != expected:
+                    _input_changed("corpus text")
         except OSError:
             _input_changed("input")
 
@@ -1664,7 +1670,7 @@ def _require_valid_manifest(validation: dict[str, Any]) -> None:
             if issue["field"] == "notes.label" and issue["severity"] == "error":
                 detail = f" Line {issue['lineno']}: {issue['message']}"
                 break
-        raise SystemExit(
+        raise CalibrationInputError(
             f"Manifest validation failed with {validation['n_errors']} "
             f"error(s). Aborting.{detail}"
         )
@@ -1678,7 +1684,7 @@ def _manifest_rows(path: Path) -> tuple[str | None, list[dict[str, Any]]]:
         _input_unreadable("manifest")
     _require_valid_manifest(validation)
     if digest is not None and len(rows) != validation.get("n_entries", len(rows)):
-        raise SystemExit("Manifest validation failed to resolve every text path.")
+        raise CalibrationInputError("Manifest validation failed to resolve every text path.")
     return digest, rows
 
 
@@ -1689,26 +1695,26 @@ def _scoring_inputs(
     path = Path(args.manifest)
     digest, rows = validated if validated is not None else _manifest_rows(path)
     if digest is None:
-        _input_changed("manifest")
+        raise CalibrationInputError("Cannot verify the calibration manifest. Inspect the source file.")
     if getattr(args, "expect_manifest_sha256", None) not in (None, digest):
-        raise SystemExit("Manifest differs from the replay record.")
+        raise CalibrationInputError("Manifest differs from the replay record.")
     entries = [
         e for e in rows if _entry_uses(e, args.use) and not _entry_uses(e, "exclude")
     ]
     if not entries:
-        raise SystemExit(f"No entries with use={args.use!r} in {path}. Cannot score or verify a cache.")
+        raise CalibrationInputError(f"No entries with use={args.use!r} in {path}. Cannot score or verify a cache.")
     count = len(entries)
     entries, sample = _sample_entries(entries, args)
     # Both the batch and resume paths use record identifiers as keys.
     if len({_entry_id_for_record(e) for e in entries}) != len(entries):
-        raise SystemExit("Selected record identifiers are ambiguous. Check the manifest.")
+        raise CalibrationInputError("Selected record identifiers are ambiguous. Check the manifest.")
     hashes: dict[str, str] = {}
     try:
         fingerprint = _corpus_text_fingerprint(entries, capture=hashes)
         if _manifest_content_hash(path) != digest:
             _input_changed("manifest")
     except Exception:
-        raise SystemExit(
+        raise CalibrationInputError(
             "Cannot verify the manifest and corpus fingerprint. "
             "Check the source files before reusing this cache."
         ) from None
@@ -1719,11 +1725,12 @@ def _check_cache_snapshot(meta: dict[str, Any], *, historical: bool) -> None:
     if meta.get("input_snapshot") == _INPUT_SNAPSHOT:
         return
     if "input_snapshot" in meta:
-        raise SystemExit("Unknown calibration input snapshot. Use a fresh cache path.")
+        raise CalibrationInputError("Unknown calibration input snapshot. Use a fresh cache path.")
     if not historical:
-        raise SystemExit(
+        raise CalibrationInputError(
             "Cannot verify the inputs used to score this legacy cache. Use a fresh cache "
-            "path. For historical inspection of a complete cache only, use --require-cache-hit."
+            "path. To inspect a complete cache, use --require-cache-hit with the "
+            "standalone calibrate_thresholds.py command."
         )
     sys.stderr.write(
         "WARNING: unverified legacy cache. The input hashes may have been computed "
@@ -2564,7 +2571,7 @@ def load_or_score_corpus(
             _require_cache_shape(cached)
         if cached is not None:
             if not isinstance(cached, dict):
-                raise SystemExit("Invalid records cache. Choose a separate path.")
+                raise CalibrationInputError("Invalid records cache. Choose a separate path.")
             cache_meta = cached.get("scoring_meta") or {}
             require_matching_routing(args, cache_meta)
             # Cache status (1.69.0+): "complete" is the historical

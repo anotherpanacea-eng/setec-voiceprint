@@ -333,3 +333,117 @@ def test_initial_read_failure_is_controlled(tmp_path, monkeypatch, failure):
     with pytest.raises(SystemExit, match="Cannot read calibration manifest") as error:
         ct.score_corpus(_make_args(manifest))
     assert "secret_marker" not in str(error.value) and "resum" not in str(error.value)
+
+
+@pytest.mark.parametrize("case", ["legacy", "partial", "unknown", "invalid", "late"])
+def test_worker_releases_claim_on_source_refusal(tmp_path, monkeypatch, case):
+    import shard_runner as sr
+
+    manifest = _write_real_manifest(tmp_path, n_entries=8)
+    base = ["--base-dir", str(tmp_path)]
+    assert sr.main([*base, "shard", "--source-manifest", str(manifest),
+                    "--run-id", "trial", "--shard-count", "1",
+                    "--no-tier2", "--no-tier3", "--no-tier4"]) == 0
+    state = sr.state_path(tmp_path, "trial")
+    sid, = sr.read_state(state)["shards"]
+    path = sr.shard_manifest_path(tmp_path, "trial", sid)
+    cache = sr.shard_cache_path(tmp_path, "trial", sid)
+    monkeypatch.setattr(ct, "score_smoothing_entry", _record)
+    snapshots = []
+    calls = []
+
+    def stamp():
+        return cache.read_bytes(), cache.stat().st_mtime_ns
+
+    if case == "invalid":
+        path.write_bytes(b'{"id":"hidden_row","path":"hidden_path"}' + b"\n")
+    elif case != "late":
+        ct.load_or_score_corpus(_make_args(path), cache_path=cache)
+        payload = json.loads(cache.read_bytes())
+        payload["scoring_meta"].pop("input_snapshot", None)
+        if case == "unknown":
+            payload["scoring_meta"]["input_snapshot"] = "fixture-v99"
+        if case == "partial":
+            payload["status"] = "in_progress"
+            payload["records"] = payload["records"][:3]
+        cache.write_text(json.dumps(payload), encoding="utf-8")
+        snapshots.append(stamp())
+    else:
+        # Flush after rows 3 and 6. Change the manifest after row 7 so
+        # only the completion check can catch the edit before publication.
+        real = ct.load_or_score_corpus
+
+        def short_flush(args, **kw):
+            args.records_cache_flush_every = 3
+            return real(args, **kw)
+
+        monkeypatch.setattr(ct, "load_or_score_corpus", short_flush)
+
+    def score(entry, **kw):
+        calls.append(entry["id"])
+        if case == "late" and len(calls) == 7:
+            snapshots.append(stamp())
+            with path.open("ab") as f:
+                f.write(b"\n")
+        return _record(entry, **kw)
+
+    monkeypatch.setattr(ct, "score_smoothing_entry", score)
+    assert sr.main([*base, "work", "--run-id", "trial"]) == 4
+    shard = sr.read_state(state)["shards"][sid]
+    assert shard["state"] == "failed"
+    reason = shard["failure_reason"]
+    assert "Calibration input or cache rejected" in reason
+    assert "hidden_" not in reason and str(tmp_path) not in reason
+    assert not sr.shard_claim_path(tmp_path, "trial", sid).exists()
+    assert len(calls) == (8 if case == "late" else 0)
+    if case == "invalid":
+        assert not cache.exists()
+    else:
+        assert snapshots == [stamp()]
+        if case == "late":
+            assert len(json.loads(cache.read_bytes())["records"]) == 6
+
+
+@pytest.mark.parametrize("kind", ["exit", "interrupt", "pause", "routing"])
+def test_worker_adapter_preserves_control_flow(tmp_path, monkeypatch, kind):
+    import shard_runner as sr
+    import task_surfaces as ts
+
+    original = {
+        "exit": SystemExit("other exit"),
+        "interrupt": KeyboardInterrupt(),
+        "pause": sr.SigtermInterrupt(n_entries_flushed=1, n_entries_total=4),
+        "routing": ts.ShardRoutingError("other route"),
+    }[kind]
+
+    def stop(*args, **kwargs):
+        raise original
+
+    monkeypatch.setattr(sr, "DEFAULT_SCORER", stop)
+    with pytest.raises(type(original)) as failure:
+        ts._score_shard_calibration_survey(
+            shard_manifest_path=tmp_path / "rows.jsonl", cache_path=tmp_path / "scores.json",
+            sigterm_event=None, flush_every=1, task_params={}, run_context=None,
+        )
+    assert failure.value is original
+
+
+def test_checkpoint_rehashes_each_distinct_path_once(tmp_path, monkeypatch):
+    manifest = _write_real_manifest(tmp_path, n_entries=4)
+    rows = [json.loads(line) for line in manifest.read_bytes().splitlines()]
+    rows[1]["path"] = rows[0]["path"]
+    manifest.write_bytes(b"".join((json.dumps(row) + "\n").encode() for row in rows))
+    inputs = ct._scoring_inputs(_make_args(manifest))
+    called = []
+    digest = ct._file_sha256
+
+    def record(path):
+        called.append(str(path))
+        return digest(path)
+
+    monkeypatch.setattr(ct, "_file_sha256", record)
+    inputs.verify()
+    assert sorted(called) == sorted({str(manifest), *(r["path"] for r in rows)})
+    Path(rows[0]["path"]).write_bytes(b"changed")
+    with pytest.raises(ct.CalibrationInputError, match="changed"):
+        inputs.verify()

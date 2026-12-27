@@ -131,7 +131,14 @@ someone else.
 If the manifest or selected text changes, stop. Restore the original
 bytes and paths before resuming the last good checkpoint, or use fresh
 destinations for new inputs. Preserve the original ledger. Deliberate
-`--refresh-cache` can discard an earlier partial.
+`--refresh-cache` can discard an earlier partial. Each checkpoint reads
+every distinct selected text path again. On large corpora, balance that
+cost against the amount of work you would lose between checkpoints.
+
+A shard worker that refuses these inputs records a failed shard and
+releases its claim. It leaves an earlier good checkpoint intact. Check
+the sources and the cache before retrying. A deliberate signal checkpoint
+still keeps its claim for the original worker to resume.
 
 Older caches can have correct-looking digests computed after scoring.
 Do not extend a partial without the snapshot marker. For historical
