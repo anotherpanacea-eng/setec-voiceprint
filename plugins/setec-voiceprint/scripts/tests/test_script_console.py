@@ -1,12 +1,14 @@
-"""Windows console encoding behavior for four existing plugin CLIs."""
+"""Plugin CLIs under a Windows code page, which cannot encode every character."""
 
 from __future__ import annotations
 
 import io
 import os
 from pathlib import Path
+import subprocess
 import sys
 
+import pytest
 
 from setec.core.script_console import enable_utf8_stdio
 
@@ -17,6 +19,21 @@ HELP_CASES = (
     ("adversarial_robustness_card.py", "Δ"),
     ("bigram_diff.py", "α"),
     ("cosine_explanation.py", "→"),
+    ("argument_certainty_calibration.py", "↔"),
+    ("argument_decision_audit.py", "→"),
+    ("biber_features.py", "→"),
+    ("document_layout_audit.py", "→"),
+    ("lambdag_audit.py", "λ"),
+    ("manuscript_bigram_diff.py", "α"),
+    ("model_family_attribution.py", "→"),
+    ("originality_audit.py", "−"),
+    ("rank_turbulence_audit.py", "Σ"),
+    ("reference_ecology_audit.py", "→"),
+    ("rewriting_invariance_audit.py", "⇒"),
+    ("calibration/aitdna_to_manifest.py", ""),
+    ("calibration/fetch_aitdna.py", ""),
+    ("calibration/polarity_audit.py", ""),
+    ("calibration/slice_bakeoff_v2.py", ""),
 )
 
 
@@ -25,6 +42,39 @@ def cp1252_env():
     env["PYTHONIOENCODING"] = "cp1252"
     env["PYTHONUTF8"] = "0"
     return env
+
+
+def _run_cp1252(script, *args):
+    return subprocess.run([sys.executable, str(SCRIPTS / script), *args],
+                          env=cp1252_env(), capture_output=True, timeout=120)
+
+
+@pytest.mark.parametrize("script, symbol", HELP_CASES)
+def test_help_prints_under_a_windows_code_page(script, symbol):
+    result = _run_cp1252(script, "--help")
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    if symbol:
+        assert symbol in result.stdout.decode("utf-8")
+
+
+def test_reports_print_under_a_windows_code_page(tmp_path):
+    before = tmp_path / "before.md"
+    before.write_text("The harbour was quiet. " * 60, encoding="utf-8")
+    result = _run_cp1252("capabilities.py", "list")
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    result = _run_cp1252("semantic_preservation_check.py", "--before", str(before),
+                         "--after", str(before))
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert "✓" in result.stdout.decode("utf-8")
+
+
+def test_dispatcher_carries_any_character_from_a_script(monkeypatch):
+    import setec_run
+
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    result = setec_run._run_subprocess([sys.executable, "-c", "print('\\u0394 \\u0141\\u00f3d\\u017a')"])
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "Δ Łódź"
 
 
 def test_text_wrappers_keep_stream_identity_and_each_error_policy(monkeypatch):

@@ -57,6 +57,7 @@ from typing import Any, Sequence
 
 from claim_license import ClaimLicense  # type: ignore
 from setec.core.manifest_core import resolve_path, validate_manifest  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 from output_schema import build_output  # type: ignore
 from register_taxonomy import (  # type: ignore
     assert_personal_register_isolated,
@@ -952,6 +953,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Per-POV-character voiceprints for multi-POV fiction. "

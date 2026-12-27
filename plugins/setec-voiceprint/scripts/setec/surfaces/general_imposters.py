@@ -84,6 +84,7 @@ from typing import Any, Iterable, Sequence
 
 
 from setec.core import acquisition_primitives as ac  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import (  # noqa: E402
     ClaimLicense,
@@ -1060,6 +1061,7 @@ def _infer_candidate_register(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

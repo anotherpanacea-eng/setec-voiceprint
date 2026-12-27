@@ -84,6 +84,7 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 _SCRIPTS_DIR = scripts_dir()
@@ -480,6 +481,7 @@ def _wordnet_available() -> bool:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "AIC-8 prestige-metaphor detector. Builds on the image-"

@@ -21,6 +21,7 @@ if find_spec("setec") is None:  # Direct nested launch from a detached directory
 from setec.contract.claim_license import ClaimLicense
 from setec.contract.output_schema import build_error_output, build_output
 from setec.core.hermetic import stub_active
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.surprisal_backend import (
     HERMETIC_REFUSAL, VALID_DTYPES, SurprisalBackend, SurprisalBackendError,
 )
@@ -454,6 +455,7 @@ def _run(args) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     argv = sys.argv[1:] if argv is None else argv
     args = None
     try:

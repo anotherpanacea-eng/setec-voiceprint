@@ -53,6 +53,7 @@ from setec.core.compression_thresholds import (  # type: ignore
     pos_bigram_kl_contributions,
 )
 from setec.core.dependency_primitives import HAS_SPACY  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 from bigram_diff import (  # type: ignore
     aggregate_cluster_mean,
     aggregate_cluster_pooled,
@@ -316,6 +317,7 @@ def _resolve_paths(dir_arg: str | None, files_arg: list[str] | None) -> list[Pat
 
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Per-bigram POS-bigram diff between two corpora."
     )

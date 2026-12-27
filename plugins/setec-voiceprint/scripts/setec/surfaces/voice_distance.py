@@ -29,6 +29,7 @@ from stylometry_core import (
 
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.contract.output_schema import build_baseline_metadata, build_error_output, build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 
 # Task-surface tag. See variance_audit.TASK_SURFACE for the framework
@@ -664,6 +665,7 @@ def _build_register_guard(
 
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Compare a target text to a writer/register stylometric baseline."
     )

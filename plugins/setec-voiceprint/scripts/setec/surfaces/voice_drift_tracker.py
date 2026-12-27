@@ -76,6 +76,7 @@ ROOT = scripts_dir()
 
 from claim_license import ClaimLicense  # type: ignore
 from setec.core.manifest_core import resolve_path, validate_manifest  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 from output_schema import build_output  # type: ignore
 import stylometry_core  # type: ignore
 from stylometry_core import (  # type: ignore
@@ -1299,6 +1300,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Track voice drift across time periods on a date-tagged "

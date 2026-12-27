@@ -601,7 +601,8 @@ def test_score_text_empty_with_top_k_returns_empty_tuple():
 
 class _FakeCausalLM:
     """Stand-in for `AutoModelForCausalLM.from_pretrained()` output.
-    Returns deterministic synthetic logits per call.
+    Returns deterministic synthetic logits per call, on the device the
+    input is on, as a real model does.
 
     Accepts ``attention_mask`` as a keyword argument to match the
     batched-scoring path's call signature; the fake ignores the
@@ -640,12 +641,14 @@ class _FakeCausalLM:
         batch_size = input_ids.shape[0]
         n = input_ids.shape[1]
         if self._logits is not None:
-            logits = self._logits
+            logits = self._logits.to(input_ids.device)
         else:
             # Default: uniform logits across the vocab. Every token
             # has equal probability 1/vocab_size; surprisal is
             # log2(vocab_size) bits per position.
-            logits = torch.zeros((batch_size, n, self.vocab_size))
+            logits = torch.zeros(
+                (batch_size, n, self.vocab_size), device=input_ids.device,
+            )
         out = mock.MagicMock()
         out.logits = logits
         return out

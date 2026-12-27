@@ -29,6 +29,7 @@ SCRIPT_DIR = scripts_dir()
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.verbatim_cover import (  # noqa: E402,F401 -- re-exported for existing importers
     DEFAULT_MIN_NGRAM,
     _MAX_SPAN,
@@ -145,6 +146,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", required=True, help="Path to the target text.")
     g = ap.add_mutually_exclusive_group(required=True)

@@ -51,7 +51,7 @@ def test_exception_call_does_not_accept_success():
 
 def test_native_rows_and_mutants(tmp_path):
     resource = os.environ["TEXTPRIMS_PUNKT_DATA"]
-    fixture = ROOT / "references/textprims/characterization.json"
+    fixture = ROOT / "plugins/setec-voiceprint/references/textprims/characterization.json"
     runner.run(fixture, resource)
     document = json.loads(fixture.read_text(encoding="utf-8"))
     document["rows"][0]["mutant"]["expected"] = document["rows"][0]["expected"]
@@ -82,7 +82,7 @@ def test_native_resolution_rejects_missing_resources(tmp_path):
 
 
 def _altered(tmp_path, change):
-    doc = json.loads((ROOT / "references/textprims/characterization.json").read_text(encoding="utf-8"))
+    doc = json.loads((ROOT / "plugins/setec-voiceprint/references/textprims/characterization.json").read_text(encoding="utf-8"))
     change(doc)
     path = tmp_path / "altered.json"
     path.write_text(json.dumps(doc))

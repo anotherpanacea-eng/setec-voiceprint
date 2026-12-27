@@ -699,7 +699,7 @@ def render_audit_markdown(audit: dict[str, Any]) -> str:
         for r in flip_recommendations:
             lines.append(
                 f"- `{r['signal']}` on `{r['model']}`: "
-                f"flip {r['registry_direction']!r} → "
+                f"flip {r['registry_direction']!r} -> "
                 f"{r['recommended_direction']['default']!r}. "
                 f"{r['recommended_direction']['rationale']}"
             )
@@ -803,7 +803,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "DEFAULT_REGISTRY_DIRECTIONS_BY_COMPARATOR_AND_SLICE table "
             "at the (comparator × judge × generator) cell. Used with "
             "--comparator-class + --generator to activate the inner-"
-            "most fallback layer (full path → per-class → default). "
+            "most fallback layer (full path -> per-class -> default). "
             "Used for the 13 RAID ``comparator_dependent`` cells where "
             "the direction differs by (LM-judge × generator-family). "
             "When the inner table has no entry for this specific cell, "

@@ -73,6 +73,7 @@ from claim_license import ClaimLicense, from_legacy  # type: ignore
 from output_schema import build_output  # type: ignore
 from setec.core.compression_thresholds import COMPRESSION_HEURISTICS  # type: ignore
 from setec.core.phrase_survival import preservation_phrases, split_by_survival  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 
 TASK_SURFACE = "craft_restoration"
@@ -995,6 +996,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Compare before/after SETEC diagnostics against an "

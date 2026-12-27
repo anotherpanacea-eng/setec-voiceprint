@@ -155,7 +155,7 @@ def _run(fixture):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--fixture", type=Path, default=ROOT / "references/textprims/characterization.json")
+    parser.add_argument("--fixture", type=Path, default=ROOT / "plugins/setec-voiceprint/references/textprims/characterization.json")
     parser.add_argument("--punkt-data", required=True, type=Path)
     args = parser.parse_args()
     print(f"{run(args.fixture, args.punkt_data)} primary/mutant rows passed")

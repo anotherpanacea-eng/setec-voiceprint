@@ -72,6 +72,7 @@ from setec.contract.output_schema import unwrap_envelope
 SCRIPT_DIR = scripts_dir()
 
 from setec.core import acquisition_primitives as ac  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "voice_coherence"
 TOOL_NAME = "generate_voice_report"
@@ -1104,6 +1105,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

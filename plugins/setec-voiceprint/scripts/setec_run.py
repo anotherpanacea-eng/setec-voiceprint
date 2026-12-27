@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -184,10 +185,15 @@ def _run_subprocess(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     # resolve relative to the consumer's CWD, not the repo root. Forcing
     # cwd=REPO_ROOT would break every relative input path the consumer
     # passes.
+    # Ask the script for UTF-8 and read UTF-8. On Windows a pipe otherwise uses
+    # the local code page, which cannot carry every character in a report.
     return subprocess.run(
         cmd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
 
 

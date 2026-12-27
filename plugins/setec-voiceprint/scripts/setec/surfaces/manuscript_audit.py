@@ -34,6 +34,7 @@ SCRIPT_DIR = scripts_dir()
 
 from claim_license import ClaimLicense  # type: ignore
 from setec.core.hermetic import stub_active
+from setec.core.script_console import enable_utf8_stdio
 from output_schema import build_baseline_metadata, build_output  # type: ignore
 
 
@@ -668,6 +669,7 @@ def render_dashboard(result: dict[str, Any]) -> str:
 # ---------- CLI ----------
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Cross-chapter Layer A variance audit for a manuscript."
     )

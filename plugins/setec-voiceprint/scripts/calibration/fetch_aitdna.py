@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         "--config", default="token", choices=list(KNOWN_CONFIGS),
         help=(
             "Which AITDNA notion config to fetch. Default: token (per-token "
-            "genesis provenance for the document-level τ label)."
+            "genesis provenance for the document-level tau label)."
         ),
     )
     parser.add_argument(

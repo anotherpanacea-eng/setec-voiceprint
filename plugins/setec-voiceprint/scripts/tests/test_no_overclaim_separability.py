@@ -172,7 +172,7 @@ def test_validation_harness_rendered_clean():
 
 
 def test_posture_doc_exists():
-    doc = REPO_ROOT / "references" / "POSTURE_no_overclaim_separability.md"
+    doc = REPO_ROOT / "plugins" / "setec-voiceprint" / "references" / "POSTURE_no_overclaim_separability.md"
     assert doc.is_file()
     body = doc.read_text(encoding="utf-8").lower()
     assert "2303.11156" in body

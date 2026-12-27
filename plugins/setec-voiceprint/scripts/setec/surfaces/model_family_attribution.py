@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import ClaimLicense  # noqa: E402
 from variance_audit import (  # noqa: E402
@@ -661,6 +662,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

@@ -77,6 +77,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from setec.core.script_console import enable_utf8_stdio
 from output_schema import build_output  # type: ignore
 from claim_license import ClaimLicense, with_state_caveats  # type: ignore
 from adversarial_robustness_card import (  # type: ignore
@@ -675,6 +676,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     # --build-proxy mode: regenerate a stdlib-proxy ladder fixture.
