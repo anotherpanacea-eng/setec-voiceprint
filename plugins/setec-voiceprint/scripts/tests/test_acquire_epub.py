@@ -287,6 +287,33 @@ def test_percent_encoded_chapter_href_is_read(tmp_path):
     assert ep.extract_one(item, str(book), opts)[0] == "The harbour was quiet."
 
 
+def test_member_name_holding_a_literal_percent_escape(tmp_path):
+    """`ch 01.xhtml` and `ch%2001.xhtml` can both exist; each href names one."""
+    plain = make_epub(
+        tmp_path / "plain.epub", title="Essays", author="Jane Doe", date="1901",
+        chapters=[("One", "<p>The harbour was quiet.</p>"), ("Two", "<p>The road was long.</p>")],
+    )
+
+    def book(name, members):
+        path = tmp_path / name
+        with zipfile.ZipFile(plain) as old, zipfile.ZipFile(path, "w") as new:
+            for member in old.namelist():
+                data = old.read(member)
+                if member.endswith(".opf"):
+                    data = data.replace(b'href="ch01.xhtml"', b'href="ch%2001.xhtml"')
+                    data = data.replace(b'href="ch02.xhtml"', b'href="ch%252001.xhtml"')
+                for before, after in members.items():
+                    member = member.replace(before, after)
+                new.writestr(member, data)
+        opts = ep.parse_options(make_args(str(path)))
+        return [ep.extract_one(item, str(path), opts)[0] for item in ep.discover_items(str(path), opts)]
+
+    texts = ["The harbour was quiet.", "The road was long."]
+    assert book("both.epub", {"ch01": "ch 01", "ch02": "ch%2001"}) == texts
+    # An archive that stores the undecoded name still works.
+    assert book("raw.epub", {"ch01": "ch%2001", "ch02": "ch%252001"})[0] in texts
+
+
 # --------------- end-to-end --------------------------------------
 
 
