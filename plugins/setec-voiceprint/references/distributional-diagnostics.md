@@ -113,7 +113,7 @@ FKGL_i = 0.39 · (W_i / 1) + 11.8 · (Sy_i / W_i) − 15.59
 
 per sentence, where W_i = words, Sy_i = syllables.
 
-**Why LLMs trip it.** RLHF compresses readability to a Goldilocks zone, typically FKGL 9-13 with std ≈ 1.0. Human writing shows std ≈ 3-4 on matched material; technical paragraphs spike to grade 14, anecdotes drop to grade 6. These figures were attributed to a 2024 medRxiv preprint by Liu et al. that could not be found, so treat them as unsourced.
+**Why LLMs may trip it.** The hypothesis is that RLHF compresses readability to a Goldilocks zone, typically FKGL 9-13 with std ≈ 1.0. Human writing shows std ≈ 3-4 on matched material; technical paragraphs spike to grade 14, anecdotes drop to grade 6. These figures were attributed to a 2024 medRxiv preprint by Liu et al. that could not be found, so treat them as unsourced.
 
 **Human reference.** Native fluent prose: FKGL std typically 3-5 across sentences. LLM outputs: typically 0.8-1.5.
 
@@ -194,7 +194,7 @@ MDD(sentence) = (1/(n−1)) · Σ |DD_i|
 
 over n−1 non-root edges. Report MDD per sentence; take SD across sentences.
 
-**Why LLMs trip it.** Liu Haitao (J. Cognitive Science 2008) and Futrell, Mahowald, Gibson (PNAS 2015) established that natural-text MDD is significantly smaller than for random projective linearizations of the same dependency tree (the dependency-distance minimization principle). That LLMs cluster MDD in a narrower distribution is this layer's working assumption, not a finding of either paper. Lee et al. (2024) compared simplifications of 220 sentences and report a mean MDD of 2.90 for the originals, 2.77 after human simplification and 2.87 after ChatGPT-3.5 simplification. The difference across the three sets was not statistically significant (p = 0.07), and the standard deviations were nearly equal (0.63, 0.60 and 0.62), which gives no sign of a narrower spread.
+**Why LLMs trip it.** Two studies support the dependency-distance minimization principle, against different baselines. Liu Haitao (J. Cognitive Science 2008) found that sentences in corpora of 20 languages have shorter dependencies than random dependency structures of the same length. Futrell, Mahowald, Gibson (PNAS 2015) kept each sentence's tree and shuffled its word order: across 37 languages, total dependency length grows more slowly with sentence length than in random projective orders. That LLMs cluster MDD in a narrower distribution is this layer's working assumption, not a finding of either study. Lee et al. (2024) compared simplifications of 220 sentences and report a mean MDD of 2.90 for the originals, 2.77 after human simplification and 2.87 after ChatGPT-3.5 simplification. The difference across the three sets was not statistically significant (p = 0.07), and the standard deviations were nearly equal (0.63, 0.60 and 0.62), which gives no sign of a narrower spread.
 
 **Human reference.** Native fluent prose: MDD-SD across sentences typically 0.8-1.4. LLM outputs: typically 0.4-0.7.
 
@@ -294,7 +294,7 @@ Layers B and C handle these questions. Layer A's job is to magnitude the smoothi
 - Lee, Leroy, Kauchak, Just (2024). Role of dependency distance in text simplification: A human vs ChatGPT simplification comparison. arXiv 2406.17787.
 - Liu et al. (2024). Readability variance in GPT-4 lay summaries. medRxiv preprint. *Not found: no matching record in Crossref or by web search as of December 2026.*
 - Tarım and Onan (2025). Can you detect the difference? arXiv 2507.10475.
-- Xu and Zubiaga (2025). Understanding the effects of RLHF on the quality and detectability of LLM-generated texts. arXiv 2503.17965. (Finds RLHF outputs longer, more repetitive and easier to detect. It does not report a collapse in readability variance.)
+- Xu and Zubiaga (2025). Understanding the effects of RLHF on the quality and detectability of LLM-generated texts. arXiv 2503.17965. (Finds RLHF outputs longer and more repetitive. Compared with the supervised model, detection improved for instruction following and worsened for question answering (Table 5). It does not report a collapse in readability variance.)
 - Sadasivan, Kumar, Balasubramanian, Wang, Feizi (2023). Can AI-generated text be reliably detected? arXiv 2303.11156.
 - Evert et al. (2017). Understanding and explaining Delta measures for authorship attribution. *Digital Scholarship in the Humanities*.
 - Burrows (2002). Delta: A measure of stylistic difference and a guide to likely authorship. *Literary and Linguistic Computing* 17(3).
