@@ -136,11 +136,15 @@ destinations for new inputs. Preserve the original ledger. Deliberate
 Older caches can have correct-looking digests computed after scoring.
 Do not extend a partial without the snapshot marker. For historical
 inspection of a compatible complete cache, use `--require-cache-hit`
-with the original `--records-cache` and a fresh `--out`. The standalone
-command warns and records `replay.input_verification` as
-`unverified_legacy_cache` for this case. A replay from those scores
-cannot verify that the current files produced them. Use a new cache
-and an independent fresh score pass for a new measurement.
+with the original `--records-cache` and a fresh `--out`. The command warns
+and records `replay.input_verification` as `unverified_legacy_cache`. Library
+callers that request the same inspection receive this warning in the
+returned scoring metadata. Keep that metadata with the records when
+deriving an entry. The historical cache itself stays unchanged.
+
+A replay from those scores cannot verify that the current files produced
+them. Use a new cache and an independent fresh score pass for a new
+measurement.
 
 Treat the ledger and caches as private. Slugs and simple routing identifiers
 are public labels. Keep operator notes separately. Private paths become

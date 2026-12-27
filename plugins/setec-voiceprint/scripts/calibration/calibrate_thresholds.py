@@ -1343,6 +1343,8 @@ def _replay(
             if name in sys.modules and hasattr(sys.modules[name], "__version__")
         },
     }
+    if meta.get("input_verification") == _UNVERIFIED_LEGACY:
+        replay["input_verification"] = _UNVERIFIED_LEGACY
     if standalone:
         def dtype(key: str) -> str | None:
             value = meta.get(key)
@@ -1433,7 +1435,7 @@ def _stratified_subsample(
 
 
 def _sample_entries(
-    entries: list[dict[str, Any]], args: argparse.Namespace, *, announce: bool = False,
+    entries: list[dict[str, Any]], args: argparse.Namespace,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """Scoring and replay must fingerprint exactly the same selected rows."""
     cap = getattr(args, "max_entries", None)
@@ -1442,14 +1444,7 @@ def _sample_entries(
     seed = getattr(args, "max_entries_seed", None)
     if seed is None:
         seed = getattr(args, "bootstrap_seed", 42) or 42
-    sampled, n_pos, n_neg = _stratified_subsample(entries, cap=int(cap), seed=int(seed))
-    if announce:
-        sys.stdout.write(
-            f"Sub-sampling: {len(sampled)} of {len(entries)} entries "
-            f"({n_pos} pos + {n_neg} neg, seed={seed}). "
-            "This is a PIPELINE CHECK, not a calibration — "
-            "small-N gates won't pass meaningfully.\n"
-        )
+    sampled, _, _ = _stratified_subsample(entries, cap=int(cap), seed=int(seed))
     return sampled, {
         "applied": True, "cap": int(cap), "n_used": len(sampled), "n_full": len(entries),
         "fraction": round(len(sampled) / len(entries), 4), "seed": int(seed),
@@ -1493,7 +1488,7 @@ def _corpus_text_fingerprint(
         resolved = entry.get("_resolved_path") or ""
         if not resolved:
             if capture is not None:
-                _input_changed("text path")
+                _input_unreadable("text path")
             rows.append((str(entry.get("id") or ""), "no-resolved-path"))
             continue
         try:
@@ -1507,7 +1502,7 @@ def _corpus_text_fingerprint(
                     _input_changed("corpus text")
         except OSError:
             if capture is not None:
-                _input_changed(f"text on line {entry['_lineno']}")
+                _input_unreadable(f"text on line {entry['_lineno']}")
             rows.append((str(resolved), "unreadable"))
     rows.sort()
     outer = hashlib.sha256()
@@ -1613,6 +1608,13 @@ def _save_score_cache(
 
 
 _INPUT_SNAPSHOT = "manifest-and-text-v1"
+_UNVERIFIED_LEGACY = "unverified_legacy_cache"
+
+
+def _input_unreadable(subject: str) -> NoReturn:
+    raise SystemExit(
+        f"Cannot read calibration {subject}. Check the source files before scoring or using a cache."
+    ) from None
 
 
 def _input_changed(subject: str) -> NoReturn:
@@ -1671,8 +1673,9 @@ def _require_valid_manifest(validation: dict[str, Any]) -> None:
 def _manifest_rows(path: Path) -> tuple[str | None, list[dict[str, Any]]]:
     try:
         validation, digest, rows = read_validated_manifest(path)
-    except OSError:
-        _input_changed("manifest")
+    except Exception:
+        # Unchecked loader exception text may include private source material.
+        _input_unreadable("manifest")
     _require_valid_manifest(validation)
     if digest is not None and len(rows) != validation.get("n_entries", len(rows)):
         raise SystemExit("Manifest validation failed to resolve every text path.")
@@ -1680,7 +1683,7 @@ def _manifest_rows(path: Path) -> tuple[str | None, list[dict[str, Any]]]:
 
 
 def _scoring_inputs(
-    args: argparse.Namespace, *, announce: bool,
+    args: argparse.Namespace, *,
     validated: tuple[str | None, list[dict[str, Any]]] | None = None,
 ) -> _ScoringInputs:
     path = Path(args.manifest)
@@ -1695,7 +1698,7 @@ def _scoring_inputs(
     if not entries:
         raise SystemExit(f"No entries with use={args.use!r} in {path}. Cannot score or verify a cache.")
     count = len(entries)
-    entries, sample = _sample_entries(entries, args, announce=announce)
+    entries, sample = _sample_entries(entries, args)
     # Both the batch and resume paths use record identifiers as keys.
     if len({_entry_id_for_record(e) for e in entries}) != len(entries):
         raise SystemExit("Selected record identifiers are ambiguous. Check the manifest.")
@@ -1819,7 +1822,7 @@ def score_corpus(
     """
     _check_scoring_signal(args)
     _bind_runtime_dependencies()
-    inputs = _inputs or _scoring_inputs(args, announce=True)
+    inputs = _inputs or _scoring_inputs(args)
     manifest_path = inputs.manifest
     entries = inputs.entries
     full_entry_count = inputs.full_count
@@ -1912,6 +1915,16 @@ def score_corpus(
     )
     positive_statuses = set(DEFAULT_POSITIVE_STATUSES)
     negative_statuses = set(DEFAULT_NEGATIVE_STATUSES)
+    if sub_sample_meta:
+        # Announce a cold or resumed score once, never a cache-only read.
+        n_pos = sum(e.get("ai_status") in positive_statuses for e in entries)
+        n_neg = sum(e.get("ai_status") in negative_statuses for e in entries)
+        sys.stdout.write(
+            f"Sub-sampling: {len(entries)} of {full_entry_count} entries "
+            f"({n_pos} pos + {n_neg} neg, seed={sub_sample_meta['seed']}). "
+            "This is a PIPELINE CHECK, not a calibration — "
+            "small-N gates won't pass meaningfully.\n"
+        )
     # 1.90.0+ batched Tier-4 surprisal scoring. When ``--tier4`` is
     # set AND a SurprisalBackend can be imported, pre-compute the
     # per-token surprisal series for chunks of ``surprisal_batch_size``
@@ -2563,7 +2576,7 @@ def load_or_score_corpus(
             cache_status = cached.get("status", "complete")
             if getattr(args, "_standalone_cli", False):
                 _check_cached_request(args, cache_meta, partial=cache_status == "in_progress")
-        inputs = _scoring_inputs(args, announce=cached is None, validated=validated)
+        inputs = _scoring_inputs(args, validated=validated)
         del validated
         if cached is not None:
             ok, reason = cache_is_compatible(
@@ -2576,6 +2589,10 @@ def load_or_score_corpus(
                     cache_meta, historical=bool(getattr(args, "require_cache_hit", False)),
                 )
                 inputs.verify()
+                if "input_snapshot" not in cache_meta:
+                    # Preserve the inspection warning for records-only callers.
+                    # Never backfill the marker into a historical cache.
+                    cache_meta = {**cache_meta, "input_verification": _UNVERIFIED_LEGACY}
                 records = cached.get("records") or []
                 sys.stdout.write(
                     f"Cache hit: {len(records)} records loaded from "
@@ -3110,12 +3127,10 @@ def derive_threshold(args: argparse.Namespace) -> dict[str, Any]:
     if standalone and (_hit or "input_snapshot" in scoring_meta):
         # A long sweep may outlive its inputs. Re-resolve the selection
         # and compare it with the snapshot before publishing the ledger.
-        current = _scoring_inputs(args, announce=False)
+        current = _scoring_inputs(args)
         if (current.digest != scoring_meta["manifest_sha256"]
                 or current.fingerprint != scoring_meta["corpus_text_fingerprint"]):
             _input_changed("input")
-        if "input_snapshot" not in scoring_meta:
-            entry["replay"]["input_verification"] = "unverified_legacy_cache"
     return entry
 
 

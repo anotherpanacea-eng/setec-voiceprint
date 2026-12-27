@@ -276,3 +276,60 @@ def test_cached_routing_precedes_opening_text_files(tmp_path, monkeypatch):
                         lambda *a, **kw: pytest.fail("opened corpus before routing"))
     with pytest.raises(ct.CalibrationRoutingError, match="routing"):
         ct.load_or_score_corpus(_make_args(manifest), cache_path=cache)
+
+
+def test_library_marks_legacy_metadata_and_records_only_entry(tmp_path, capsys):
+    manifest = _fixture(tmp_path / "rows")
+    args = _make_args(manifest)
+    cache = tmp_path / "scores.json"
+    ct.load_or_score_corpus(args, cache_path=cache)
+    payload = json.loads(cache.read_bytes())
+    payload["scoring_meta"].pop("input_snapshot")
+    cache.write_text(json.dumps(payload), encoding="utf-8")
+    before = cache.read_bytes()
+    args.require_cache_hit = True
+    rows, meta, hit = ct.load_or_score_corpus(args, cache_path=cache)
+    assert hit and "unverified" in capsys.readouterr().err.lower()
+    assert meta["input_verification"] == "unverified_legacy_cache"
+    entry = ct.derive_threshold_from_records(rows, args=args, scoring_meta=meta)
+    assert entry["replay"]["scope"] == "records_only"
+    assert entry["replay"]["input_verification"] == "unverified_legacy_cache"
+    assert cache.read_bytes() == before
+
+
+def test_subsample_notice_on_cold_and_resumed_scoring_only(tmp_path, monkeypatch, capsys):
+    manifest = _write_real_manifest(tmp_path, n_entries=10)
+    args = _make_args(manifest, max_entries=6, max_entries_seed=0, records_cache_flush_every=3)
+    cache = tmp_path / "scores.json"
+    count = 0
+
+    def interrupt(entry, **kw):
+        nonlocal count
+        count += 1
+        if count == 4:
+            raise KeyboardInterrupt
+        return _record(entry, **kw)
+
+    monkeypatch.setattr(ct, "score_smoothing_entry", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        ct.load_or_score_corpus(args, cache_path=cache)
+    notice = "Sub-sampling: 6 of 10 entries (3 pos + 3 neg, seed=0)"
+    assert capsys.readouterr().out.count(notice) == 1
+    monkeypatch.setattr(ct, "score_smoothing_entry", _record)
+    assert not ct.load_or_score_corpus(args, cache_path=cache)[2]
+    assert capsys.readouterr().out.count(notice) == 1
+    assert ct.load_or_score_corpus(args, cache_path=cache)[2]
+    assert notice not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("failure", [OSError, ValueError, RuntimeError])
+def test_initial_read_failure_is_controlled(tmp_path, monkeypatch, failure):
+    manifest = _write_real_manifest(tmp_path, n_entries=4)
+
+    def fail(*a, **kw):
+        raise failure("secret_marker")
+
+    monkeypatch.setattr(ct, "read_validated_manifest", fail)
+    with pytest.raises(SystemExit, match="Cannot read calibration manifest") as error:
+        ct.score_corpus(_make_args(manifest))
+    assert "secret_marker" not in str(error.value) and "resum" not in str(error.value)
