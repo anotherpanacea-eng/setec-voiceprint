@@ -118,6 +118,14 @@ def load_author_ids(path: Path) -> list[str] | None:
     return authors if authors and len(authors) == len(scores) else None
 
 
+_SIZE_TOLERANCE = 1e-9
+
+
+def _too_few(n: int, q: float) -> bool:
+    """The existing minimum-size rule for the FPR-bound gate."""
+    return math.floor(q * n + _SIZE_TOLERANCE) == 0
+
+
 def author_unit_warning(n_texts: int, n_authors: int, *,
                         fpr_bound: float | None, panel: str = "Calibration") -> str | None:
     """Warn when several calibration texts share an author.
@@ -130,20 +138,27 @@ def author_unit_warning(n_texts: int, n_authors: int, *,
         return None
     warning = (
         f"{panel} carries {n_texts} texts from {n_authors} authors. The "
-        "author is the exchangeable unit, so this pooled "
+        "author, not the text, is the exchangeable unit, so this pooled "
         "per-text calibration does not carry its stated guarantee for a new "
-        "author. An author-level guarantee needs author-level calibration "
+        "author; an author-level guarantee needs author-level calibration "
         "(for example, one score per author)."
     )
-    if fpr_bound is not None and math.floor(fpr_bound * n_authors + 1e-9) == 0:
+    if fpr_bound is not None and _too_few(n_authors, fpr_bound):
         warning += (
             f" Even then, {n_authors} authors cannot express fpr_bound = "
             f"{fpr_bound} under this gate."
         )
-        # A valid, very small bound can have an infinite float reciprocal.
-        required = 1 / fpr_bound
-        if math.isfinite(required):
-            warning += f" This gate requires at least {math.ceil(required)} authors."
+        # Quote an integer minimum only if it straddles the actual size
+        # check. Tiny bounds can overflow or lose unit precision on inversion.
+        estimate = (1 - _SIZE_TOLERANCE) / fpr_bound
+        if math.isfinite(estimate):
+            candidate = math.ceil(estimate)
+            # Division and multiplication may round on opposite sides.
+            for required in (candidate, candidate + 1, candidate - 1):
+                if (required > 0 and _too_few(required - 1, fpr_bound)
+                        and not _too_few(required, fpr_bound)):
+                    warning += f" This gate requires at least {required} authors."
+                    break
     return warning
 
 
@@ -164,7 +179,7 @@ def _report_authors(payload: dict[str, Any], n: int, authors: list[str] | None, 
         # Each missing ID could add a separate author. Only warn about
         # insufficient support if even that best case fails the size gate.
         upper = known + n - len(authors)
-        if fpr_bound is not None and math.floor(fpr_bound * upper + 1e-9) == 0:
+        if fpr_bound is not None and _too_few(upper, fpr_bound):
             warning += (
                 f" There are at most {upper} authors. Even this many cannot "
                 f"express fpr_bound = {fpr_bound} under this gate."
@@ -289,15 +304,13 @@ def threshold_at_fpr_bound(
             "fpr_bound": fpr_bound,
             "direction": direction,
         }
-    # floor(q*n) == 0 means n is too small for this q (this also covers every n whose
-    # conformal rank below would exceed n, where no finite threshold bounds the rate).
-    if math.floor(fpr_bound * n + 1e-9) == 0:
+    if _too_few(n, fpr_bound):
         return {
             "available": False,
             "reason": (
-                "calibration n too small to bound FPR <= fpr_bound: "
-                "floor(fpr_bound * n_calibration) = 0, so no non-empty flag set can satisfy the "
-                "bound; need n_calibration >= ceil(1/fpr_bound)."
+                "Calibration n too small for this gate. The size check requires "
+                "floor(fpr_bound * n_calibration) >= 1 with a rounding tolerance "
+                "of 1e-9. A sample of ceil(1/fpr_bound) scores suffices for this check."
             ),
             "mode": "fpr_bound",
             "fpr_bound": fpr_bound,

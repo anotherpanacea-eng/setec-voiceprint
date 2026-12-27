@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import random
+import subprocess
 import sys
 from pathlib import Path
 
@@ -337,6 +338,18 @@ def _both_reports(capsys, *args):
     md = capsys.readouterr().out
     assert all(w in md for w in payload["warnings"])
     assert "fixture_id_" not in raw + md
+    if payload["available"]:
+        r = payload["results"]
+        if r["mode"] == "fpr_bound":
+            assert f"Raw-score threshold:** {r['raw_score_comparator']} {r['raw_score_threshold']}" in md
+            assert f"order-statistic rank {r['order_statistic_rank']}" in md
+            assert f"in reference set: {r['in_reference_set']}" in md
+        else:
+            if r["mode"] == "one_class":
+                assert f"p-value:** {r['p_value']}" in md
+            else:
+                assert f"p-values:** {r['p_values']}" in md
+            assert f"Prediction set (coverage {r['coverage']}):** {r['prediction_set']}" in md
     return payload, md
 
 
@@ -439,3 +452,31 @@ def test_author_warning_survives_extreme_finite_fpr_bound(tmp_path, capsys):
     out, md = _both_reports(capsys, "--calibration", path, "--fpr-bound", "1e-310")
     assert not out["available"] and len(out["warnings"]) == 2
     assert "too small" in md and "cannot express" in md
+
+
+def test_author_support_minimum_matches_gate_through_launcher(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "conformal_gate.py"
+    ref = tmp_path / "scores.txt"
+
+    def launch(n, q, *, repeat=False):
+        ref.write_text("\n".join(f"{i},fixture_id_{i % 10 if repeat else i}"
+                                 for i in range(n)), encoding="utf-8")
+        args = [sys.executable, "-I", "-B", "-X", "utf8", str(script),
+                "--calibration", str(ref), "--fpr-bound", q, "--score", str(n - 1)]
+        md = subprocess.check_output(args, cwd=tmp_path, encoding="utf-8")
+        raw = subprocess.check_output([*args, "--json"], cwd=tmp_path, encoding="utf-8")
+        out = json.loads(raw)
+        assert "fixture_id_" not in raw + md and all(w in md for w in out["warnings"])
+        return out, md
+
+    small, md = launch(15, "0.05")
+    assert not small["available"] and "too small" in md and "No calibration scores" not in md
+    for q, minimum in (("0.05", 20), ("0.04999999999", 20), ("0.04999999995", 21)):
+        pooled, md = launch(30, q, repeat=True)
+        assert pooled["results"]["n_calibration_authors"] == 10
+        assert f"at least {minimum} authors" in md
+        assert not launch(minimum - 1, q)[0]["available"]
+        ok, md = launch(minimum, q)
+        assert ok["available"] and ok["results"]["in_reference_set"]
+        assert f"Raw-score threshold:** > {minimum - 1}.0" in md
+        assert "in reference set: True" in md
