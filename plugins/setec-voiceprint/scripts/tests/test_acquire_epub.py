@@ -294,14 +294,14 @@ def test_member_name_holding_a_literal_percent_escape(tmp_path):
         chapters=[("One", "<p>The harbour was quiet.</p>"), ("Two", "<p>The road was long.</p>")],
     )
 
-    def book(name, members):
+    def book(name, members, second_href=b"ch02.xhtml"):
         path = tmp_path / name
         with zipfile.ZipFile(plain) as old, zipfile.ZipFile(path, "w") as new:
             for member in old.namelist():
                 data = old.read(member)
                 if member.endswith(".opf"):
                     data = data.replace(b'href="ch01.xhtml"', b'href="ch%2001.xhtml"')
-                    data = data.replace(b'href="ch02.xhtml"', b'href="ch%252001.xhtml"')
+                    data = data.replace(b'href="ch02.xhtml"', b'href="' + second_href + b'"')
                 for before, after in members.items():
                     member = member.replace(before, after)
                 new.writestr(member, data)
@@ -309,9 +309,9 @@ def test_member_name_holding_a_literal_percent_escape(tmp_path):
         return [ep.extract_one(item, str(path), opts)[0] for item in ep.discover_items(str(path), opts)]
 
     texts = ["The harbour was quiet.", "The road was long."]
-    assert book("both.epub", {"ch01": "ch 01", "ch02": "ch%2001"}) == texts
+    assert book("both.epub", {"ch01": "ch 01", "ch02": "ch%2001"}, b"ch%252001.xhtml") == texts
     # An archive that stores the undecoded name still works.
-    assert book("raw.epub", {"ch01": "ch%2001"})[0] == texts[0]
+    assert book("raw.epub", {"ch01": "ch%2001"}) == texts
 
 
 # --------------- end-to-end --------------------------------------

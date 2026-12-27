@@ -236,7 +236,9 @@ def test_human_would_be_top_abstains():
     "label", ["human", "Human", "HUMAN", "humans", "human_writers", "human-writers", "people", "organic",
               "human_authors", "Human Text", "real_people", "non_ai_text", "human_v2",
               "Human v2.1", "Human-written v2.1", "Human authors (v2)", "human version 3",
-              "Human v2.1.0-rc1", "Human (v2.1-beta)", "human text v2.1b"]
+              "Human v2.1.0-rc1", "Human (v2.1-beta)", "human text v2.1b",
+              "Human v2.1.0-rc1+win64", "Human v2.1.0+exp.sha.5114f85", "Human v2.1.0-SNAPSHOT",
+              "human_authors 2026-12-27 nightly"]
 )
 def test_human_gate_not_defeatable_by_relabel(label):
     """The never-an-AI/human-verdict gate must NOT be defeatable by a one-character relabel. A reserved
@@ -257,7 +259,7 @@ def test_non_human_label_does_not_trip_human_gate():
     """The normalized human gate must not over-match: an ordinary family label that merely CONTAINS a
     human-ish substring (e.g. `humane_llm`, `superhuman`) is NOT the reserved human class and may be top."""
     for label in ("humane_llm", "superhuman", "gpt_humanlike", "human_edited_gpt",
-                  "gpt_humanlike v2.1", "Human (GPT) v2", "human_gpt4b", "Human Llama 3.1-rc1"):
+                  "gpt_humanlike v2.1", "Human (GPT) v2", "human_gpt4b", "Human Llama 3.1-rc1", "v2.1 gpt human"):
         assert mfa._is_human_label(label) is False, f"{label!r} must NOT match the reserved human class"
     fams = {"humane_llm": _family(_A_BASE, n=6), "modelX": _family(_B_BASE, n=6)}
     res = mfa.rank_families(dict(_A_BASE), fams)

@@ -53,7 +53,7 @@
   },
   "client": {
     "relative_path": "scripts/setec/consumer_client.py",
-    "sha256": "8d464d50c75388bb62b77ff09450d31b12ef93c1aed2b70a0e4e29d780e57b24"
+    "sha256": "3e81d5ca0f456401efe5010102f7d6892dc8bbea39f0c76cd05118fbb4f3aa3e"
   },
   "fixtures": {
     "semver_parser_sha256": "bde40af810df26ac89303117943f0b357e61285b90550ffb6e614e6db0d1c796",

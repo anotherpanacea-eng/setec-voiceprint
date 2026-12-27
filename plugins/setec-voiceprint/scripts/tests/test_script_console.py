@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -113,6 +114,39 @@ def test_dispatcher_carries_any_character_from_a_script(monkeypatch):
     result = setec_run._run_subprocess([sys.executable, "-c", "print('\\u0394 \\u0141\\u00f3d\\u017a')"])
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "Δ Łódź"
+
+
+@pytest.mark.parametrize("runner", ("consumer client", "external mirror", "gmail pipeline"))
+def test_other_runners_carry_any_character_from_a_script(tmp_path, monkeypatch, runner):
+    from setec.consumer_client import run_setec_script
+    from setec.external_mirror.workflow import _default_runner
+    from setec.surfaces.gmail_author_pipeline import _run_child
+
+    script = tmp_path / "speak.py"
+    script.write_text("print('\\u0394 \\u0141\\u00f3d\\u017a')", encoding="ascii")
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    command = [sys.executable, str(script)]
+    if runner == "consumer client":
+        location = SimpleNamespace(scripts_dir=tmp_path, version_str="test")
+        result = run_setec_script(script.name, [], location=location, capture_output=True)
+    elif runner == "external mirror":
+        result = _default_runner(command)
+    else:
+        result = _run_child(tmp_path, "stage", "check", command)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "Δ Łódź"
+
+
+@pytest.mark.parametrize("script", (
+    "external_mirror/build_prompts.py",
+    "acquisition_sources/build_opengrants_zenodo_source_list.py",
+    "surfaces/evidence_pack.py",
+))
+def test_nested_script_runs_directly_from_another_folder(tmp_path, script):
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    result = subprocess.run([sys.executable, str(SCRIPTS / "setec" / script), "--help"],
+                            env=env, cwd=tmp_path, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
 
 
 def test_text_wrappers_keep_stream_identity_and_each_error_policy(monkeypatch):

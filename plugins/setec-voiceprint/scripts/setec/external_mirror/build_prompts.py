@@ -38,7 +38,12 @@ import subprocess
 import sys
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
+from importlib.util import find_spec
 from pathlib import Path
+
+if find_spec("setec") is None:  # Run directly, without the launcher in scripts/.
+    sys.path.insert(0, str(Path(sys.path[0]).resolve().parents[1]))
+
 from setec.core.script_console import enable_utf8_stdio
 
 

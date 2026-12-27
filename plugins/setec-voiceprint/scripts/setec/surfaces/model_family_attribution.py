@@ -92,12 +92,10 @@ _FILLER_WORDS = frozenset({
 })
 
 
-# `v2.1`, `2.1-rc1`, `v2.1b`: the whole version goes before the words are read,
-# or its `rc` or `b` would pass for the name of a family.
-_VERSION_RE = re.compile(
-    r"(?<![^\W_])(?:v|ver|version)?[\W_]?\d+(?:[._]\d+)*"
-    r"(?:[\W_]?(?:alpha|beta|preview|post|final|build|dev|pre|rc|a|b)[\W_]?\d*)*(?![^\W_])"
-)
+# Where a version starts: `v2.1`, `version 3`, `2.1`. What follows a number says
+# which version it is (`-rc1+win64`, `-SNAPSHOT`), so no word after it can name
+# the family when a word before it already does.
+_VERSION_START_RE = re.compile(r"(?<![^\W_])(?:v|ver|version)?[\W_]?\d")
 
 
 def _is_human_label(family: str) -> bool:
@@ -106,9 +104,13 @@ def _is_human_label(family: str) -> bool:
     (`Human`) nor a near-synonym (`humans`, `human_authors`, `people`) can route a 'reads most like HUMAN'
     ruling around the gate."""
     norm = "_".join(family.strip().casefold().replace("-", "_").split())
-    # Punctuation separates words too, so `Human (v2)` reads as `human`.
-    words = [w.rstrip("0123456789") for w in re.split(r"[\W_]+", _VERSION_RE.sub(" ", norm))]
-    core = [w for w in words if w and w not in _FILLER_WORDS]
+    def naming_words(text: str) -> list[str]:
+        # Punctuation separates words too, so `Human (v2)` reads as `human`.
+        words = [w.rstrip("0123456789") for w in re.split(r"[\W_]+", text)]
+        return [w for w in words if w and w not in _FILLER_WORDS]
+
+    version = _VERSION_START_RE.search(norm)
+    core = (naming_words(norm[:version.start()]) if version else []) or naming_words(norm)
     return (
         norm in RESERVED_HUMAN_LABELS
         or "_".join(core) in RESERVED_HUMAN_LABELS
