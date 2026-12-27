@@ -529,8 +529,12 @@ def test_envelope_includes_hans_reference(tmp_path):
     assert any("Hans et al. 2024" in r for r in refs)
 
 
-@pytest.mark.parametrize("requested", ["v1", "v2"])
-def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeypatch, capsys, requested):
+@pytest.mark.parametrize("requested,aligned,replay", [
+    ("v1", True, "v1"), ("v2", False, "v1"), ("v2", True, "v2"), ("auto", True, "v2"),
+])
+def test_operator_command_round_trips_on_cold_and_resumed_runs(
+    tmp_path, monkeypatch, capsys, requested, aligned, replay,
+):
     """Run both parsers. Four decimal places used to turn a tie into a false positive."""
     import math
     import shlex
@@ -555,6 +559,15 @@ def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeyp
             i = int(text.split()[2])
             return [scores[i]] if self.model_id == left else [1.0]
 
+        def tokenizer_identity(self):
+            return {"tokenizer_class": "toy", "vocab_size": 2,
+                    "vocab_sha256": "shared" if aligned else self.model_id}
+
+        def score_text_with_distributions(self, text):
+            # A uniform two-token distribution gives a denominator of ln(2).
+            mismatch = self.model_id == right and text.startswith("fallback")
+            return self.score_text(text), [[-math.log(2)] * 2], [0, int(mismatch)]
+
     monkeypatch.setattr(cal.bin_audit, "SurprisalBackend", Backend)
     cache, md = tmp_path / "checkpoint.json", tmp_path / "calibration.md"
     args = [
@@ -577,14 +590,15 @@ def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeyp
         command = report.split("```")[1].replace("\\\n", " ")
         words = shlex.split(command)
         assert words[:3] == ["python3", "binoculars_audit.py", "TARGET.txt"]
-        # This backend lacks matching tokenizers. Even a v2 request calibrated v1.
-        assert "--score-version=v1" in words
+        assert f"--score-version={replay}" in words
+        version = cal.bin_audit.SCORE_VERSION_V2 if replay == "v2" else cal.bin_audit.SCORE_VERSION_V1
         saved_report = json.loads((tmp_path / "calibration.json").read_text(encoding="utf-8"))
         derived = saved_report["results"]["derived_thresholds"]
         flags = []
         for f in files:
             assert cal.bin_audit.main([str(f), *words[3:], "--json"]) == 0
             evidence = json.loads(capsys.readouterr().out)["results"]
+            assert evidence["score_version"] == version
             flags.append(evidence["verdict_band"] == "ai_likely")
         assert sum(flags[:40]) / 40 == derived["tpr_at_low"] == 19 / 40
         assert sum(flags[40:]) / 40 == derived["fpr_at_low"] == 0
@@ -592,15 +606,25 @@ def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeyp
         for s, band in zip(probes, ["ai_likely"] + ["indeterminate"] * 3 + ["human_likely"]):
             target.write_text(f"probe score {len(scores)}")
             scores.append(s)
-            assert cal.bin_audit.main([str(target), *words[3:], "--json"]) == 0
+            rendered = tmp_path / "probe.md"
+            assert cal.bin_audit.main([str(target), *words[3:], "--json", "--out-md", str(rendered)]) == 0
+            assert "low=0.500061, high=0.500079" in rendered.read_text(encoding="utf-8")
             result = json.loads(capsys.readouterr().out)["results"]
             assert result["thresholds"] == {"low": low, "high": high}
             assert result["verdict_band"] == band
-            assert result["score_version"] == cal.bin_audit.SCORE_VERSION_V1
+            assert result["score_version"] == version
             for role, model, rev in [("scorer", left, "one"), ("observer", right, "two")]:
                 assert result[role]["model_id"] == model
                 assert result[role]["revision"] == rev
                 assert result[role]["identifier_block"]["dtype_requested"] == "fp32"
+
+        if replay == "v2":
+            target.write_text("fallback score 0")
+            assert cal.bin_audit.main([str(target), *words[3:], "--json"]) == 0
+            fallback = json.loads(capsys.readouterr().out)["results"]
+            assert fallback["score_version"] == cal.bin_audit.SCORE_VERSION_V1
+            assert fallback["verdict_band"] == "uncalibrated"
+            assert "v2_thresholds_withheld_on_v1_fallback" in fallback["caveats"]
 
 
 def test_replay_uses_only_contributing_versions(tmp_path):
@@ -632,15 +656,16 @@ def test_replay_requires_consistent_settings_and_scores(tmp_path):
 
     manifest, results = _make_full_results(tmp_path)
     envelope = cal.compose_envelope(manifest_path=manifest, results=results)
-    for path, value in [
-        (("score_version",), "unknown"),
-        (("per_entry_scores", 0, "score_version"), None),
-        (("per_entry_scores", 0, "score_version"), cal.bin_audit.SCORE_VERSION_V1),
-        (("observer", "identifier_block", "id"), "different"),
-        (("scorer", "identifier_block", "dtype_requested"), "fp16"),
-        (("observer", "identifier_block", "revision"), "broken\nrevision"),
-        (("derived_thresholds", "high"), float("inf")),
-        (("gates", "sufficient_negatives"), False),
+    assert "python3 binoculars_audit.py" in cal.render_markdown(envelope)
+    for path, value, reason in [
+        (("score_version",), "unknown", "unknown score version"),
+        (("per_entry_scores", 0, "score_version"), None, "inconsistent score versions"),
+        (("per_entry_scores", 0, "score_version"), cal.bin_audit.SCORE_VERSION_V1, "inconsistent score versions"),
+        (("observer", "identifier_block", "id"), "different", "inconsistent observer identity"),
+        (("scorer", "identifier_block", "dtype_requested"), "fp16", "requested precision"),
+        (("observer", "identifier_block", "revision"), "broken\nrevision", "cannot render --observer-revision"),
+        (("derived_thresholds", "high"), float("inf"), "degenerate threshold layout"),
+        (("gates", "sufficient_negatives"), False, "Replay withheld because of sufficient_negatives"),
     ]:
         # Mutate an existing report, since the schema rejects nonfinite values on creation.
         changed = copy.deepcopy(envelope)
@@ -650,6 +675,7 @@ def test_replay_requires_consistent_settings_and_scores(tmp_path):
         obj[path[-1]] = value
         md = cal.render_markdown(changed)
         assert "INSPECTION ONLY" in md and "python3 binoculars_audit.py" not in md, path
+        assert reason in md, path
 
 
 def test_markdown_has_expected_sections(tmp_path):
