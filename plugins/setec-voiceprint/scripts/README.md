@@ -1881,23 +1881,29 @@ python3 calibration_survey.py \
 
 ## calibrate_thresholds.py
 
-Per-signal threshold derivation from a labeled records cache: ROC sweep at target FPR, Hanley-McNeil CIs, optional bootstrap (CPU or torch-engine GPU). Emits a JSON provenance entry consumable by the survey wrapper or directly. Same CLI flag surface as `calibration_survey.py` for the routing axes + caching + subsampling so single-signal runs match survey runs bit-for-bit.
+Derive a threshold for one signal at a target false-positive rate from a labeled manifest or a compatible records cache. The survey has additional options, including length stratification. A standalone run on the full manifest can use a different sample.
 
 ### Usage
 
+From the repository root, use an existing **synthetic** validation manifest in a private sibling directory. This example disables all model tiers and uses ten bootstrap draws for a quick check.
+
 ```bash
-python3 calibrate_thresholds.py \
-    --manifest MANIFEST.jsonl --signal SIGNAL \
-    --fpr-target 0.01 \
-    [--comparator-class CLASS] [--judge J --generator G] \
-    [--records-cache CACHE.json] [--bootstrap-engine torch] \
-    --out threshold.json
+python3 plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py \
+    --manifest "../operator data/example manifest.jsonl" --signal burstiness_B \
+    --fpr-target 0.01 --bootstrap-engine loop --bootstrap-seed 91 --bootstrap-resamples 10 \
+    --no-tier2 --no-tier3 --no-tier4 --slug fixture_only \
+    --out "../operator data/audit 1.json"
 ```
 
-### Notes
+On Windows, use `py -3.12` or your Python interpreter and place the arguments on one line. Resolve relative arguments from the working directory. Choose a fresh private `--out` on a filesystem that supports hard links.
 
-- **Records cache.** Avoids re-scoring across signals or across `--fpr-target` sweeps. `cache_is_compatible` invalidates on any field that affects the per-record score (model, dtype, comparator class, judge, generator). Pre-1.X caches without those fields are treated as `None` on the cached side.
-- **Replay command.** Each derived threshold's provenance includes a `harness_command` field reconstructing the exact CLI that produced it, including all routing flags. Ledger inspection doesn't require shell-history search.
+### Replay
+
+- Treat `harness_command` as display text. Historical entries can omit tier opt-outs, sampling settings, seeds or draw counts. Recover missing settings from the original run record before replay.
+- Follow [Replaying a calibration safely](calibration/PROVENANCE.md#replaying-a-calibration-safely) for a trusted entry with `replay.version == 1` and `standalone` or `subsample` scope. Verify the script and manifest digests (stored as `sha256:` plus hex), environment, sample and enabled tiers. A subsample remains a pipeline check.
+- Review `replay.argv` and bind each input slot separately, including the original manifest and a **new** output. If `local_input_names` is nonempty, supply the original values and bind `expect_local_inputs` to the trusted private JSON record of those settings. Stop for missing inputs or unexpected model work. Run the Python executable, verified script and arguments as a list with `subprocess.run(..., shell=False, check=True)`.
+- A cached replay needs a compatible complete cache and `--require-cache-hit`. Use the original working directory and the same spelling of the manifest path. With relative text paths, switching to an absolute manifest path can change the cache fingerprint even for the same files. Keep the cache and earlier ledgers intact.
+- Compare the ordered pair digest, threshold, rates and intervals before reuse. A matching model alias alone cannot establish identical weights.
 
 ---
 
