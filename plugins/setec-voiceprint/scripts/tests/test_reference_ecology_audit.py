@@ -113,10 +113,12 @@ def test_each_link_is_counted_once():
         (f"[ref]( {url} )", 1, 0),
         (f"[{url}]({url})", 1, 0),
         (f"[![alt](img.png)]({url})", 1, 0),
+        (f"[![alt](img.png)](<{url}>)", 1, 0),
         (f"[ref](local.md) ({url})", 1, 1),
     ):
         links = rea.audit_references(text)["links"]
         assert (links["markdown"], links["bare_urls"]) == (markdown, bare), text
+        assert links["top_domains"] == [("example.test", 1)], text
 
 
 def test_bare_url_in_parentheses_is_a_link():

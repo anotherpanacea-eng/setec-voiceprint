@@ -125,6 +125,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 PRIVATE_DIR = REPO_ROOT / "ai-prose-baselines-private"
 DEFAULT_SOURCE_DIR = PRIVATE_DIR / "raid"
@@ -602,6 +603,7 @@ def convert(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Convert RAID parquet files (in "

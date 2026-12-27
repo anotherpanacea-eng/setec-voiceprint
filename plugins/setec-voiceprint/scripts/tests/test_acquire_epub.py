@@ -311,7 +311,7 @@ def test_member_name_holding_a_literal_percent_escape(tmp_path):
     texts = ["The harbour was quiet.", "The road was long."]
     assert book("both.epub", {"ch01": "ch 01", "ch02": "ch%2001"}) == texts
     # An archive that stores the undecoded name still works.
-    assert book("raw.epub", {"ch01": "ch%2001", "ch02": "ch%252001"})[0] in texts
+    assert book("raw.epub", {"ch01": "ch%2001"})[0] == texts[0]
 
 
 # --------------- end-to-end --------------------------------------

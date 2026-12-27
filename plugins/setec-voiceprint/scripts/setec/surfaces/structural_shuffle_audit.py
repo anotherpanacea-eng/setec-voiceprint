@@ -173,6 +173,7 @@ DEFAULT_DOES_NOT_LICENSE = (
 
 from setec.core.textprims import _WORD_RE
 from setec.core.hermetic import stub_active
+from setec.core.script_console import enable_utf8_stdio
 # Sentence boundary for split_sentences (stdlib only): split after a
 # sentence-final punctuation mark followed by whitespace.
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
@@ -609,6 +610,7 @@ def render_markdown(envelope: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Structural-shuffle perplexity audit — perplexity shift under "

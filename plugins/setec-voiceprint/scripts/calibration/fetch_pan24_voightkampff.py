@@ -35,6 +35,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from setec.core.acquisition_primitives import is_private_safe_path  # type: ignore  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 ZENODO_URL = "https://zenodo.org/records/10718757/files/pan24-generative-authorship-news.zip?download=1"
 DOI = "10.5281/zenodo.10718757"
@@ -210,6 +211,7 @@ def _safe_extract(z: zipfile.ZipFile, dest: Path) -> list[str]:
 
 
 def main():
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--refresh", action="store_true", help="re-download even if present")
     ap.add_argument("--dest", default=None,

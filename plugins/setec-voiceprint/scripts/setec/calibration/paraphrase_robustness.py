@@ -76,6 +76,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from output_schema import build_output  # type: ignore  # noqa: E402
 from claim_license import ClaimLicense  # type: ignore  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from setec.core.validation_metrics import fallback_roc_auc  # type: ignore  # noqa: E402
 
 TASK_SURFACE = "validation"
@@ -709,6 +710,7 @@ def run_from_injected_scores(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Detector-level AUC-degradation harness (spec 33, M1, model-free "

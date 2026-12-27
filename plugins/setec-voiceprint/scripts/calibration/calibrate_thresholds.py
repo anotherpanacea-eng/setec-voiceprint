@@ -66,6 +66,7 @@ if str(SCRIPTS) not in sys.path:
 
 from setec.core.manifest_core import validate_manifest  # type: ignore
 from setec.core.compression_thresholds import COMPRESSION_HEURISTICS  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 # These scoring imports are also public aliases used by calibration callers.
 # Resolve direct attribute/from-import access to the genuine object, while
@@ -2757,6 +2758,7 @@ def append_to_ledger(out_path: Path, entry: dict[str, Any], replace: bool) -> No
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Direction-aware per-signal threshold sweep + provenance "

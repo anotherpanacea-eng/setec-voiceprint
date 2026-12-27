@@ -51,6 +51,7 @@ from setec.surfaces.repetition_audit import (  # type: ignore
 )
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.contract.output_schema import build_baseline_metadata, build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 from manuscript_audit import (  # type: ignore
     load_chapter_dir,
     split_manuscript,
@@ -395,6 +396,7 @@ def render_report(
 # ---------- CLI ----------
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Manuscript-wide vocabulary repetition audit. "
                     "Surfaces dispersed habit-vocabulary across chapters."

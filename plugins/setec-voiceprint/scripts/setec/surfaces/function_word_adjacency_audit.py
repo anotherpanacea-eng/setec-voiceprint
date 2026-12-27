@@ -57,6 +57,7 @@ from claim_license import from_legacy  # noqa: E402
 # the edge-total tie is exact — not two parallel implementations that can drift.
 from function_word_grammar_audit import _tokens_lower, function_word_runs  # noqa: E402
 from stylometry_core import FUNCTION_WORDS  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "voice_coherence"
 TOOL_NAME = "function_word_adjacency_audit"
@@ -498,6 +499,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="Path to the target text.")

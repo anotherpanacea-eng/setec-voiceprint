@@ -66,6 +66,7 @@ from output_schema import (  # noqa: E402
     build_output,
 )
 from stylometry_core import word_tokens  # type: ignore  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "token_cohesiveness"
 TOOL_NAME = "tocsin_audit"
@@ -548,6 +549,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     # Usage errors (exit 2) before any I/O — argparse-adjacent validation.

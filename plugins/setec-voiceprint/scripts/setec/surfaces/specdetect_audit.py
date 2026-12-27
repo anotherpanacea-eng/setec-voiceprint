@@ -185,6 +185,7 @@ DEFAULT_DOES_NOT_LICENSE = (
 
 from setec.core.textprims import _WORD_RE
 from setec.core.hermetic import stub_active
+from setec.core.script_console import enable_utf8_stdio
 
 
 from setec.core.textprims import count_words_alpha_lower as count_words
@@ -810,6 +811,7 @@ def render_markdown(envelope: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "SpecDetect spectral audit (Luo et al. 2025) — Surface-5 "

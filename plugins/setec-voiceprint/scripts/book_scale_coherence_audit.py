@@ -68,6 +68,7 @@ from setec.core.book_scale_common import (
     script_warnings,
     word_count,
 )
+from setec.core.script_console import enable_utf8_stdio
 
 # A literal, because the capability drift gate reads it (book_scale_common.SURFACE).
 TASK_SURFACE = "smoothing_diagnosis"
@@ -621,6 +622,7 @@ def _output_problem(args: argparse.Namespace) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_parser().parse_args(argv)
     problem = _output_problem(args)
     if problem:

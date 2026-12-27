@@ -63,6 +63,7 @@ from typing import Any
 import capabilities  # type: ignore
 from output_schema import REASON_CATEGORIES, SCHEMA_VERSION, build_error_output  # type: ignore
 from setec.core.hermetic import MODEL_MODULES, stub_active
+from setec.core.script_console import enable_utf8_stdio
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 _MANIFEST_PLUGIN_PREFIX = Path("plugins") / "setec-voiceprint"
@@ -696,6 +697,7 @@ def dispatch(
 # ---------- CLI ----------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
 
     # --list / --help are handled before surface parsing so they don't

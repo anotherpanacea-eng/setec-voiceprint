@@ -39,6 +39,7 @@ import sys
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from setec.core.script_console import enable_utf8_stdio
 
 
 # ============================================================
@@ -464,6 +465,7 @@ def _parse_int_list(s: str) -> list[int]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Phase A prompt builder for External Mirror Discrimination."
     )

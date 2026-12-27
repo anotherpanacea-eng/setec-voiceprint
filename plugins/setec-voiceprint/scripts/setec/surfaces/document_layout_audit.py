@@ -66,11 +66,11 @@ _BLOCKQUOTE_RE = re.compile(r"^\s*>\s?")
 _FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 _HR_RE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _SETEXT_RE = re.compile(r"^ {0,3}(=+|-+)\s*$")
-_MD_LINK_RE = re.compile(r"\[[^\]]+\]\([^)]+\)")
 _BARE_URL_RE = re.compile(r"(?<!\]\()\bhttps?://[^\s)]+")
 _TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
 
 
+from setec.core.markdown_links import MD_LINK_RE
 from setec.core.textprims import count_words_unicode_hyphen as count_words
 
 
@@ -126,8 +126,8 @@ def audit_layout(text: str) -> dict[str, Any]:
             continue
 
         # Links counted on every non-code line (incl. headings/lists).
-        md_links += len(_MD_LINK_RE.findall(line))
-        bare_urls += len(_BARE_URL_RE.findall(_MD_LINK_RE.sub(" ", line)))
+        md_links += sum(1 for _ in MD_LINK_RE.finditer(line))
+        bare_urls += len(_BARE_URL_RE.findall(MD_LINK_RE.sub(" ", line)))
 
         hm = _ATX_HEADING_RE.match(line)
         if hm:

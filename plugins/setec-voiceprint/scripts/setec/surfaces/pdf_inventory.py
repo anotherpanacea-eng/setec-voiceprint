@@ -67,6 +67,7 @@ from setec.paths import scripts_dir
 SCRIPT_DIR = scripts_dir()
 
 from setec.core import acquisition_primitives as ac  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "pdf_inventory"
@@ -867,6 +868,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

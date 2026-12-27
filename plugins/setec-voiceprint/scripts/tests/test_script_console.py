@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -37,16 +38,16 @@ HELP_CASES = (
 )
 
 
-def cp1252_env():
+def code_page_env(code_page="cp1252"):
     env = os.environ.copy()
-    env["PYTHONIOENCODING"] = "cp1252"
+    env["PYTHONIOENCODING"] = code_page
     env["PYTHONUTF8"] = "0"
     return env
 
 
-def _run_cp1252(script, *args):
+def _run_cp1252(script, *args, code_page="cp1252"):
     return subprocess.run([sys.executable, str(SCRIPTS / script), *args],
-                          env=cp1252_env(), capture_output=True, timeout=120)
+                          env=code_page_env(code_page), capture_output=True, timeout=120)
 
 
 @pytest.mark.parametrize("script, symbol", HELP_CASES)
@@ -66,6 +67,43 @@ def test_reports_print_under_a_windows_code_page(tmp_path):
                          "--after", str(before))
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
     assert "✓" in result.stdout.decode("utf-8")
+
+
+@pytest.mark.parametrize("script, code_page, symbol", (
+    ("setec_run.py", "cp932", "—"),
+    ("calibration/polarity_audit.py", "cp1251", "×"),
+    ("evidence_pack.py", "cp932", "—"),
+))
+def test_help_prints_under_other_code_pages(script, code_page, symbol):
+    result = _run_cp1252(script, "--help", code_page=code_page)
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert symbol in result.stdout.decode("utf-8")
+
+
+@pytest.mark.parametrize("script, options", (
+    ("chapter_distinctiveness_audit.py", []),
+    ("manuscript_repetition_audit.py", ["--baseline-dir", "baseline"]),
+))
+def test_chapter_titles_print_under_a_windows_code_page(tmp_path, monkeypatch, script, options):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "baseline").mkdir()
+    (tmp_path / "baseline" / "a.txt").write_text("The hill was steep. " * 60, encoding="utf-8")
+    book = tmp_path / "book.md"
+    book.write_text("\n\n".join(
+        f"# Chapter {n} Łódź\n\n" + f"The {word} harbour was quiet and the {word} road was long. " * 40
+        for n, word in ((1, "grey"), (2, "green"))), encoding="utf-8")
+    result = _run_cp1252(script, str(book), *options)
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert "Łódź" in result.stdout.decode("utf-8")
+
+
+def test_feature_dedup_summary_prints_under_a_windows_code_page(tmp_path):
+    source = tmp_path / "candidates.jsonl"
+    source.write_text(json.dumps({"feature_id": "a1", "name": "pace"}) + "\n", encoding="utf-8")
+    result = _run_cp1252("replication/feature_dedup.py", "--candidates-jsonl", str(source),
+                         "--out-jsonl", str(tmp_path / "out.jsonl"), "--no-embed")
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert "→" in result.stdout.decode("utf-8")
 
 
 def test_dispatcher_carries_any_character_from_a_script(monkeypatch):

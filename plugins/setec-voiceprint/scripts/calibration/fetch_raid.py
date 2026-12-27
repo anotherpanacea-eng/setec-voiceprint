@@ -65,6 +65,11 @@ import os
 import sys
 from pathlib import Path
 
+SCRIPTS = Path(__file__).resolve().parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
+
 # After 1.16.0, scripts ship inside the plugin directory, so the
 # file lives at
 # ``<repo>/plugins/setec-voiceprint/scripts/calibration/foo.py``.
@@ -313,6 +318,7 @@ def _write_revision_record(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Download the RAID benchmark from HuggingFace into "

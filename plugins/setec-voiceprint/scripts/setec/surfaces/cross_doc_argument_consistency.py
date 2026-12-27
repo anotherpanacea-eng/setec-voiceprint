@@ -63,6 +63,7 @@ from setec.core.cross_doc_consistency_schema import (  # noqa: E402
     validate_results,
     SchemaError,
 )
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from cross_doc_novelty_profile import (  # noqa: E402
     _load_reference_dir,
     _load_reference_manifest,
@@ -590,6 +591,7 @@ def compose_envelope(
 # ---------- CLI -----------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )

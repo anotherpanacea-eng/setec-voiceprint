@@ -98,6 +98,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 SCRIPT_DIR = scripts_dir() / "replication"
@@ -494,6 +495,7 @@ def prompt_bootstrap_macro_f1(
 # ---------- main ---------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Stage C1 (binary) / C2 (multiclass) XGBoost training "

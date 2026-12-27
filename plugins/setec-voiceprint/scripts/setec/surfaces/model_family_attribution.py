@@ -92,14 +92,22 @@ _FILLER_WORDS = frozenset({
 })
 
 
+# `v2.1`, `2.1-rc1`, `v2.1b`: the whole version goes before the words are read,
+# or its `rc` or `b` would pass for the name of a family.
+_VERSION_RE = re.compile(
+    r"(?<![^\W_])(?:v|ver|version)?[\W_]?\d+(?:[._]\d+)*"
+    r"(?:[\W_]?(?:alpha|beta|preview|post|final|build|dev|pre|rc|a|b)[\W_]?\d*)*(?![^\W_])"
+)
+
+
 def _is_human_label(family: str) -> bool:
     """True when `family` names the reserved human class. Casefolded + stripped + inner whitespace/hyphen
     collapsed, then matched against RESERVED_HUMAN_LABELS and the human-word rule above, so neither case
     (`Human`) nor a near-synonym (`humans`, `human_authors`, `people`) can route a 'reads most like HUMAN'
     ruling around the gate."""
     norm = "_".join(family.strip().casefold().replace("-", "_").split())
-    # Punctuation separates words too, so `Human v2.1` and `Human (v2)` lose their version.
-    words = [w.rstrip("0123456789") for w in re.split(r"[\W_]+", norm)]
+    # Punctuation separates words too, so `Human (v2)` reads as `human`.
+    words = [w.rstrip("0123456789") for w in re.split(r"[\W_]+", _VERSION_RE.sub(" ", norm))]
     core = [w for w in words if w and w not in _FILLER_WORDS]
     return (
         norm in RESERVED_HUMAN_LABELS

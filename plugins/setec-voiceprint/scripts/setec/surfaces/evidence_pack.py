@@ -31,6 +31,7 @@ import sys
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
+from setec.core.script_console import enable_utf8_stdio
 
 TOOL_NAME = "evidence_pack"
 SCRIPT_VERSION = "1.0"
@@ -215,6 +216,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     envelopes, warnings = load_envelopes(args.inputs)
     if not envelopes:

@@ -665,6 +665,13 @@ def _process_exec(
 TARGET_RECORD = "run_target.json"
 
 
+def _runner_envelopes(envelopes_dir: Path) -> list[Path]:
+    """Stored envelopes of members the runner can execute itself. Attached ones
+    and anything else a person keeps in the folder are not among them."""
+    stored = (envelopes_dir / f"{sid}.json" for sid in sorted(set(KWARG_MAP) - ATTACH_ONLY))
+    return [path for path in stored if path.is_file()]
+
+
 def _stored_for_another_target(
     out_dir: Path, envelopes_dir: Path, target_path: Path,
 ) -> str | None:
@@ -686,9 +693,7 @@ def _stored_for_another_target(
     else:
         same = stored_hash == _sha256_file(target_path)
         return None if same else f"{stored.get('path')} as it was then"
-    for path in sorted(envelopes_dir.glob("*.json")):
-        if path.stem in ATTACH_ONLY:
-            continue
+    for path in _runner_envelopes(envelopes_dir):
         try:
             stored_path = json.loads(path.read_text(encoding="utf-8"))["target"]["path"]
         except (OSError, ValueError, KeyError, TypeError):
@@ -709,10 +714,14 @@ def _set_aside_unverifiable(out_dir: Path, envelopes_dir: Path) -> None:
     member is measured again before this run records which text it read."""
     if (out_dir / TARGET_RECORD).exists():
         return
-    for path in sorted(envelopes_dir.glob("*.json")):
-        if path.stem not in ATTACH_ONLY:
-            path.replace(path.with_name(path.name + ".unverified"))
-            _progress(f"{path.stem}: stored result set aside (no record of its text)")
+    for path in _runner_envelopes(envelopes_dir):
+        aside, n = path.with_name(path.name + ".unverified"), 1
+        while aside.exists():
+            n += 1
+            aside = path.with_name(f"{path.name}.unverified-{n}")
+        path.rename(aside)
+        _progress(f"{path.stem}: stored result set aside as {aside.name} "
+                  f"(no record of its text)")
 
 
 def _try_resume(

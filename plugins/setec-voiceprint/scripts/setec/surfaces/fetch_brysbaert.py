@@ -37,6 +37,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import data_dir
 
 import concreteness  # type: ignore
@@ -302,6 +303,7 @@ def _is_conventional_path(output: Path) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Re-download and convert Brysbaert concreteness norms "

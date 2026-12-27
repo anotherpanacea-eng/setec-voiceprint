@@ -67,6 +67,7 @@ from pathlib import Path
 from typing import Sequence
 
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 HERE = scripts_dir() / "oracle"
@@ -489,6 +490,7 @@ def write_distances_csv(
 
 
 def main() -> int:
+    enable_utf8_stdio()
     docs = load_fixture()
     if not docs:
         print(f"No fixture documents found under {FIXTURE_DIR}", file=sys.stderr)

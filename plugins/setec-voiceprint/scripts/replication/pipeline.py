@@ -43,6 +43,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+SCRIPTS = Path(__file__).resolve().parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 STAGE_HANDLERS: dict[str, dict[str, str]] = {
@@ -178,6 +183,7 @@ def run_stage(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="StoryScope replication orchestrator.",
     )

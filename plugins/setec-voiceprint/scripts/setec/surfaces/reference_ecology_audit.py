@@ -67,11 +67,11 @@ _ATTR_B_RE = re.compile(
     r"contends|suggests|claims|maintains|puts it)\b"
 )
 _BLOCKQUOTE_RE = re.compile(r"^\s*>", re.MULTILINE)
-_MD_LINK_RE = re.compile(r"\[[^\]]+\]\([^)]+\)")
 _BARE_URL_RE = re.compile(r"(?<!\]\()\bhttps?://[^\s)]+")
-_NETLOC_RE = re.compile(r"https?://([^/\s)]+)", re.IGNORECASE)
+_NETLOC_RE = re.compile(r"https?://([^/\s)<>]+)", re.IGNORECASE)
 
 
+from setec.core.markdown_links import MD_LINK_RE, link_destination
 from setec.core.textprims import count_words_unicode_hyphen as count_words
 
 
@@ -105,11 +105,14 @@ def audit_references(text: str) -> dict[str, Any]:
                                               text.count("”"))
     blockquote_lines = len(_BLOCKQUOTE_RE.findall(text))
 
-    md_links = len(_MD_LINK_RE.findall(text))
-    bare_urls = len(_BARE_URL_RE.findall(_MD_LINK_RE.sub(" ", text)))
+    # A link names one domain, its destination's, whatever its label shows.
+    destinations = [link_destination(m) for m in MD_LINK_RE.finditer(text)]
+    bare = _BARE_URL_RE.findall(MD_LINK_RE.sub(" ", text))
+    md_links, bare_urls = len(destinations), len(bare)
     link_total = md_links + bare_urls
     domains = Counter(
-        _norm_domain(m.group(1)) for m in _NETLOC_RE.finditer(text)
+        _norm_domain(m.group(1))
+        for m in map(_NETLOC_RE.match, destinations + bare) if m
     )
 
     return {

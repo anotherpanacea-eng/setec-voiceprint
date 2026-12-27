@@ -46,6 +46,7 @@ _SENT_SPLIT_RE = re.compile(r"[.!?。！？…।]+")
 _PUNCT_SET = ".,;:!?—–-…\"'()[]«»¡¿。、！？"
 
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import (
     count_words_unicode_hyphen as count_words,
     fingerprint_nfc_whitespace as _content_fingerprint,
@@ -453,6 +454,7 @@ def _encoder_cosine_block(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.input).expanduser()
     if not target_path.is_file():

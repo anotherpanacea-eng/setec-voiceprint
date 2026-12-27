@@ -79,6 +79,7 @@ from typing import Any, Callable, Iterable
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
 from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "period_register"
 TOOL_NAME = "period_ruler"
@@ -1432,6 +1433,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--candidates", required=True,
                     help="JSONL of candidate passages: {id, text, target_year[, date_estimate_year, p_synthetic]}")

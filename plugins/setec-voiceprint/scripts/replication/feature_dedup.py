@@ -56,6 +56,7 @@ PARENT_DIR = SCRIPT_DIR.parent
 for p in (str(SCRIPT_DIR), str(PARENT_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 from manifest_format import (  # type: ignore  # noqa: E402
     StageSidecar, load_jsonl, utc_now, write_jsonl,
@@ -202,6 +203,7 @@ def embed_candidates(
 # ---------- main ---------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Stage B4: dedup candidate features via embedding clustering.",
     )

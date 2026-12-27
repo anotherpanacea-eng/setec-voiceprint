@@ -904,6 +904,11 @@ class TestResume:
         stored.with_name("idiolect_detector.json").write_text(
             json.dumps(attached), encoding="utf-8",
         )
+        # What an earlier resume set aside, and a file the runner never wrote.
+        earlier = stored.with_name("variance_audit.json.unverified")
+        earlier.write_text("earlier", encoding="utf-8")
+        notes = stored.with_name("notes.json")
+        notes.write_text(json.dumps(attached), encoding="utf-8")
         other = tmp_path / "other.md"
         other.write_text("A different text altogether.", encoding="utf-8")
         rc, _ = _run_json(
@@ -916,6 +921,9 @@ class TestResume:
         assert rc == 0
         assert len(_calls(scripts, "variance_audit")) == 2
         assert stored.with_name("idiolect_detector.json").is_file()
+        assert notes.is_file()
+        assert earlier.read_text(encoding="utf-8") == "earlier"
+        assert stored.with_name("variance_audit.json.unverified-2").is_file()
         # The folder has a record now, so the next resume reuses the result.
         rc, _ = _run_json(
             monkeypatch, manifest, [*run, "--target", str(target), "--resume"],

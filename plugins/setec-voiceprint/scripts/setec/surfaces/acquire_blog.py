@@ -85,6 +85,7 @@ SCRIPT_DIR = scripts_dir()
 
 from setec.core import acquisition_core as ac  # noqa: E402
 from setec.core import era_labels as el  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_blog"
@@ -1359,6 +1360,7 @@ def run(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

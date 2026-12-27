@@ -145,6 +145,8 @@ def test_each_link_is_counted_once():
         (f"[ref]( {url} )", 1, 0),
         (f"[{url}]({url})", 1, 0),
         (f"[![alt](img.png)]({url})", 1, 0),
+        (f"[![alt](img.png)](<{url}>)", 1, 0),
+        (f"[ref]({url}_(b) \"a title\")", 1, 0),
         (f"[ref](local.md) ({url})", 1, 1),
     ):
         links = dla.audit_layout(text)["links"]

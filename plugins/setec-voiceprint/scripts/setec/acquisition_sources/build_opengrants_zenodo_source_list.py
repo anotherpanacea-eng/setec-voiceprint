@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 
 import yaml
+from setec.core.script_console import enable_utf8_stdio
 
 
 TASK_SURFACE = "voice_coherence_acquisition"
@@ -483,6 +484,7 @@ def run(args: argparse.Namespace) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalogue-repo", required=True)
     parser.add_argument("--source-commit", required=True)

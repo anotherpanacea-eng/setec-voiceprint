@@ -94,6 +94,7 @@ from setec.core.manifest_core import (  # noqa: F401 -- re-exported, same object
     _emit_progress,
     validate_manifest,
 )
+from setec.core.script_console import enable_utf8_stdio
 
 # Task-surface tag. The validator is a validation-spine tool, distinct
 # from the smoothing-diagnosis and voice-coherence scripts. (manifest_core
@@ -720,6 +721,7 @@ def _nonnegative_int(raw: str) -> int:
 
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Validate a corpus_manifest.jsonl file. Run before "
                     "any manifest-consuming audit so downstream tools "

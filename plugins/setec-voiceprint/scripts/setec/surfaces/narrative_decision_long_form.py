@@ -95,6 +95,7 @@ from setec.contract.output_schema import (  # type: ignore
     build_error_output,
     build_output,
 )
+from setec.core.script_console import enable_utf8_stdio
 
 __all__ = [
     "TASK_SURFACE",
@@ -1431,6 +1432,7 @@ def _emit_refusal(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = _build_parser()
     args = parser.parse_args(argv)
 

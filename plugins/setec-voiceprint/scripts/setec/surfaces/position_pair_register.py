@@ -84,6 +84,7 @@ from setec.contract.output_schema import (  # noqa: E402
 from stylometry_core import word_tokens  # type: ignore  # noqa: E402
 from setec.core import position_pair_register_judge as ppj  # type: ignore  # noqa: E402
 from setec.core.position_pair_register_judge import JudgeError, PositionPair  # type: ignore  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "position_pair_register"
 TOOL_NAME = "position_pair_register"
@@ -556,6 +557,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 

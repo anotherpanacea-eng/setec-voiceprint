@@ -75,6 +75,7 @@ from setec.core.narrative_judge import (  # type: ignore
     validate_values,
 )
 from setec.contract.output_schema import build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.storyscope_polarity_contract import (  # type: ignore
     count_source_words,
     source_work_sha256,
@@ -601,6 +602,7 @@ def register_warnings_for(text: str, target_words: int) -> list[str]:
 # ---------- CLI -----------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Apply Russell et al. 2026's 30 core narrative-decision "

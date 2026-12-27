@@ -49,6 +49,7 @@ from setec.core.fallacy_judge import (  # type: ignore
     build_judge,
     fingerprint_prompt,
 )
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "argument_pattern_scan"
 TOOL_NAME = "fallacy_scan"
@@ -343,6 +344,7 @@ def _effective_judge_fingerprint(args: argparse.Namespace, current_fp: str) -> s
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     target_path: Path = args.target

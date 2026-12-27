@@ -87,6 +87,7 @@ from pathlib import Path
 # layering ratchet refuses new ones ("a genuinely new violation in new code
 # must be fixed, never added here"). Same functions, same single source.
 from setec.core import acquisition_primitives as ac
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_stackexchange"
@@ -506,6 +507,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    enable_utf8_stdio()
     args = build_parser().parse_args(argv)
     if not args.dump.exists():
         print(f"ERROR: dump not found: {args.dump}", file=sys.stderr)

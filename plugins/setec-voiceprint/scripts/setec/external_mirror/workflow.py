@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 
@@ -480,6 +481,7 @@ def score(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="External Mirror Discrimination workflow harness."
     )

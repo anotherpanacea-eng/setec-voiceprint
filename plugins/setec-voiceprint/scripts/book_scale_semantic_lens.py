@@ -95,6 +95,7 @@ from setec.core.embedding_backend import (
     resolve_model_arg,
 )
 from setec.core.hermetic import disabled_message, stub_active
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import MAX_PARA_TOKENS, MIN_PARA_TOKENS, split_paragraphs_trajectory
 
 TASK_SURFACE = SURFACE
@@ -942,6 +943,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_parser().parse_args(argv)
     old = {s: signal.signal(s, _raise_interrupted) for s in (signal.SIGINT, signal.SIGTERM)}
     try:

@@ -53,6 +53,11 @@ import os
 import sys
 from pathlib import Path
 
+SCRIPTS = Path(__file__).resolve().parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PRIVATE_DIR = REPO_ROOT / "ai-prose-baselines-private"
 TARGET_DIR = PRIVATE_DIR / "mage"
@@ -239,6 +244,7 @@ def _write_revision_record(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Download MAGE from HuggingFace into "
