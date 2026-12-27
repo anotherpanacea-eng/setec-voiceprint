@@ -1181,7 +1181,7 @@ def test_passage_export_human_summary_prints_unicode_output_path_as_utf8_on_cp12
         _full_row("b", BASE),
     ])
     out = tmp_path / "passages-漢.jsonl"
-    passage_dir = tmp_path / "passages-漢"
+    passage_dir = tmp_path / "sidecars-漢"
     checkpoint = tmp_path / "state.json"
     encoded_stdout = io.TextIOWrapper(
         io.BytesIO(), encoding="cp1252", errors="strict", write_through=True
