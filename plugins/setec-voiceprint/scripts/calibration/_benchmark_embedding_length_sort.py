@@ -56,6 +56,11 @@ import time
 from pathlib import Path
 from typing import Iterable
 
+SCRIPTS = Path(__file__).resolve().parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
+
 
 def _build_corpus(
     *, n: int, short_len: int, long_len: int, seed: int = 42,
@@ -237,6 +242,7 @@ def run_benchmark(
 
 
 def main(argv: Iterable[str] | None = None) -> int:
+    enable_utf8_stdio()
     p = argparse.ArgumentParser(
         description=(
             "Empirical benchmark of sentence-transformers' internal "

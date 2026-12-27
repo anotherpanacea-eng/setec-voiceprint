@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from setec.core.manifest_core import resolve_path, validate_manifest
+from setec.core.script_console import enable_utf8_stdio
 from preprocessing import (
     aggregate_preprocessing_metadata,
     available_rule_names,
@@ -1016,6 +1017,7 @@ def warn_preprocessing(result: dict[str, Any]) -> None:
 
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Extract idiolectic and anti-idiolectic words/phrases by "

@@ -81,6 +81,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 import capabilities  # type: ignore  # noqa: E402
 import setec_run  # type: ignore  # noqa: E402
 import surface_disagreement_resolver as resolver_mod  # type: ignore  # noqa: E402
@@ -1318,6 +1319,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args_list = list(sys.argv[1:] if argv is None else argv)
     args = build_arg_parser().parse_args(args_list)
 

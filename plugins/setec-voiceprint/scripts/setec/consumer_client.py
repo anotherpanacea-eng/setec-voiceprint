@@ -30,6 +30,7 @@ package importable at parse time.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -571,7 +572,12 @@ def run_setec_script(
             f"the name or upgrade SETEC."
         )
     cmd = [sys.executable, str(script_path), *args]
-    return subprocess.run(cmd, check=check, capture_output=capture_output, text=True)
+    # SETEC scripts write UTF-8; a Windows pipe would be read in the local code page.
+    return subprocess.run(
+        cmd, check=check, capture_output=capture_output, text=True,
+        encoding="utf-8", errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
 
 
 def run_dispatcher(

@@ -41,6 +41,7 @@ TOOL_NAME = "sound_texture_audit"
 SCRIPT_VERSION = "1.0"
 LENGTH_FLOOR_WORDS = 300
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import _WORD_UNICODE_HYPHEN_RE as _WORD_RE
 _ALPHA_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
 _VOWELS = frozenset("aeiou")
@@ -314,6 +315,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.input).expanduser()
     if not target_path.is_file():

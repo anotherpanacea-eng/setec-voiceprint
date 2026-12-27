@@ -89,6 +89,7 @@ PARENT_SCRIPTS = SCRIPT_DIR.parent
 if str(PARENT_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(PARENT_SCRIPTS))
 from setec.core.compression_thresholds import COMPRESSION_HEURISTICS  # type: ignore  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.validation_metrics import load_manifest_entries  # type: ignore  # noqa: E402
 
 TASK_SURFACE = "smoothing_diagnosis_calibration"
@@ -1984,6 +1985,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

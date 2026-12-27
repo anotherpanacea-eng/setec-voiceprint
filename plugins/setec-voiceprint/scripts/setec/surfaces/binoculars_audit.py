@@ -94,6 +94,7 @@ DEFAULT_DOES_NOT_LICENSE = (
 )
 
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import _WORD_RE
 
 
@@ -484,6 +485,7 @@ def render_markdown(envelope: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Binoculars audit (Design 3-tight) — perplexity-ratio v1."
     )

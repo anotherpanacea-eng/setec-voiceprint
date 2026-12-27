@@ -66,6 +66,7 @@ from output_schema import (  # type: ignore
     build_baseline_metadata,
     build_output,
 )
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import (  # type: ignore
     DIALOGUE_FUNCTION_WORDS as FUNCTION_WORDS,
     count_words_alpha as _count_words,
@@ -1019,6 +1020,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.input).expanduser()
     if not target_path.is_file():

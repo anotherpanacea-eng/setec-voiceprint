@@ -74,6 +74,9 @@ from polarity_audit import (  # type: ignore  # noqa: E402
     build_audit as build_polarity_audit,
     DEFAULT_REGISTRY_DIRECTIONS,
 )
+if str(_THIS_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(_THIS_DIR.parent))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 SLICER_VERSION = "v2.0.0"
 TOOL_NAME = "slice_bakeoff_v2"
@@ -1129,6 +1132,7 @@ def _resolve_cli_comparator_class(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     crosstabs: list[list[str]] = []
     for ct in args.crosstab:

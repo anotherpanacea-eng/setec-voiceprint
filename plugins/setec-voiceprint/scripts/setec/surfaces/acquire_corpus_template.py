@@ -55,6 +55,7 @@ SCRIPT_DIR = scripts_dir()
 
 from setec.core import acquisition_core as ac  # noqa: E402
 from setec.core import era_labels as el  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 
 # ============== EDIT BEFORE FIRST USE ============================
@@ -575,6 +576,7 @@ def run(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

@@ -52,6 +52,7 @@ SCRIPT_DIR = scripts_dir()
 
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.contract.output_schema import build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "document_layout"
 TOOL_NAME = "document_layout_audit"
@@ -295,6 +296,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.input).expanduser()
     if not target_path.is_file():

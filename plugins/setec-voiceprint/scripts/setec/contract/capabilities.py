@@ -933,6 +933,13 @@ def cmd_recommend(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # The listing prints marks that a Windows code page cannot encode. Written
+    # out here because this contract module may not import setec.core.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)  # type: ignore[union-attr]
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(
         description="Query the SETEC capabilities manifest.",
     )

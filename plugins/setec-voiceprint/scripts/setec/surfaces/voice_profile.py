@@ -22,6 +22,7 @@ from stylometry_core import build_profile, load_entries
 
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.contract.output_schema import build_error_output, build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 
 # See variance_audit.TASK_SURFACE for the contract.
@@ -241,6 +242,7 @@ def is_private_output_path(path: str | None) -> bool:
 
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Create a private stylometric profile from a baseline corpus."
     )

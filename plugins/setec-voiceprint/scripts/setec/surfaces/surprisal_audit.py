@@ -66,6 +66,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.surprisal_report import (
     PROVISIONAL_BAND_THRESHOLDS,
     claim_license,
@@ -646,6 +647,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     target_path = Path(args.input).expanduser()

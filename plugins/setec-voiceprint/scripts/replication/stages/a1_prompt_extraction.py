@@ -49,6 +49,7 @@ from manifest_format import (  # type: ignore  # noqa: E402
 )
 from narrative_judge import JudgeError  # type: ignore  # noqa: E402
 from setec.core.hermetic import disabled_message, stub_active  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 SCRIPT_VERSION = "0.1.0"
 
@@ -213,6 +214,7 @@ def _build_api_call(args):
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Stage A1: extract writing prompts from human stories.",
     )

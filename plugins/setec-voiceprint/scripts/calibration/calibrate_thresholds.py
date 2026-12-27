@@ -2757,6 +2757,9 @@ def append_to_ledger(out_path: Path, entry: dict[str, Any], replace: bool) -> No
 
 
 def main(argv: list[str] | None = None) -> int:
+    from setec.core.script_console import enable_utf8_stdio
+
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Direction-aware per-signal threshold sweep + provenance "

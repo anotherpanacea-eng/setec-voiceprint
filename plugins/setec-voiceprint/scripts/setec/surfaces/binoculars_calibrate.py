@@ -43,6 +43,7 @@ from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_output  # type: ignore
 
 import binoculars_audit as bin_audit  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 
 SCRIPT_VERSION = "0.1.0"
@@ -918,6 +919,7 @@ def _parse_csv(s: str) -> set[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Binoculars threshold calibration against a labelled manifest."
     )

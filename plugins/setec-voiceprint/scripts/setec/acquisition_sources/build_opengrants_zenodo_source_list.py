@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+from importlib.util import find_spec
 from pathlib import Path
 import re
 import subprocess
@@ -21,6 +22,11 @@ import urllib.parse
 import urllib.request
 
 import yaml
+
+if find_spec("setec") is None:  # Run directly, without the launcher in scripts/.
+    sys.path.insert(0, str(Path(sys.path[0]).resolve().parents[1]))
+
+from setec.core.script_console import enable_utf8_stdio
 
 
 TASK_SURFACE = "voice_coherence_acquisition"
@@ -483,6 +489,7 @@ def run(args: argparse.Namespace) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalogue-repo", required=True)
     parser.add_argument("--source-commit", required=True)

@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Sequence
 
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 HERE = scripts_dir() / "oracle"
@@ -281,6 +282,7 @@ POS_DEP_FAMILIES = (
 
 
 def main() -> int:
+    enable_utf8_stdio()
     setec_csv = OUTPUT_DIR / "setec_distances.csv"
     stylo_a_csv = OUTPUT_DIR / "stylo_distances_phase_a.csv"
     stylo_b_csv = OUTPUT_DIR / "stylo_distances_phase_b.csv"

@@ -24,6 +24,7 @@ from typing import Any
 
 from claim_license import ClaimLicense  # type: ignore
 from setec.core.manifest_core import resolve_path, validate_manifest
+from setec.core.script_console import enable_utf8_stdio
 from output_schema import build_output  # type: ignore
 from preprocessing import available_rule_names, strip_non_prose
 
@@ -717,6 +718,7 @@ def render_report(result: dict[str, Any]) -> str:
 
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Check corpus files for non-prose contamination that would be "

@@ -54,6 +54,7 @@ from typing import Any, Callable
 import judge_backends  # type: ignore
 from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_error_output, build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 __all__ = [
     "VERIFIER_BANDS",
@@ -811,6 +812,7 @@ def _refuse(reason: str, reason_category: str) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = _build_parser()
     args = parser.parse_args(argv)
 

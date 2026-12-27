@@ -215,7 +215,8 @@ def _run_child(logs: Path, stage: str, action: str, argv: list[str], *,
     try:
         proc = subprocess.run(
             argv, stdin=None if inherit_stdin else subprocess.DEVNULL,
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise Refusal("domain verifier unavailable") from exc

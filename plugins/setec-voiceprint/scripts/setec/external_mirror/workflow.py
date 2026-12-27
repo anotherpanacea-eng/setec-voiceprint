@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -31,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 
@@ -46,7 +48,11 @@ SubprocessRunner = Callable[[list[str]], "subprocess.CompletedProcess"]
 
 
 def _default_runner(cmd: list[str]) -> "subprocess.CompletedProcess":
-    return subprocess.run(cmd, capture_output=True, text=True)
+    # The scripts write UTF-8; a Windows pipe would be read in the local code page.
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
 
 
 def _here() -> Path:
@@ -480,6 +486,7 @@ def score(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="External Mirror Discrimination workflow harness."
     )

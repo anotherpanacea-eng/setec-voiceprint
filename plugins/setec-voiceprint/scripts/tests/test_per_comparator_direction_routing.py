@@ -598,10 +598,10 @@ class TestSliceBakeoffCLIExposesComparatorClass:
                 sys.executable, "-c",
                 "import sys; sys.path.insert(0, "
                 f"{str(ROOT / 'calibration')!r}); "
-                "from slice_bakeoff_v2 import build_arg_parser; "
-                "build_arg_parser().parse_args(['--help'])",
+                "from slice_bakeoff_v2 import main; "
+                "main(['--help'])",
             ],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, encoding="utf-8", timeout=15,
         )
         # --help exits 0
         assert result.returncode == 0

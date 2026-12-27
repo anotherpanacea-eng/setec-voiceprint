@@ -27,6 +27,7 @@ from typing import Any
 
 from setec.contract.claim_license import ClaimLicense
 from setec.contract.output_schema import build_output
+from setec.core.script_console import enable_utf8_stdio
 
 
 SCRIPT_VERSION = "0.1.0"
@@ -364,6 +365,7 @@ def render_markdown(envelope: dict, distances: dict, license_block: Any) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Phase B step 3: compose external-mirror evidence pack."
     )

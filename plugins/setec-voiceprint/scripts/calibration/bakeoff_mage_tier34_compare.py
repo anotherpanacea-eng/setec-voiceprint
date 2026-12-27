@@ -26,6 +26,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+SCRIPTS = Path(__file__).resolve().parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
+
 
 PHASE_A_MODELS = ["mxbai", "gemma", "harrier", "minilm"]
 PHASE_A_SIGNALS = ["adjacent_cosine_mean", "adjacent_cosine_sd"]
@@ -178,6 +183,7 @@ def _format_table(
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--surveys-dir", required=True, type=Path,

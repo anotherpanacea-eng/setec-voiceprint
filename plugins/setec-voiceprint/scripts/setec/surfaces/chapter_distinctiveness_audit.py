@@ -54,6 +54,7 @@ from manuscript_audit import (  # type: ignore
 
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.contract.output_schema import build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 
 # See variance_audit.TASK_SURFACE for the contract.
@@ -254,6 +255,7 @@ def render_report(
 # ---------- CLI ----------
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Chapter-aware vocabulary repetition audit. Scores "
                     "each chapter against the rest of the manuscript "

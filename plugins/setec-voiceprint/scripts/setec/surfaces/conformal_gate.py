@@ -36,6 +36,7 @@ from typing import Any
 
 from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "validation"
 TOOL_NAME = "conformal_gate"
@@ -578,6 +579,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     # The conformal coverage guarantee (coverage = 1 - alpha) is only defined

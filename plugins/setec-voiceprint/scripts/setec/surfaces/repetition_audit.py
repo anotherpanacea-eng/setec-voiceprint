@@ -32,6 +32,7 @@ SCRIPT_DIR = scripts_dir()
 
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.contract.output_schema import build_baseline_metadata, build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 # Common English function words (excluded by default; not vocabulary-restoration targets)
 DEFAULT_FUNCTION_WORDS = {
@@ -328,6 +329,7 @@ def render_report(
 
 
 def main() -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Surface vocabulary over-representation and clustering vs. a baseline."
     )
