@@ -397,11 +397,16 @@ def test_cleanup_failure_after_publish_is_a_warning(client, monkeypatch, capsys)
 
 def test_fetch_then_import_scripts(tmp_path):
     # Use a disposable checkout layout. -E -s -S limits imports to the
-    # script directory and standard library. No real Hub client is loaded.
+    # disposable scripts tree and standard library. No real Hub client is loaded.
     folder = tmp_path / "work" / "one" / "two" / "three" / "four"
     folder.mkdir(parents=True)
     script = folder / "fetch_mage.py"
     shutil.copyfile(CALIB_DIR / script.name, script)
+    # Keep the real console helper available in a standalone plugin layout.
+    for name in ("setec/__init__.py", "setec/core/__init__.py", "setec/core/script_console.py"):
+        target = folder.parent / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, target)
     data = b"text,label,src\r\nsample,1,example\r\n"
     sha = Hub.entry("train.csv", data).blob_id
     (folder / "huggingface_hub.py").write_text(
