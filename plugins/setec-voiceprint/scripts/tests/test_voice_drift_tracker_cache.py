@@ -327,3 +327,34 @@ def test_pre_fix_cache_entries_treated_as_misses(
     # Pre-fix entries don't have text_hash or features_version,
     # so all 4 are re-extracted.
     assert extract_count["n"] == 4
+
+
+@pytest.mark.parametrize("cached_with, now", [(False, True), (True, False)])
+def test_cache_from_another_parser_state_is_re_extracted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cached_with: bool, now: bool,
+):
+    """Features cached without spaCy lack two families; mixing them with
+    documents that have those families moves the period distances."""
+    # The tool's own copy: another test may have re-imported the module.
+    stylometry_core = vdt.stylometry_core
+
+    calls = {"n": 0}
+
+    def _extract(text: str) -> dict:
+        calls["n"] += 1
+        feats = _stub_extract(text)
+        feats["summary"] = {
+            **feats.get("summary", {}), "spacy_available": stylometry_core.HAS_SPACY,
+        }
+        return feats
+
+    monkeypatch.setattr(vdt, "extract_features", _extract)
+    grouped = _grouped(tmp_path, n_per_period=2)
+    cache = tmp_path / "features.json"
+    monkeypatch.setattr(stylometry_core, "HAS_SPACY", cached_with)
+    vdt.build_period_profiles(grouped, feature_cache_path=cache)
+    vdt.build_period_profiles(grouped, feature_cache_path=cache)
+    assert calls["n"] == 4  # same parser state: all reused
+    monkeypatch.setattr(stylometry_core, "HAS_SPACY", now)
+    vdt.build_period_profiles(grouped, feature_cache_path=cache)
+    assert calls["n"] == 8

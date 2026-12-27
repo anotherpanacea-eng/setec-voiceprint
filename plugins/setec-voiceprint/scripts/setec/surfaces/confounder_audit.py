@@ -62,6 +62,7 @@ from claim_license import (  # type: ignore
 )
 from output_schema import build_output, unwrap_envelope  # type: ignore
 from setec.core.phrase_survival import preservation_phrases, split_by_survival  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "validation"
 TOOL_NAME = "confounder_audit"
@@ -1286,6 +1287,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     try:
         inputs = {

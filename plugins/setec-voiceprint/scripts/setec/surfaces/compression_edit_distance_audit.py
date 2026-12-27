@@ -115,6 +115,7 @@ from setec.contract.output_schema import (  # noqa: E402
     build_error_output,
     build_output,
 )
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from stylometry_core import word_tokens  # type: ignore  # noqa: E402
 
 # NOTE (separation guard): this module imports NOTHING from the SETEC fitness /
@@ -467,6 +468,7 @@ def main(argv: list[str] | None = None) -> int:
     — the surface NEVER degrades to a single-document mode (that is spec 13's
     edit_magnitude). A malformed/unreadable path is the softer failure: a
     structured available:false / bad_input envelope."""
+    enable_utf8_stdio()
     parser = build_arg_parser()
     try:
         args = parser.parse_args(argv)

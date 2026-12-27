@@ -58,6 +58,7 @@ from setec.paths import scripts_dir
 ROOT = scripts_dir()
 
 from setec.core.manifest_core import resolve_path, validate_manifest  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 from stylometry_core import (  # type: ignore
     DEFAULT_LIMITS,
     FAMILY_WEIGHTS,
@@ -995,6 +996,7 @@ def render_report(result: dict[str, Any]) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Voice-coherence validation harness: per-pair voice "

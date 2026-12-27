@@ -76,9 +76,9 @@ def test_actual_help_list_check_write_and_drift(copied_generator, runpy):
     assert listed.returncode == 0 and listed.stderr == b""
     surfaces = listed.stdout.decode().splitlines()
     assert surfaces and surfaces == sorted(set(surfaces))
-    # Existing write_text translates LF to the host newline; preserve that behavior.
-    expected = {name: (fixtures / (name + ".json")).read_text(encoding="utf-8")
-                .replace("\n", os.linesep).encode("utf-8") for name in surfaces}
+    # The generator writes LF on every host: consumers hash these files as bytes.
+    expected = {name: (fixtures / (name + ".json")).read_bytes() for name in surfaces}
+    assert not any(b"\r" in value for value in expected.values())
     for mode in ("--check", "--write", "--check"):
         result = _run(copied_generator, *_invocation(script, runpy, mode))
         assert result.returncode == 0, result.stdout + result.stderr

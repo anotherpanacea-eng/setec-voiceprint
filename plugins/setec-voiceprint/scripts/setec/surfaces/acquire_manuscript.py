@@ -105,22 +105,52 @@ def _attr_val(el: ET.Element) -> str | None:
     return None
 
 
+def _drop_repeats(root: ET.Element) -> None:
+    """Remove text that a .docx stores twice: the old position of text moved under
+    tracked changes, and all but one of the copies of a drawing that Word keeps for
+    newer and older readers (``AlternateContent``). The copy kept is the first with
+    readable text or, if none has any, the first with a tab or line break."""
+    holds: dict[ET.Element, int] = {}  # 2 readable text, 1 a tab or line break
+    for el in reversed(list(root.iter())):  # children before their parents
+        tag = _local(el.tag)
+        if tag == "movefrom":
+            el[:] = []
+        elif tag == "alternatecontent" and len(el):
+            el[:] = [max(el, key=holds.__getitem__)]
+        own = 2 if tag == "t" and (el.text or "").strip() else int(tag in ("tab", "br", "cr"))
+        holds[el] = max([own, *(holds[child] for child in el)])
+
+
+def _outside_text_boxes(p: ET.Element) -> Iterable[ET.Element]:
+    """``p.iter()`` without what is inside a text box."""
+    waiting = [p]
+    while waiting:
+        el = waiting.pop()
+        yield el
+        waiting.extend(c for c in reversed(el) if _local(c.tag) != "txbxcontent")
+
+
 def _docx_paragraphs(path: Path) -> list[tuple[str, bool]]:
-    """Return [(paragraph_text, is_heading)] from a .docx (stdlib only)."""
+    """Return [(paragraph_text, is_heading)] from a .docx (stdlib only).
+
+    A text box is its own paragraph, listed after the one that holds it."""
     with zipfile.ZipFile(path) as zf:
         root = ET.fromstring(zf.read(DOCX_NS_DOC))
+    _drop_repeats(root)
     paras: list[tuple[str, bool]] = []
     for p in root.iter():
         if _local(p.tag) != "p":
             continue
         texts: list[str] = []
         is_heading = False
-        for el in p.iter():
+        for el in _outside_text_boxes(p):
             ln = _local(el.tag)
             if ln == "t" and el.text:
                 texts.append(el.text)
             elif ln in ("tab",):
                 texts.append("\t")
+            elif ln in ("br", "cr"):
+                texts.append("\n")
             elif ln == "pstyle":
                 val = (_attr_val(el) or "").lower()
                 if val.startswith("heading") or val == "title":

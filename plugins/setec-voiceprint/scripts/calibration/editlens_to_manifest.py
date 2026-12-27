@@ -78,6 +78,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 
 # Default composite-states list for any row mapped to `ai_status:
@@ -654,6 +655,7 @@ def convert(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Convert a Pangram-shaped CSV/parquet into a SETEC "

@@ -340,6 +340,7 @@ for _form, _bucket in _SURFACE_FORMS:
 _RELATION_ENTROPY_MAX_BITS = math.log2(len(RELATION_BUCKETS))  # 2.0 for 4 buckets
 
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import _SENTENCE_TERMINATORS
 from setec.core.textprims import _WORD_UNICODE_RE as _WORD_RE
 
@@ -1195,6 +1196,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.input).expanduser()
     if not target_path.is_file():

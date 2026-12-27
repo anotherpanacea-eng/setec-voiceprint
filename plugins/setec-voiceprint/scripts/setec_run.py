@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -62,6 +63,7 @@ from typing import Any
 import capabilities  # type: ignore
 from output_schema import REASON_CATEGORIES, SCHEMA_VERSION, build_error_output  # type: ignore
 from setec.core.hermetic import MODEL_MODULES, stub_active
+from setec.core.script_console import enable_utf8_stdio
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 _MANIFEST_PLUGIN_PREFIX = Path("plugins") / "setec-voiceprint"
@@ -184,10 +186,15 @@ def _run_subprocess(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     # resolve relative to the consumer's CWD, not the repo root. Forcing
     # cwd=REPO_ROOT would break every relative input path the consumer
     # passes.
+    # Ask the script for UTF-8 and read UTF-8. On Windows a pipe otherwise uses
+    # the local code page, which cannot carry every character in a report.
     return subprocess.run(
         cmd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
 
 
@@ -690,6 +697,7 @@ def dispatch(
 # ---------- CLI ----------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
 
     # --list / --help are handled before surface parsing so they don't

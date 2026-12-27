@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from stance_modality_audit import audit_stance_modality  # type: ignore  # noqa: E402
 from agency_abstraction_audit import audit_agency_abstraction  # type: ignore  # noqa: E402
 import concreteness  # type: ignore  # noqa: E402
@@ -449,6 +450,7 @@ def run_self_test() -> int:
 
 # ---------------------------------------------------------------- CLI
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description="ArgScope deterministic argument-move baseline (B3/B4 + AGD).")
     ap.add_argument("corpus", nargs="?", help="corpus dir to profile")
     ap.add_argument("--compare", nargs=2, metavar=("DIR_A", "DIR_B"), help="separation test between two corpora")

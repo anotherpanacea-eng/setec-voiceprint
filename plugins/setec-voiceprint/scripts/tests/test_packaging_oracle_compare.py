@@ -15,7 +15,8 @@ def copied_reporter(tmp_path):
     original = Path(__file__).resolve().parents[2]
     for relative in (
         ".claude-plugin/plugin.json", "scripts/setec/__init__.py",
-        "scripts/setec/paths.py", "scripts/oracle/compare.py",
+        "scripts/setec/paths.py", "scripts/setec/core/__init__.py",
+        "scripts/setec/core/script_console.py", "scripts/oracle/compare.py",
         "scripts/setec/oracle/__init__.py", "scripts/setec/oracle/compare.py",
     ):
         target = plugin / relative

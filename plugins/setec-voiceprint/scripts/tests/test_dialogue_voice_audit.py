@@ -375,3 +375,16 @@ def test_baseline_dir(tmp_path) -> None:
     assert envelope["baseline"] is not None
     assert envelope["baseline"]["n_files"] == 1
     assert "baseline_divergence_matrix" in envelope["results"]
+
+
+@pytest.mark.parametrize("text, speaker", [
+    ('She said, "The vote is at noon."', None),
+    ('"The vote is at noon." He laughed.', None),
+    ('Then Hamilton said, "The vote is at noon."', "Hamilton"),
+    # The pronoun after the quote belongs to the next line, not to this one.
+    ('Hamilton said, "The vote is at noon." She replied, "Is it?"', "Hamilton"),
+    ('"The vote is at noon," said John Jay.', "John Jay"),
+])
+def test_pronouns_and_sentence_openers_are_not_speakers(text, speaker) -> None:
+    turn = dva.extract_dialogue(text)[0]
+    assert (turn.speaker if turn.attributed else None) == speaker

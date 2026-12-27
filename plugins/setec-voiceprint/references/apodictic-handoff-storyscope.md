@@ -166,7 +166,7 @@ Three Python modules expose typed data that APODICTIC could lift as a *shared vo
   - **Module:** `plugins/setec-voiceprint/scripts/narrative_feature_schema.py`
   - **Exported:** `CORE_FEATURES: tuple[CoreFeature, ...]` (30 entries), `iter_signals()` helper yielding `(feature, signal_index, signal)` tuples (33 entries).
   - **Per-entry:** `key`, `label`, `dimension` (NarraBench), `feature_type` ("scale" | "ordinal" | "categorical" | "binary" | "multi"), `question` (the LLM prompt text), `description`, `response_options` (tuple), `signals` (tuple of `FeatureSignal`s with `option` / `leaning` / `human_mean` / `ai_mean` / `bundle`), `paper_table_row`.
-  - **Provenance:** every numeric value is transcribed from the paper's Table 12; an import-time self-check asserts 30 features / 33 signals / leaning↔gap-sign consistency / dimension and bundle membership.
+  - **Provenance:** every numeric value is transcribed from the paper's Table 15 (v4); an import-time self-check asserts 30 features / 33 signals / leaning↔gap-sign consistency / dimension and bundle membership.
 
 **Use case for APODICTIC:** shared feature-key vocabulary across SETEC's audit output and APODICTIC's internal representation. APODICTIC's verdict layer could match on `feature_key="dominant_emotional_expression"` and surface paper-anchored prevalence figures without recomputing them.
 
@@ -240,7 +240,7 @@ The spec doc at `plugins/setec-voiceprint/references/narrative-decision-replicat
 
 If APODICTIC presents narrative-decision evidence to operators alongside Tier-1 variance / AIC / Binoculars signals, surface this interpretive note:
 
-> Narrative-decision signals score how a story is *built* — its themes, plot structure, sensory register, reader stance, temporal arrangement — rather than how its sentences are *phrased*. Russell et al. 2026 reports that detection accuracy drops only 1.6 macro-F1 points after LAMP-style span-level rewriting that scrubs surface artifacts (95.5 → 93.9), because removing narrative-decision tells requires structural rewrites, not phrase-level substitution. When narrative-decision evidence and texture-level evidence disagree, narrative-decision evidence is the more rewrite-resistant of the two.
+> Narrative-decision signals score how a story is *built* — its themes, plot structure, sensory register, reader stance, temporal arrangement — rather than how its sentences are *phrased*. Russell et al. 2026 tested one kind of rewriting: on 278 Gemini-generated stories, rewritten by Gemini with the LAMP span-level framework, detection fell only 1.6 macro-F1 points (95.5 → 93.9). That suggests narrative-decision evidence resists phrase-level editing. The paper did not run this test on other models' stories or with other rewriters.
 
 This is *not* a threshold, *not* a verdict, and *not* shipped per-signal in the envelope. It is an interpretive framing operators benefit from when reading mixed-evidence reports. The framework-side claim_license block already encodes the "complementary, not substitute" framing in its `does_not_license` text; the verdict-layer version is the operator-facing rephrasing.
 

@@ -28,6 +28,8 @@ from typing import Any
 from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import from_legacy  # noqa: E402
 from stylometry_core import FUNCTION_WORDS  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
+from setec.core.textprims import count_words_unicode_hyphen as count_words  # noqa: E402
 
 TASK_SURFACE = "voice_coherence"
 TOOL_NAME = "rank_turbulence_audit"
@@ -273,7 +275,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
     return build_output(
         task_surface=TASK_SURFACE, tool=TOOL_NAME, version=SCRIPT_VERSION,
-        target_path=str(target_path), target_words=results["target_tokens"],
+        target_path=str(target_path), target_words=count_words(target_text),
         baseline={"reference": args.reference_dir or args.baseline_dir or args.manifest,
                   "n_baseline_docs": n_docs},
         results=results, claim_license=from_legacy(_claim_license(), task_surface=TASK_SURFACE),
@@ -282,6 +284,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", required=True, help="Path to the target text.")
     g = ap.add_mutually_exclusive_group(required=True)

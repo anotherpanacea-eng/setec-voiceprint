@@ -38,6 +38,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -861,6 +862,186 @@ class TestResume:
         assert records["variance_audit"]["disposition"] == "skipped"
         assert records["variance_audit"]["available"] is True
 
+    def test_resume_with_another_target_is_refused(
+        self, monkeypatch, tmp_path, target,
+    ):
+        """Stored readings of one text must not be reported for another."""
+        scripts, manifest = self._setup(tmp_path)
+        run = ["--surfaces", "variance_audit", "--out-dir", str(tmp_path / "run")]
+        rc, _ = _run_main(monkeypatch, manifest, [*run, "--target", str(target)])
+        assert rc == 0
+        other = tmp_path / "other.md"
+        other.write_text("A different text altogether.", encoding="utf-8")
+        rc, env = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(other), "--resume"],
+        )
+        assert rc == 3
+        assert env["available"] is False
+        assert env["reason_category"] == "bad_input"
+        assert "different target" in env["reason"]
+        # The original target still resumes, from the stored result.
+        rc, env = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(target), "--resume"],
+        )
+        assert rc == 0
+        assert len(_calls(scripts, "variance_audit")) == 1
+
+    def test_resume_of_a_folder_without_a_target_record(
+        self, monkeypatch, tmp_path, target,
+    ):
+        """Older folders are judged by the runner's own envelopes, and those are
+        measured again. An attached idiolect_detector report names a manifest,
+        not the target, and is kept."""
+        scripts, manifest = self._setup(tmp_path)
+        run = ["--surfaces", "variance_audit", "--out-dir", str(tmp_path / "run")]
+        rc, _ = _run_main(monkeypatch, manifest, [*run, "--target", str(target)])
+        assert rc == 0
+        (tmp_path / "run" / "run_target.json").unlink()
+        stored = tmp_path / "run" / "envelopes" / "variance_audit.json"
+        attached = json.loads(stored.read_text(encoding="utf-8"))
+        attached["target"]["path"] = str(target)
+        stored.write_text(json.dumps(attached), encoding="utf-8")
+        attached["target"]["path"] = "corpus_manifest.jsonl"
+        stored.with_name("idiolect_detector.json").write_text(
+            json.dumps(attached), encoding="utf-8",
+        )
+        # What an earlier resume set aside, and a file the runner never wrote.
+        earlier = stored.with_name("variance_audit.json.unverified")
+        earlier.write_text("earlier", encoding="utf-8")
+        notes = stored.with_name("notes.json")
+        notes.write_text(json.dumps(attached), encoding="utf-8")
+        other = tmp_path / "other.md"
+        other.write_text("A different text altogether.", encoding="utf-8")
+        rc, _ = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(other), "--resume"],
+        )
+        assert rc == 3
+        rc, _ = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(target), "--resume"],
+        )
+        assert rc == 0
+        assert len(_calls(scripts, "variance_audit")) == 2
+        assert stored.with_name("idiolect_detector.json").is_file()
+        assert notes.is_file()
+        assert earlier.read_text(encoding="utf-8") == "earlier"
+        assert stored.with_name("variance_audit.json.unverified-2").is_file()
+        # The folder has a record now, so the next resume reuses the result.
+        rc, _ = _run_json(
+            monkeypatch, manifest, [*run, "--target", str(target), "--resume"],
+        )
+        assert rc == 0
+        assert len(_calls(scripts, "variance_audit")) == 2
+
+    def test_same_file_name_in_another_folder_does_not_share_results(
+        self, monkeypatch, tmp_path, target,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        out = tmp_path / "run"
+        run = ["--surfaces", "variance_audit", "--out-dir", str(out)]
+        rc, _ = _run_main(monkeypatch, manifest, [*run, "--target", str(target)])
+        assert rc == 0
+        other = tmp_path / "elsewhere" / target.name
+        other.parent.mkdir()
+        other.write_text("A different text altogether.", encoding="utf-8")
+        resume = [*run, "--target", str(other), "--resume"]
+        record = out / "run_target.json"
+        stored = out / "envelopes" / "variance_audit.json"
+        # A record that cannot be read does not clear the folder.
+        for broken in (record.read_text(encoding="utf-8")[:20], '{"path": "x"}',
+                       *(json.dumps({**json.loads(record.read_text(encoding="utf-8")), "baseline": damaged})
+                         for damaged in ("damaged", {}, {"path": 4, "sha256": False}))):
+            record.write_text(broken, encoding="utf-8")
+            rc, env = _run_json(monkeypatch, manifest, resume)
+            assert rc == 3
+            assert "run_target.json cannot be read" in env["reason"]
+            assert record.read_text(encoding="utf-8") == broken
+        record.unlink()
+        # Without a record, a different absolute path is a different target.
+        envelope = json.loads(stored.read_text(encoding="utf-8"))
+        envelope["target"]["path"] = str(target)
+        stored.write_text(json.dumps(envelope), encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, resume)[0] == 3
+        # A relative path cannot tell them apart, so the text is measured again.
+        envelope["target"]["path"] = target.name
+        stored.write_text(json.dumps(envelope), encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, resume)[0] == 0
+        assert len(_calls(scripts, "variance_audit")) == 2
+
+    def test_resume_measures_again_when_the_baseline_changes(
+        self, monkeypatch, tmp_path, target, baseline_dir,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        out = tmp_path / "run"
+        run = ["--surfaces", "voice_distance", "--target", str(target),
+               "--out-dir", str(out), "--resume", "--baseline-dir"]
+        assert _run_json(monkeypatch, manifest, [*run, str(baseline_dir)])[0] == 0
+        assert _run_json(monkeypatch, manifest, [*run, str(baseline_dir)])[0] == 0
+        assert len(_calls(scripts, "voice_distance")) == 1
+        # Another folder, then the same folder with other text in it.
+        new = tmp_path / "new"
+        new.mkdir()
+        (new / "b1.txt").write_text("another baseline\n", encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, str(new)])[0] == 0
+        assert _calls(scripts, "voice_distance")[-1][2] == str(new)
+        (new / "b1.txt").write_text("edited since\n", encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, str(new)])[0] == 0
+        assert len(_calls(scripts, "voice_distance")) == 3
+        stored = out / "envelopes" / "voice_distance.json"
+        assert stored.with_name("voice_distance.json.other-baseline").is_file()
+        assert stored.with_name("voice_distance.json.other-baseline-2").is_file()
+        # Only the texts a member reads count, not this run's output kept beside them.
+        (new / "notes.db").write_text("x", encoding="utf-8")
+        (new / "README.md").write_text("x", encoding="utf-8")
+        (new / "run.md").mkdir()
+        (new / "run.md" / "report.md").write_text("x", encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, str(new)])[0] == 0
+        assert len(_calls(scripts, "voice_distance")) == 3
+        # A missing or mistyped folder keeps the stored result where it is.
+        for wrong in (run[:-1], [*run, str(tmp_path / "typo")]):
+            rc, env = _run_json(monkeypatch, manifest, wrong)
+            assert rc == 3
+            assert "--baseline-dir" in env["reason"]
+            assert stored.is_file()
+
+    def test_resume_refuses_a_baseline_folder_it_cannot_list(
+        self, monkeypatch, tmp_path, target, baseline_dir,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        run = ["--surfaces", "voice_distance", "--target", str(target), "--out-dir",
+               str(tmp_path / "run"), "--resume", "--baseline-dir", str(baseline_dir)]
+        assert _run_json(monkeypatch, manifest, run)[0] == 0
+
+        def denied(listing):
+            def list_folder(path=".", *args):
+                if Path(path) == baseline_dir:
+                    raise PermissionError(13, "denied", str(path))
+                return listing(path, *args)
+            return list_folder
+
+        monkeypatch.setattr(os, "scandir", denied(os.scandir))
+        monkeypatch.setattr(os, "listdir", denied(os.listdir))
+        rc, env = _run_json(monkeypatch, manifest, run)
+        assert rc == 3
+        assert "cannot be read" in env["reason"]
+        assert (tmp_path / "run/envelopes/voice_distance.json").is_file()
+        assert len(_calls(scripts, "voice_distance")) == 1
+
+    def test_resume_of_an_older_folder_with_a_damaged_target(
+        self, monkeypatch, tmp_path, target,
+    ):
+        scripts, manifest = self._setup(tmp_path)
+        out = tmp_path / "run"
+        run = ["--surfaces", "variance_audit", "--target", str(target),
+               "--out-dir", str(out)]
+        assert _run_main(monkeypatch, manifest, run)[0] == 0
+        (out / "run_target.json").unlink()
+        stored = out / "envelopes" / "variance_audit.json"
+        envelope = json.loads(stored.read_text(encoding="utf-8"))
+        envelope["target"]["path"] = 123
+        stored.write_text(json.dumps(envelope), encoding="utf-8")
+        assert _run_json(monkeypatch, manifest, [*run, "--resume"])[0] == 0
+        assert len(_calls(scripts, "variance_audit")) == 2
+
     def test_non_empty_out_dir_without_resume_refused(
         self, monkeypatch, tmp_path, target,
     ):
@@ -896,7 +1077,8 @@ class TestResume:
         )
         assert rc == 0
         assert len(_calls(scripts, "voice_distance")) == 1  # now executed
-        assert len(_calls(scripts, "variance_audit")) == 1  # still reused
+        # variance_audit takes the baseline too, so it is measured again.
+        assert len(_calls(scripts, "variance_audit")) == 2
         records = {
             r["surface_id"]: r
             for r in env["results"]["run_set"]["member_records"]

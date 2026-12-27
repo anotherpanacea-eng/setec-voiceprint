@@ -84,6 +84,7 @@ from rank_space_signals import (  # type: ignore  # noqa: E402
     rank_series_from_distributions,
 )
 from stylometry_core import word_tokens  # type: ignore  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "binoculars_discrimination"
 TOOL_NAME = "rank_space_audit"
@@ -596,6 +597,7 @@ def _emit(envelope: dict[str, Any], args: argparse.Namespace, *, as_markdown: bo
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     target_path = Path(args.target).expanduser()

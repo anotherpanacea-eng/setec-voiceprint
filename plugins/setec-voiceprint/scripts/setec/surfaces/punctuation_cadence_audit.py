@@ -60,6 +60,7 @@ from setec.contract.claim_license import (
 )
 from setec.contract.output_schema import build_baseline_metadata, build_output
 from setec.core.preprocessing import strip_non_prose
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 # Keep the historical scripts-root constant available to legacy callers.
@@ -802,6 +803,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.input).expanduser()
     if not target_path.is_file():

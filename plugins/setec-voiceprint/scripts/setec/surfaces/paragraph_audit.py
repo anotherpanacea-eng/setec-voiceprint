@@ -73,6 +73,7 @@ from typing import Any, Iterable, Sequence
 from setec.contract.claim_license import ClaimLicense
 from setec.contract.output_schema import build_baseline_metadata, build_output
 from setec.core.preprocessing import strip_non_prose
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 SCRIPT_DIR = scripts_dir()
@@ -760,6 +761,7 @@ def _claim_license_block(audit: dict[str, Any]) -> str:
 _RESULTS_KEYS = (
     "n_paragraphs", "paragraph_word_counts", "length_summary",
     "rhythm_signals", "compression",
+    "opening_typology", "closing_typology", "per_paragraph",
 )
 
 
@@ -994,6 +996,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.input).expanduser()
     if not target_path.is_file():

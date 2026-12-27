@@ -74,6 +74,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -81,6 +82,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 import capabilities  # type: ignore  # noqa: E402
 import setec_run  # type: ignore  # noqa: E402
 import surface_disagreement_resolver as resolver_mod  # type: ignore  # noqa: E402
@@ -660,6 +662,96 @@ def _process_exec(
     _write_member_envelope(envelopes_dir, record, envelope)
 
 
+# Written before the first member runs, so an interrupted run has it too.
+TARGET_RECORD = "run_target.json"
+
+
+def _runner_envelopes(envelopes_dir: Path) -> list[Path]:
+    """Stored envelopes of members the runner can execute itself. Attached ones
+    and anything else a person keeps in the folder are not among them."""
+    stored = (envelopes_dir / f"{sid}.json" for sid in sorted(set(KWARG_MAP) - ATTACH_ONLY))
+    return [path for path in stored if path.is_file()]
+
+
+def _stored_for_another_target(
+    out_dir: Path, envelopes_dir: Path, target_path: Path,
+) -> str | None:
+    """Say which other target the stored results belong to, or None.
+
+    The run's own record decides, by content; one that cannot be read cannot
+    clear the folder. A folder written before that record existed is judged by
+    the target paths in the envelopes the runner made; attached ones may name a
+    manifest or a bare text id instead."""
+    try:
+        stored = json.loads((out_dir / TARGET_RECORD).read_text(encoding="utf-8"))
+        stored_hash = stored["sha256"]
+        if not isinstance(stored_hash, str):
+            raise TypeError("sha256 is not text")
+        baseline = stored["baseline"]
+        if baseline is not None and not (
+            isinstance(baseline["path"], str) and baseline["path"]
+            and re.fullmatch("[0-9a-f]{64}", baseline["sha256"])
+        ):
+            raise ValueError("baseline is not a record")
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"unknown: {TARGET_RECORD} cannot be read"
+    else:
+        same = stored_hash == _sha256_file(target_path)
+        return None if same else f"{stored.get('path')} as it was then"
+    for path in _runner_envelopes(envelopes_dir):
+        try:
+            stored_path = json.loads(path.read_text(encoding="utf-8"))["target"]["path"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if not stored_path or not isinstance(stored_path, str):
+            continue
+        recorded = Path(stored_path)
+        if recorded.name != target_path.name or (
+            recorded.is_absolute() and recorded.resolve() != target_path.resolve()
+        ):
+            return str(stored_path)
+    return None
+
+
+def _set_aside_unverifiable(out_dir: Path, envelopes_dir: Path) -> None:
+    """Without a target record, a path that matches does not show that the text
+    is the same. Move the runner's own envelopes out of the way, so that every
+    member is measured again before this run records which text it read."""
+    if (out_dir / TARGET_RECORD).exists():
+        return
+    _set_aside(envelopes_dir, "unverified", "no record of its text")
+
+
+def _set_aside(envelopes_dir: Path, suffix: str, why: str) -> None:
+    for path in _runner_envelopes(envelopes_dir):
+        aside, n = path.with_name(f"{path.name}.{suffix}"), 1
+        while aside.exists():
+            n += 1
+            aside = path.with_name(f"{path.name}.{suffix}-{n}")
+        path.rename(aside)
+        _progress(f"{path.stem}: stored result set aside as {aside.name} ({why})")
+
+
+def _baseline_identity(baseline_dir: str | None) -> dict[str, str] | None:
+    """Which baseline a run measures against: its folder, and a hash over the
+    names and bytes of the files the members read, which are its own ``.txt`` and
+    ``.md`` files except a README. Nothing in a subfolder counts, such as this
+    run's output. Raises OSError when the folder or one of them cannot be read."""
+    if not baseline_dir:
+        return None
+    root = Path(baseline_dir)
+    digest = hashlib.sha256()
+    for path in sorted(root.iterdir()):  # glob() takes a folder it may not list as empty
+        if not (path.match("*.txt") or path.match("*.md")) or not path.is_file():
+            continue
+        if path.name.lower().startswith("readme"):
+            continue
+        digest.update(json.dumps([path.name, _sha256_file(path)]).encode("ascii"))
+    return {"path": str(root.resolve()), "sha256": digest.hexdigest()}
+
+
 def _try_resume(
     record: _MemberRecord,
     envelopes_dir: Path,
@@ -1031,7 +1123,47 @@ def run_set(
             "bad_input", EXIT_CONTRACT,
         )
     envelopes_dir = out_dir / "envelopes"
+    try:
+        baseline = _baseline_identity(baseline_dir)
+    except OSError as exc:
+        return _error(
+            f"--baseline-dir {baseline_dir} cannot be read ({exc})",
+            "bad_input", EXIT_CONTRACT,
+        )
+    if resume:
+        other = _stored_for_another_target(out_dir, envelopes_dir, target_path)
+        if other:
+            return _error(
+                f"--out-dir {out_dir} holds results for a different target, "
+                f"or for this one before it was edited ({other}); --resume "
+                f"would report them as readings of {target}. Point --out-dir at "
+                f"a fresh directory.",
+                "bad_input", EXIT_CONTRACT,
+            )
+        _set_aside_unverifiable(out_dir, envelopes_dir)
+        if (out_dir / TARGET_RECORD).exists():
+            # Every member the runner executes is given the baseline, so a stored
+            # result holds only for the baseline it was measured against.
+            stored = json.loads((out_dir / TARGET_RECORD).read_text(encoding="utf-8"))
+            if stored["baseline"] and not baseline:
+                return _error(
+                    f"--out-dir {out_dir} holds results measured against a baseline "
+                    f"({stored['baseline'].get('path')}); pass the same "
+                    f"--baseline-dir to --resume, or point --out-dir at a fresh "
+                    f"directory.",
+                    "bad_input", EXIT_CONTRACT,
+                )
+            if stored["baseline"] != baseline:
+                _set_aside(envelopes_dir, "other-baseline",
+                           "measured against another baseline")
     envelopes_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / TARGET_RECORD).write_text(
+        json.dumps(
+            {"path": str(target_path), "sha256": _sha256_file(target_path),
+             "baseline": baseline}, indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
 
     # ---- member loop (increment 1) ----
     records: list[_MemberRecord] = []
@@ -1318,6 +1450,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args_list = list(sys.argv[1:] if argv is None else argv)
     args = build_arg_parser().parse_args(args_list)
 

@@ -93,6 +93,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 SCRIPT_DIR = scripts_dir()
@@ -411,7 +412,7 @@ class ConditionFlag:
     source: str  # "declared" / "detected" / "absent"
     baseline_covered: bool = False
     evidence: dict[str, Any] = field(default_factory=dict)
-    posture_cap: str = "revision_only"  # default for any active condition
+    posture_cap: str = "revision_only"  # exploratory_comparison when covered
 
 
 def _build_condition_flags(
@@ -437,14 +438,16 @@ def _build_condition_flags(
                 evidence = evid
         if source == "absent":
             continue
+        covered = baseline_covers_condition(key, baseline_backgrounds)
         flags[key] = ConditionFlag(
             name=key,
             description=description,
             source=source,
-            baseline_covered=baseline_covers_condition(
-                key, baseline_backgrounds,
-            ),
+            baseline_covered=covered,
             evidence=evidence,
+            posture_cap=(
+                "exploratory_comparison" if covered else "revision_only"
+            ),
         )
     return flags
 
@@ -788,6 +791,7 @@ def _parse_baseline_backgrounds(raw: list[str]) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     try:
@@ -847,8 +851,9 @@ def build_audit_payload(
         task_surface=TASK_SURFACE,
         licenses=(
             "Fairness and dialect-condition guardrails: flags "
-            "conditions (ESL / dialect / register / declared use "
-            "case) that affect how SETEC's stylometric outputs "
+            "conditions (such as nonnative English, dialect, "
+            "code-switching and speech-to-text) that affect how "
+            "SETEC's stylometric outputs "
             "should be interpreted, and the recommendations that "
             "follow from those conditions."
         ),
@@ -865,10 +870,11 @@ def build_audit_payload(
             "n_flags": len(report.get("condition_flags") or {}),
         },
         additional_caveats=[
-            "Condition flags are heuristic. The interaction matrix "
-            "between conditions (e.g., ESL × dialect × forensic-"
-            "adjacent use case) is conservative; treat the "
-            "overall recommendation as a discipline cue.",
+            "Condition flags are heuristic. The overall recommendation "
+            "depends only on whether every flagged condition has "
+            "matching baseline entries; conditions are not weighed "
+            "against each other, and the declared use case is recorded "
+            "without changing the result.",
         ],
     )
     metadata_keys = {"task_surface", "tool", "version"}

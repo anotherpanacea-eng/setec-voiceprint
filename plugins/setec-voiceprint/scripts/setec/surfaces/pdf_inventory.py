@@ -67,6 +67,7 @@ from setec.paths import scripts_dir
 SCRIPT_DIR = scripts_dir()
 
 from setec.core import acquisition_primitives as ac  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "pdf_inventory"
@@ -364,7 +365,9 @@ def classify_pdf(path: Path) -> InventoryEntry:
             # whole file.
             continue
     sample_text = "\n".join(sample_text_parts)
-    sample_chars = len(sample_text)
+    # Count what the pages hold, not the newlines that join them: three pages
+    # with no text are image-only.
+    sample_chars = sum(len(part) for part in sample_text_parts if part.strip())
     sample_words = len(re.findall(r"\S+", sample_text))
 
     classification, extractable, needs_ocr = _classify_text_yield(sample_chars)
@@ -865,6 +868,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return run(args)

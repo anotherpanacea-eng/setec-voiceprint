@@ -85,6 +85,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 SCRIPT_DIR = scripts_dir()
@@ -805,6 +806,7 @@ def main(argv: list[str] | None = None, *, backend: GecBackend | None = None) ->
     stub, so the CLI ABSTAINS with an available:false / missing_dependency
     envelope — it never reports a stub identity-correction gecscore=1.0 as a
     completed measurement (Codex P1, round 10; #62/#259 posture class)."""
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     if not args.target and not args.batch:

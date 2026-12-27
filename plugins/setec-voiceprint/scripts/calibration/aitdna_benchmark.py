@@ -76,6 +76,7 @@ CALIB = Path(__file__).resolve().parent
 if str(CALIB) not in sys.path:
     sys.path.insert(0, str(CALIB))
 
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from setec.core.validation_metrics import (  # noqa: E402
     label_for_status,
     load_manifest_entries,
@@ -752,6 +753,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "AITDNA benchmark harness: score voiceprint detectors against "

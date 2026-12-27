@@ -75,6 +75,7 @@ from pathlib import Path
 from typing import Any
 
 # Reuse spaCy loader and tokenizer from variance_audit
+from setec.core.script_console import enable_utf8_stdio
 from variance_audit import split_sentences  # type: ignore
 
 from claim_license import ClaimLicense  # type: ignore
@@ -840,6 +841,7 @@ def render_json(
 # ---------- main ----------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Layer B/C named-pattern density audit (correctio, manifesto cadence, etc.)."
     )

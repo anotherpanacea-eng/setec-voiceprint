@@ -58,6 +58,7 @@ from setec.core.argument_judge import (  # type: ignore
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.core.textprims import count_words_alpha as count_words
 from setec.contract.output_schema import build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "argument_decision_audit"
 TOOL_NAME = "argument_decision_audit"
@@ -732,6 +733,7 @@ def render_markdown(envelope: dict[str, Any]) -> str:
 # ---------- CLI -----------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "ArgScope Layer A: score a public-debate essay's argumentative arc "

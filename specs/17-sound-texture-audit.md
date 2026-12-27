@@ -62,8 +62,8 @@ Texture profile (over consonant letters in the whole text):
 - `vowel_consonant_ratio` — vowel letters / consonant letters.
 
 **Baseline mode (optional `--baseline-dir`).** Recompute every metric over each
-baseline file; report per metric `{draft, baseline_mean, baseline_sd, z}` (z = 0
-when sd = 0). Strictly descriptive deviation, never a verdict. No baseline → the
+baseline file; report per metric `{draft, baseline_mean, baseline_sd, z}` (z is
+null when sd = 0). Strictly descriptive deviation, never a verdict. No baseline → the
 metrics stand alone (`baseline: null`).
 
 No thresholds, no banding, no flags.

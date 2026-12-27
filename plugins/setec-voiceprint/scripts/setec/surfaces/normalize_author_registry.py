@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 SCRIPT_DIR = scripts_dir()
@@ -328,6 +329,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     try:
         summary = run(args)

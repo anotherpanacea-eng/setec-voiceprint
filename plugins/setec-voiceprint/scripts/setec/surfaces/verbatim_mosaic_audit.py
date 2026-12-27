@@ -12,6 +12,7 @@ from typing import Any
 
 from setec.contract.claim_license import from_legacy
 from setec.contract.output_schema import build_error_output, build_output
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.segmentation_feature_lens import (
     cosine_distance, sentence_spans, window_features, z_score_against,
 )
@@ -337,6 +338,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
     group = parser.add_mutually_exclusive_group(required=True)

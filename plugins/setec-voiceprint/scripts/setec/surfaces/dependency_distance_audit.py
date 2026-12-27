@@ -35,6 +35,7 @@ from typing import Any
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
 from setec.core import dependency_primitives as _dependency_primitives  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 HAS_SPACY = _dependency_primitives.HAS_SPACY
 _NLP = _dependency_primitives._NLP
@@ -234,6 +235,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="Path to the target text.")
     ap.add_argument("--long-threshold", type=int, default=DEFAULT_LONG_THRESHOLD,

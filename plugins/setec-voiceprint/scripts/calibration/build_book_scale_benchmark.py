@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from setec.core.script_console import enable_utf8_stdio
     from setec.paths import scripts_dir
 except ImportError as exc:  # run as a bare script from calibration/
     raise SystemExit("run from the plugin's scripts/ directory: "
@@ -164,6 +165,7 @@ def measure(path: Path, semantic: list[str] | None) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--texts-dir", required=True)

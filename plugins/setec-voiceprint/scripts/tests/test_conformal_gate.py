@@ -64,6 +64,15 @@ def test_coverage_guarantee_empirical():
     assert rate <= alpha + 0.03
 
 
+def test_two_sided_p_value_keeps_its_guarantee_on_a_small_calibration_set():
+    rng = random.Random(7)
+    trials, rejected = 20000, 0
+    for _ in range(trials):
+        *cal, target = (rng.gauss(0, 1) for _ in range(10))
+        rejected += cg.conformal_p(cal, target, direction="two_sided") <= 0.1
+    assert rejected / trials <= 0.108  # 0.1 plus four standard errors
+
+
 def test_in_reference_when_typical():
     cal = list(range(1, 101))
     res = cg.gate_one_class(cal, 50, alpha=0.1,

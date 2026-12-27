@@ -114,6 +114,30 @@ def test_code_fence_content_excluded():
     assert r["lists"]["unordered_items"] == 3   # the three real bullets only
 
 
+def test_spaced_breaks_are_not_list_items():
+    r = dla.audit_layout("One.\n\n* * *\n\nTwo.\n\n- - -\n\nThree.\n\n- item\n")
+    assert r["thematic_breaks"] == 2
+    assert r["lists"]["unordered_items"] == 1
+    assert r["lists"]["list_blocks"] == 1
+
+
+def test_underlined_headings_are_headings():
+    r = dla.audit_layout("Title\n=====\n\nfour words are here\n\nPart two\n---\n\nthree words here\n")
+    assert r["headings"]["level_distribution"] == {"h1": 1, "h2": 1}
+    assert r["thematic_breaks"] == 0
+    assert r["sections"]["word_count_mean"] == 3.5  # heading words belong to no section
+    # A heading may run over two lines, and an unclosed --- opens no front matter.
+    r = dla.audit_layout("---\n\nalpha beta gamma\ndelta\n===\n\nthree words here\n")
+    assert r["headings"]["level_distribution"] == {"h1": 1}
+    assert r["sections"]["count"] == 1
+
+
+def test_front_matter_rules_and_rules_after_lists_are_not_headings():
+    r = dla.audit_layout("---\ntitle: Essay\n---\n\nBody.\n\n- item\nmore of it\n---\n")
+    assert r["headings"]["count"] == 0
+    assert r["thematic_breaks"] == 3
+
+
 def test_table_and_thematic_break():
     r = dla.audit_layout(SAMPLE)
     assert r["tables"]["rows"] >= 2

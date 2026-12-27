@@ -106,6 +106,17 @@ def test_default_is_function_words(tmp_path):
     assert any("TOPICAL" in w for w in (env2.get("warnings") or []))
 
 
+def test_target_words_is_the_length_of_the_text_in_both_modes(tmp_path):
+    bdir = tmp_path / "base"
+    bdir.mkdir()
+    (bdir / "b.txt").write_text("the vote was held and the house was full " * 5, encoding="utf-8")
+    tgt = tmp_path / "t.txt"
+    tgt.write_text("the bill passed and the senate adjourned", encoding="utf-8")
+    for mode in ([], ["--all-words"]):
+        _, env = _envelope(["--target", str(tgt), "--baseline-dir", str(bdir), "--json", *mode])
+        assert env["target"]["words"] == 7
+
+
 def test_envelope_shape_and_claim_license(tmp_path):
     bdir = _dir(tmp_path, "b", {"b.txt": _STYLE_B})
     tgt = tmp_path / "t.txt"; tgt.write_text(_STYLE_A)

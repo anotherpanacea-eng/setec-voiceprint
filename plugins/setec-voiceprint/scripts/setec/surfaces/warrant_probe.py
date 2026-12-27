@@ -41,6 +41,7 @@ SCRIPT_DIR = scripts_dir()
 from setec.contract.claim_license import ClaimLicense  # type: ignore
 from setec.core.textprims import count_words_alpha as count_words
 from setec.contract.output_schema import build_error_output, build_output  # type: ignore
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.warrant_judge import (  # type: ignore
     CQ_STATUSES,
     CRITICAL_QUESTIONS,
@@ -331,6 +332,7 @@ def _effective_judge_fingerprint(args: argparse.Namespace, current_fp: str) -> s
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     target_path: Path = args.target

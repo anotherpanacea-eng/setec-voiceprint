@@ -77,6 +77,7 @@ DEFAULT_BASE_MODEL_LICENSE = "MIT"
 
 from setec.core.textprims import _WORD_RE
 from setec.core.hermetic import disabled_message, stub_active
+from setec.core.script_console import enable_utf8_stdio
 
 
 from setec.core.textprims import count_words_alpha_lower as count_words
@@ -119,9 +120,11 @@ def default_load_model(model_path: str) -> Any:
     path = Path(model_path)
     if not path.exists():
         raise EditMagnitudeModelError(
-            f"calibrated model path not found: {model_path}. Supply a "
-            "directory produced by scripts/calibration/train_edit_magnitude.py "
-            "(operator-runtime GPU fine-tune on a NON-NC paired corpus)."
+            f"calibrated model path not found: {model_path}. Supply the "
+            "directory of a regressor you fine-tuned yourself on a NON-NC "
+            "paired corpus. scripts/calibration/train_edit_magnitude.py checks "
+            "the corpus and writes the provenance record, but its training "
+            "step is not implemented: pass it your own train_model function."
         )
     try:
         from transformers import (  # type: ignore
@@ -161,6 +164,27 @@ class _LoadedRegressor:
         self.path = path
 
 
+MAX_SCORED_TOKENS = 512
+
+
+def _truncation_caveat(model: Any, text: str) -> str | None:
+    """Say so when the checkpoint reads only one end of ``text``."""
+    tokenizer = getattr(model, "tokenizer", None)
+    if tokenizer is None:
+        return None
+    n_tokens = len(tokenizer(text, verbose=False)["input_ids"])
+    if n_tokens <= MAX_SCORED_TOKENS:
+        return None
+    # The checkpoint's own tokenizer decides which end is cut.
+    cut_start = getattr(tokenizer, "truncation_side", "right") == "left"
+    which, end = ("last", "end") if cut_start else ("first", "start")
+    return (
+        f"target_truncated: the model read the {which} {MAX_SCORED_TOKENS} of "
+        f"{n_tokens} tokens, so the score describes the {end} of the text, "
+        "not the whole document."
+    )
+
+
 def default_score_fn(model: Any, text: str) -> float:
     """Production scoring: regress an edit-magnitude scalar for ``text``.
 
@@ -178,7 +202,8 @@ def default_score_fn(model: Any, text: str) -> float:
     tokenizer = model.tokenizer
     net = model.model
     encoded = tokenizer(
-        text, return_tensors="pt", truncation=True, max_length=512,
+        text, return_tensors="pt", truncation=True,
+        max_length=MAX_SCORED_TOKENS,
     )
     with torch.no_grad():
         out = net(**encoded)
@@ -277,6 +302,9 @@ def audit(
     if calibrated:
         fn = score_fn if score_fn is not None else default_score_fn
         score = float(fn(model, target_text))
+        truncated = _truncation_caveat(model, target_text)
+        if truncated:
+            caveats.append(truncated)
     else:
         caveats.append(
             "no_calibrated_model_supplied: emitting the magnitude score "
@@ -481,8 +509,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Path to an OPERATOR-CALIBRATED edit-magnitude model directory "
-            "(produced by train_edit_magnitude.py on a non-NC paired "
-            "corpus). Omit for the uncalibrated score-only path (no band). "
+            "(a regressor you fine-tuned on a non-NC paired corpus; "
+            "train_edit_magnitude.py ships no training step of its "
+            "own). Omit for the uncalibrated score-only path (no band). "
             "Never downloads; never loads EditLens NC weights."
         ),
     )
@@ -500,6 +529,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     target_path = Path(args.target).expanduser()

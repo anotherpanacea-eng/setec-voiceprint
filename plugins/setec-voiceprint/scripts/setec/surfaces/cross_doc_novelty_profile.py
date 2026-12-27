@@ -41,6 +41,7 @@ SCRIPT_DIR = scripts_dir()
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 import pool_guard  # noqa: E402
 import stylometry_core as sc  # noqa: E402
 
@@ -573,6 +574,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,

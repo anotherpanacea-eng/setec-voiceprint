@@ -215,6 +215,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Write UTF-8 even where Windows defaults to a local code page. Written out
+    # here because this script also runs alone, without the setec package.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)  # type: ignore[union-attr]
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     args = build_arg_parser().parse_args(argv)
     envelopes, warnings = load_envelopes(args.inputs)
     if not envelopes:

@@ -33,6 +33,7 @@ SCRIPT_DIR = scripts_dir()
 
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 import pool_guard  # noqa: E402
 from setec.core.verbatim_cover import _load_reference_dir, _load_reference_manifest  # noqa: E402
 from stylometry_core import split_sentences  # noqa: E402 (regex fallback when NLTK absent — stdlib path)
@@ -360,6 +361,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--corpus-dir", help="Directory of corpus texts (.txt/.md, recursive).")

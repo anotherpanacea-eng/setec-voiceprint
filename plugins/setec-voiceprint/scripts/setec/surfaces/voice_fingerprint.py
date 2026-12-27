@@ -75,6 +75,7 @@ from typing import Any, Protocol
 
 from setec.paths import scripts_dir
 from setec.core.hermetic import disabled_message, stub_active
+from setec.core.script_console import enable_utf8_stdio
 
 SCRIPT_DIR = scripts_dir()
 
@@ -1209,6 +1210,7 @@ def _resolve_mode(args: argparse.Namespace) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = _build_argparser().parse_args(argv)
 
     target = Path(args.target).expanduser()

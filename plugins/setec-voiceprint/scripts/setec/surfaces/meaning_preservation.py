@@ -32,6 +32,7 @@ from typing import Any, Callable, Sequence
 from setec.contract.output_schema import build_error_output, build_output  # noqa: E402
 from setec.contract.claim_license import from_legacy  # noqa: E402
 from setec.core.hermetic import absent_reason, stub_active  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 TASK_SURFACE = "craft_restoration"
 TOOL_NAME = "meaning_preservation"
@@ -270,6 +271,7 @@ def _parse_channels(value: str) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pairs", help="JSONL {id, source, rewrite}")
     ap.add_argument("--source", help="source text file (single pair, with --rewrite)")

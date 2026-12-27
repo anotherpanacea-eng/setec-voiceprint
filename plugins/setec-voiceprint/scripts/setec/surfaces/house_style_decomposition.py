@@ -40,6 +40,7 @@ from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import ClaimLicense  # noqa: E402
 from stylometry_core import compare_to_baseline, word_tokens  # noqa: E402
 from preprocessing import strip_non_prose  # noqa: E402
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from setec.core.textprims import fingerprint_nfc_whitespace  # noqa: E402
 
 TASK_SURFACE = "house_style_decomposition"
@@ -942,6 +943,7 @@ def run_check_all() -> int:
 # ---------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,

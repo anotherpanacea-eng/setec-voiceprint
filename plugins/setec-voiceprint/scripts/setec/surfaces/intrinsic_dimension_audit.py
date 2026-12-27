@@ -101,6 +101,7 @@ DEFAULT_SEED = 1729
 _MIN_POINTS_PER_SAMPLE = 4
 
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import _WORD_RE
 
 
@@ -108,8 +109,14 @@ from setec.core.textprims import count_words_alpha_lower as count_words
 
 
 def split_units(text: str) -> list[str]:
+    """The units of :func:`split_units_with_kind`, without their kind."""
+    return split_units_with_kind(text)[0]
+
+
+def split_units_with_kind(text: str) -> tuple[list[str], str]:
     """Split target text into embedding units (sentences, with a token-ish
-    fallback for sentence-poor inputs).
+    fallback for sentence-poor inputs), and say which: ``"sentences"`` or
+    ``"words"``.
 
     Sentences are the natural unit for a contextual-embedding cloud: each
     sentence becomes one point. When the text has very few sentence
@@ -119,9 +126,9 @@ def split_units(text: str) -> list[str]:
     """
     units = [s.strip() for s in _SENT_SPLIT_RE.split(text) if s.strip()]
     if len(units) >= _MIN_POINTS_PER_SAMPLE:
-        return units
+        return units, "sentences"
     # Sentence-poor: fall back to word tokens so we still produce a cloud.
-    return [w for w in re.split(r"\s+", text.strip()) if w]
+    return [w for w in re.split(r"\s+", text.strip()) if w], "words"
 
 
 # ----------------------------------------------------------------------
@@ -326,6 +333,7 @@ def estimate_phd_short(
         points, alpha=alpha, sample_fractions=sample_fractions,
         n_seeds=n_seeds, seed=seed,
     )
+    base_fit_phd = base_fit["phd"]
     base_fit["phd"] = median_phd
     base_fit["phd_stability"] = {
         "method": "short_phd_bootstrap_aggregation",
@@ -337,6 +345,9 @@ def estimate_phd_short(
         "q1": q1,
         "q3": q3,
         "per_fit_phd": [f["phd"] for f in per_fit],
+        # The slope, intercept and r_squared beside this block describe the
+        # first fit alone; this is the dimension they give.
+        "first_fit_phd": base_fit_phd,
     }
     return base_fit
 
@@ -387,7 +398,9 @@ def audit(
     """
     caveats: list[str] = []
 
-    units = split_units(target_text)
+    units, unit_kind = split_units_with_kind(target_text)
+    if units and unit_kind == "words":
+        caveats.append("word_units_not_sentences_phd_not_comparable")
     raw = embed(units)
     points = np.asarray(raw, dtype="float64")
     if points.ndim == 1:
@@ -447,7 +460,12 @@ def audit(
             "estimator": "persistent_homology_dimension_clean_room",
             "h0_persistence": "scipy_minimum_spanning_tree",
             "alpha": alpha,
-            "fit": "log_E0_vs_log_n_least_squares; phd = 1/(1-slope)",
+            "fit": (
+                "log_E0_vs_log_n_least_squares; phd = median of the fits' "
+                "1/(1-slope); slope, intercept and r_squared are the first fit's"
+                if use_short_phd
+                else "log_E0_vs_log_n_least_squares; phd = 1/(1-slope)"
+            ),
         },
         "fit": {
             "slope": estimate["slope"],
@@ -625,6 +643,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     target_path = Path(args.target).expanduser()
     if not target_path.is_file():

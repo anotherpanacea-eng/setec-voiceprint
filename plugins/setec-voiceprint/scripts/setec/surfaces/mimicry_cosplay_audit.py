@@ -93,6 +93,7 @@ from pathlib import Path
 from typing import Any
 
 
+from setec.core.script_console import enable_utf8_stdio
 from claim_license import (  # type: ignore
     ClaimLicense,
     with_state_caveats,
@@ -761,6 +762,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
 
     target_path = Path(args.target).expanduser()

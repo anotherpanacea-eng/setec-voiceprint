@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 from output_schema import build_error_output, build_output  # noqa: E402
 from claim_license import ClaimLicense  # noqa: E402
 from variance_audit import (  # noqa: E402
@@ -79,13 +80,16 @@ HUMAN_LABEL = "human"  # canonical label (back-compat / docs)
 RESERVED_HUMAN_LABELS = frozenset({
     "human", "humans", "human_writers", "human-writers", "humanwritten", "human_written",
     "human-written", "people", "person", "organic", "non_ai", "non-ai", "nonai", "not_ai", "not-ai",
+    "human_author", "human_authors", "human_authored", "human_text", "human_texts", "human_prose",
+    "human_writer", "human_writing", "real_people",
 })
 
 
 def _is_human_label(family: str) -> bool:
     """True when `family` names the reserved human class. Casefolded + stripped + inner whitespace/hyphen
     collapsed, then matched against RESERVED_HUMAN_LABELS, so neither case (`Human`) nor a near-synonym
-    (`humans`, `human_writers`, `people`) can route a 'reads most like HUMAN' ruling around the gate."""
+    (`humans`, `human_authors`, `people`) can route a 'reads most like HUMAN' ruling around the gate.
+    A label with anything else in it, such as a version, does not match."""
     norm = "_".join(family.strip().casefold().replace("-", "_").split())
     return norm in RESERVED_HUMAN_LABELS
 
@@ -386,9 +390,9 @@ def _claim_license() -> ClaimLicense:
         additional_caveats=[
             "Abstention-first: attribution_available is False by default — it is True only when every "
             "gate (>=2 families, min docs/family, relative-OOD, top-2 margin, human-not-top) passes.",
-            "The relative-OOD gate uses each family's OWN within-scatter, not a fixed floor, so it can "
-            "tell 'true source absent' from 'register mismatch' rather than always picking a nearest "
-            "centroid.",
+            "The relative-OOD gate compares the distance to the top family with that family's OWN "
+            "within-scatter, not a fixed floor. It can say the target is an outlier; it cannot say "
+            "whether the true source is absent or the register is different.",
         ],
         references=[
             "arXiv:2410.16107 (Biber-feature separation of LLM families)",
@@ -644,6 +648,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

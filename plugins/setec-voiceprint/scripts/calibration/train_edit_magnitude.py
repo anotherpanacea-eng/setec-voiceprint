@@ -84,6 +84,7 @@ SCRIPTS = SCRIPT_DIR.parent
 for _p in (str(SCRIPT_DIR), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from setec.core.script_console import enable_utf8_stdio  # noqa: E402
 
 SCRIPT_VERSION = "0.1.0"
 TOOL_NAME = "scripts/calibration/train_edit_magnitude.py"
@@ -399,6 +400,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = build_arg_parser().parse_args(argv)
     pairs_path = Path(args.pairs).expanduser()
     if not pairs_path.is_file():

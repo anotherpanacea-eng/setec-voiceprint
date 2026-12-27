@@ -61,6 +61,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 # Make sibling imports work whether invoked as a script or imported.
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 _SCRIPTS_DIR = scripts_dir()
@@ -433,6 +434,7 @@ def _load_spacy_or_none(force_regex: bool = False) -> Optional[Any]:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    enable_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "AIC-9 (Closure Inflation) kicker-density detector. "

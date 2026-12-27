@@ -62,6 +62,7 @@ from setec.core.argquality_judge import (  # type: ignore
     build_judge,
     fingerprint_prompt,
 )
+from setec.core.script_console import enable_utf8_stdio
 
 TASK_SURFACE = "argquality_dimension_profile"
 TOOL_NAME = "argquality_dimension_profile"
@@ -363,6 +364,7 @@ def _effective_judge_fingerprint(args: argparse.Namespace, current_fp: str) -> s
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     target_path: Path = args.target

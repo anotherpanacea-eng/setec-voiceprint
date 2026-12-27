@@ -237,6 +237,13 @@ def run_benchmark(
 
 
 def main(argv: Iterable[str] | None = None) -> int:
+    # Write UTF-8 even where Windows defaults to a local code page. Written out
+    # here because this script also runs alone, without the setec package.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)  # type: ignore[union-attr]
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     p = argparse.ArgumentParser(
         description=(
             "Empirical benchmark of sentence-transformers' internal "

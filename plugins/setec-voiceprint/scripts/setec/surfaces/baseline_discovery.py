@@ -57,6 +57,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
 
+from setec.core.script_console import enable_utf8_stdio
 from setec.paths import scripts_dir
 
 TASK_SURFACE = "setup"
@@ -659,6 +660,7 @@ def _build_argparser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     args = _build_argparser().parse_args(argv)
     env_value = os.environ.get(ENV_VAR)
     if args.validate is not None:

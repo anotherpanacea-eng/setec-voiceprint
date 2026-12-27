@@ -52,6 +52,7 @@ from typing import Any, Iterable
 
 from setec.contract.claim_license import from_legacy
 from setec.contract.output_schema import build_error_output, build_output
+from setec.core.script_console import enable_utf8_stdio
 from setec.core.textprims import FUNCTION_WORDS
 
 TASK_SURFACE = "voice_coherence"
@@ -414,6 +415,7 @@ def _positive_int(value: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", required=True, help="target file, directory of .txt/.md, or JSONL")
     ap.add_argument("--baseline", required=True, help="baseline file, directory of .txt/.md, or JSONL")

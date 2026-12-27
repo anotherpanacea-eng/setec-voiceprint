@@ -233,7 +233,8 @@ def test_human_would_be_top_abstains():
 
 
 @pytest.mark.parametrize(
-    "label", ["human", "Human", "HUMAN", "humans", "human_writers", "human-writers", "people", "organic"]
+    "label", ["human", "Human", "HUMAN", "humans", "human_writers", "human-writers", "people", "organic",
+              "human_authors", "Human Text", "human prose", "real_people"]
 )
 def test_human_gate_not_defeatable_by_relabel(label):
     """The never-an-AI/human-verdict gate must NOT be defeatable by a one-character relabel. A reserved
