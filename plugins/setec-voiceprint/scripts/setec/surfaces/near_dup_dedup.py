@@ -2499,10 +2499,9 @@ def _write_data_stdout(text: str) -> None:
 def _write_human_stdout(text: str) -> None:
     """Write operator-facing text without letting console encoding undo success.
 
-    Reports, checkpoints, manifests, and ``--json`` remain UTF-8 / exact-data
-    paths. This fallback is only for the human-readable summaries, whose IDs and
-    file paths can validly contain characters an inherited Windows console cannot
-    encode.
+    ``main`` switches stdout to UTF-8, so IDs and file paths print as they are.
+    This fallback escapes only what the stream still cannot encode: an unpaired
+    surrogate in an ID, or any character on a stream that cannot be switched.
     """
     encoding = getattr(sys.stdout, "encoding", None)
     if encoding:

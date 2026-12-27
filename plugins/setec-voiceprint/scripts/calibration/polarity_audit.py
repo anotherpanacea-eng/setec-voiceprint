@@ -86,11 +86,6 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
-SCRIPTS = Path(__file__).resolve().parents[1]
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
-from setec.core.script_console import enable_utf8_stdio  # noqa: E402
-
 AUDIT_VERSION = "polarity-v1"
 TOOL_NAME = "polarity_audit"
 TOOL_VERSION = "v1.0.0"
@@ -704,7 +699,7 @@ def render_audit_markdown(audit: dict[str, Any]) -> str:
         for r in flip_recommendations:
             lines.append(
                 f"- `{r['signal']}` on `{r['model']}`: "
-                f"flip {r['registry_direction']!r} -> "
+                f"flip {r['registry_direction']!r} → "
                 f"{r['recommended_direction']['default']!r}. "
                 f"{r['recommended_direction']['rationale']}"
             )
@@ -808,7 +803,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "DEFAULT_REGISTRY_DIRECTIONS_BY_COMPARATOR_AND_SLICE table "
             "at the (comparator × judge × generator) cell. Used with "
             "--comparator-class + --generator to activate the inner-"
-            "most fallback layer (full path -> per-class -> default). "
+            "most fallback layer (full path → per-class → default). "
             "Used for the 13 RAID ``comparator_dependent`` cells where "
             "the direction differs by (LM-judge × generator-family). "
             "When the inner table has no entry for this specific cell, "
@@ -853,7 +848,13 @@ def parse_registry_overrides(items: list[str]) -> dict[str, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    enable_utf8_stdio()
+    # Write UTF-8 even where Windows defaults to a local code page. Written out
+    # here because this script also runs alone, without the setec package.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)  # type: ignore[union-attr]
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     args = build_arg_parser().parse_args(argv)
     if not args.input_csv.exists():
         print(

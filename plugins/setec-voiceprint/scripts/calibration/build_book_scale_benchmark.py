@@ -40,12 +40,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-SCRIPTS = Path(__file__).resolve().parents[1]
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
-from setec.core.script_console import enable_utf8_stdio  # noqa: E402
-
 try:
+    from setec.core.script_console import enable_utf8_stdio
     from setec.paths import scripts_dir
 except ImportError as exc:  # run as a bare script from calibration/
     raise SystemExit("run from the plugin's scripts/ directory: "
