@@ -37,6 +37,7 @@ from output_schema import build_output  # type: ignore
 from surprisal_backend import (  # type: ignore
     SurprisalBackend,
     SurprisalBackendError,
+    VALID_DTYPES,
 )
 
 
@@ -502,7 +503,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--observer", default=DEFAULT_OBSERVER, help=f"Observer model alias or HF ID (default {DEFAULT_OBSERVER}).")
     parser.add_argument("--scorer-revision", default=None, help="Pin scorer HF commit SHA for reproducibility.")
     parser.add_argument("--observer-revision", default=None, help="Pin observer HF commit SHA for reproducibility.")
-    parser.add_argument("--surprisal-dtype", choices=("auto", "fp32", "fp16", "bf16"), default="auto", help="Precision for both model loads (default auto).")
+    parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="auto", help="Precision for both model loads (default auto).")
     parser.add_argument("--threshold-low", type=float, default=DEFAULT_THRESHOLD_LOW, help="Below this ratio, verdict is ai_likely. No framework-calibrated default; without this flag the verdict band is 'uncalibrated' and no likely-author label is emitted.")
     parser.add_argument("--threshold-high", type=float, default=DEFAULT_THRESHOLD_HIGH, help="Above this ratio, verdict is human_likely. See --threshold-low note on calibration.")
     parser.add_argument("--out", default=None, help="Evidence pack JSON path (default <target-parent>/<stem>.binoculars.json).")

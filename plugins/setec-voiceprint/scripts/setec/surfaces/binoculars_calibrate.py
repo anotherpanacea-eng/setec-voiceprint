@@ -44,6 +44,7 @@ from typing import Any
 
 from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_output  # type: ignore
+from surprisal_backend import VALID_DTYPES  # type: ignore
 
 import binoculars_audit as bin_audit  # type: ignore
 
@@ -829,7 +830,7 @@ def _replay_options(results: dict[str, Any]) -> list[str]:
                 raise ValueError(f"cannot render --{flag} safely")
             options.append(f"--{flag}={value}")
         requested = identity.get("dtype_requested")
-        if requested not in ("auto", "fp32", "fp16", "bf16") or (
+        if requested not in VALID_DTYPES or (
             dtype is not None and requested != dtype
         ):
             raise ValueError("missing or inconsistent requested precision")
@@ -897,6 +898,7 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     # defensible.
     gates = results.get("gates") or {}
     required = {"polarity_correct", "sufficient_positives", "sufficient_negatives", "auc_sufficient"}
+    # _evaluate_gates emits Python bools. Treat missing or mistyped evidence as a failed gate.
     reasons = sorted(name for name in required.union(gates) if gates.get(name) is not True)
     if low is not None and high is not None:
         if not (math.isfinite(low) and math.isfinite(high) and low < high):
@@ -978,7 +980,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--observer", default=bin_audit.DEFAULT_OBSERVER)
     parser.add_argument("--scorer-revision", default=None)
     parser.add_argument("--observer-revision", default=None)
-    parser.add_argument("--surprisal-dtype", choices=("auto", "fp32", "fp16", "bf16"), default="auto")
+    parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="auto")
     parser.add_argument("--positive-statuses", default=",".join(DEFAULT_POSITIVE_STATUSES))
     parser.add_argument("--negative-statuses", default=",".join(DEFAULT_NEGATIVE_STATUSES))
     parser.add_argument("--score-version", choices=("auto", "v1", "v2"), default="auto")

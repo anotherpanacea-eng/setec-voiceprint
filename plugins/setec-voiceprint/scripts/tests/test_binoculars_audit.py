@@ -888,7 +888,7 @@ def test_audit_v2_requested_with_incompatible_tokenizers_falls_back():
     assert any("incompatible" in c for c in result["caveats"])
 
 
-def test_explicit_v2_thresholds_do_not_classify_v1_fallback():
+def test_explicit_v2_thresholds_do_not_classify_v1_fallback(tmp_path, monkeypatch, capsys):
     # The tokenizers match but these particular token sequences differ.
     scorer = V2StubBackend("left")
     observer = V2StubBackend("right", token_ids=list(range(1, 102)))
@@ -902,6 +902,21 @@ def test_explicit_v2_thresholds_do_not_classify_v1_fallback():
     assert "no_calibrated_thresholds_supplied" not in result["caveats"]
     for mode in (None, False):
         assert bin_audit.audit("text", **kwargs, use_cross_perplexity=mode)["verdict_band"] == "ai_likely"
+    target = tmp_path / "target.txt"
+    target.write_text("synthetic probe")
+    backends = {"left": scorer, "right": observer}
+    monkeypatch.setattr(bin_audit, "SurprisalBackend", lambda model_id, **kw: backends[model_id])
+    assert bin_audit.main([
+        str(target), "--scorer=left", "--observer=right", "--score-version=v2",
+        "--threshold-low=1.2", "--threshold-high=1.5", "--json",
+        "--out-md", str(tmp_path / "probe.md"),
+    ]) == 0
+    cli = json.loads(capsys.readouterr().out)["results"]
+    assert cli == result
+    markdown = (tmp_path / "probe.md").read_text(encoding="utf-8")
+    assert "v2_thresholds_withheld_on_v1_fallback" in markdown
+    assert "uncalibrated" in markdown and "low=1.2, high=1.5" in markdown
+
     kwargs["observer"] = V2StubBackend("matched")
     matched = bin_audit.audit("text", **kwargs, use_cross_perplexity=True)
     assert matched["score_version"] == bin_audit.SCORE_VERSION_V2

@@ -529,7 +529,8 @@ def test_envelope_includes_hans_reference(tmp_path):
     assert any("Hans et al. 2024" in r for r in refs)
 
 
-def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("requested", ["v1", "v2"])
+def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeypatch, capsys, requested):
     """Run both parsers. Four decimal places used to turn a tie into a false positive."""
     import math
     import shlex
@@ -559,8 +560,9 @@ def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeyp
     args = [
         str(manifest), f"--scorer={left}", f"--observer={right}",
         "--scorer-revision", "one", "--observer-revision", "two",
-        "--surprisal-dtype", "fp32", "--score-version", "v1",
+        "--surprisal-dtype", "fp32", "--score-version", requested,
         "--scores-cache", str(cache), "--out-md", str(md),
+        "--out", str(tmp_path / "calibration.json"),
     ]
     target = tmp_path / "probe.txt"
     for resumed in (0, 80, 79):
@@ -575,7 +577,17 @@ def test_operator_command_round_trips_on_cold_and_resumed_runs(tmp_path, monkeyp
         command = report.split("```")[1].replace("\\\n", " ")
         words = shlex.split(command)
         assert words[:3] == ["python3", "binoculars_audit.py", "TARGET.txt"]
+        # This backend lacks matching tokenizers. Even a v2 request calibrated v1.
         assert "--score-version=v1" in words
+        saved_report = json.loads((tmp_path / "calibration.json").read_text(encoding="utf-8"))
+        derived = saved_report["results"]["derived_thresholds"]
+        flags = []
+        for f in files:
+            assert cal.bin_audit.main([str(f), *words[3:], "--json"]) == 0
+            evidence = json.loads(capsys.readouterr().out)["results"]
+            flags.append(evidence["verdict_band"] == "ai_likely")
+        assert sum(flags[:40]) / 40 == derived["tpr_at_low"] == 19 / 40
+        assert sum(flags[40:]) / 40 == derived["fpr_at_low"] == 0
         probes = [math.nextafter(low, 0), low, (low + high) / 2, high, math.nextafter(high, 1)]
         for s, band in zip(probes, ["ai_likely"] + ["indeterminate"] * 3 + ["human_likely"]):
             target.write_text(f"probe score {len(scores)}")
