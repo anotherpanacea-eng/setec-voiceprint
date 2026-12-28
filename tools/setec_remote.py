@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -300,6 +301,12 @@ def out_of_memory(message):
 
 
 def main(argv=None):
+    # File imports and -P launches may omit tools/ from sys.path. Load the
+    # sibling without consulting the caller's import path or process argv.
+    spec = importlib.util.spec_from_file_location("_console", REPO_ROOT / "tools/_console.py")
+    console = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(console)
+    console.enable_utf8_stdio()
     parser = argparse.ArgumentParser(prog="setec remote")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("pack", allow_abbrev=False)
