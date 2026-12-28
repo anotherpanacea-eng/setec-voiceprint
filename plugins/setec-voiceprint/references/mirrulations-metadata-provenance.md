@@ -62,9 +62,55 @@ timezone-naive, non-string, and invalid-calendar values are invalid; absent
 or null is missing. Invalid raw values are not copied into the receipt.
 Mirror HTTP Last-Modified is storage metadata, not a posting date. Neither
 received nor posted proves when the author wrote the text or that the
-currently fetched text bytes existed at that time. The manifest keeps
-date_written absent and era remains the operator's selection. These fields
-may inform a later separately reviewed temporal decision.
+currently fetched text bytes existed at that time. era remains the
+operator's selection.
+
+## Manifest date_written (VP-ARC2)
+
+In standard mode the manifest date_written now comes from these fields
+(the VP-ARC2 acquirer fixes made this temporal decision; it replaces the
+earlier rule that kept date_written absent):
+
+| --date-written-from | date_written | sidecar date_written_basis |
+| --- | --- | --- |
+| received (default) | the received date; if received is missing or invalid, the posted date | received or posted |
+| posted | the posted date only | posted |
+| none | absent | null |
+
+The date is the calendar day in the timestamp's own UTC offset, so
+2014-06-02T23:30:00-04:00 is 2014-06-02. Received is chosen first because it
+is the earliest timestamp tied to the submission; posting can lag by weeks.
+The value is the latest date by which the comment existed, not a proven
+composition date: the receipt still says authored_date_proven false. Off
+mode has no metadata, so date_written stays absent there, and the run
+refuses --date-written-from rather than ignore it.
+
+The custody checks bind the date as well as the text. Processing and
+emission each recompute the date from the verified receipt under the run's
+--date-written-from and skip the item as metadata-custody-mismatch if the
+piece carries any other date.
+
+Because the date is an upper bound on when the comment was written, it
+also checks the asserted era. A date_written in a later era than --era (a
+comment received in 2023 on an older, still-open docket, under the default
+pre_chatgpt) is skipped as era-date-conflict before output. With
+--date-written-from none there is no date and no check.
+
+A rerun writes back the missing manifest entry of a comment already in the
+output dir (a run killed before the append, a lost manifest). That entry
+pairs the stored sidecar with this run's assertions, so it must pass the
+admission checks fresh acquisition would apply: in standard mode a verified
+receipt for the key and bucket in the sidecar; a stored date_written equal
+to the date this run derives under --date-written-from (absent in off mode
+and under none); no era conflict; no content flags under --flagged-content
+skip; and the --min-words floor. A comment that fails one is skipped as
+restore-refused and its entry is not written. A comment whose stored text
+no longer matches its sidecar's hash, or whose sidecar has no `cleaning`
+record under the current over-cleaning policy (a copy acquired before the
+guard), is fetched again; its manifest row for this output dir is replaced
+rather than duplicated, and a row another output dir wrote to a shared
+manifest is kept. A stored entry counts as present only when a row names
+that very copy by its key, hash and path.
 
 ## Failure and custody behavior
 

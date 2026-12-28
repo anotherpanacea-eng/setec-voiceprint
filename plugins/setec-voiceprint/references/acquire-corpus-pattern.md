@@ -105,9 +105,19 @@ The helpers below cover the parts every acquisition script needs. New scripts sh
 |---|---|
 | `Fetcher` (abstract base) | Per-host rate limit + robots.txt enforcement + UA header. |
 | `FixtureFetcher` | Test mock; URL → fixture-file mapping. |
-| `make_requests_fetcher(version, rate_limit_seconds, user_agent)` | Production fetcher backed by `requests`. |
+| `make_requests_fetcher(version, rate_limit_seconds, user_agent)` | Production fetcher backed by `requests`. A network error is logged with the URL's query string removed, and any query string quoted in the exception message is scrubbed too, so a key sent as a query parameter (CORE, OpenAlex, GovInfo) never reaches the terminal. Keep keys out of stored URLs anyway: add them at the fetch boundary. |
 
 For non-network sources (file system, JSON dump, archive), you don't need a fetcher — read directly from disk.
+
+### PDF-derived text
+
+| Helper | Purpose |
+|---|---|
+| `reflow_hard_wraps(text)` | Joins hard-wrapped lines into one-line paragraphs separated by blank lines. A blank line stays a break unless the sentence plainly runs on (no sentence end before it and a lowercase line after, or a lowercase function word before it). Punctuation followed by a glued 1–3 digit footnote marker ("concedes.12") counts as a sentence end. Headings (also wrapped over two lines) and list items keep their own paragraphs; page-number lines are dropped. A sentence end breaks the paragraph when its line is visibly short of the wrap width or far longer than it. Text that is not hard-wrapped is treated as one paragraph per line, and so is a line over 160 characters (an HTML paragraph among many short table or list lines). Used by the EveryCRSReport legacy route and Mirrulations. |
+| `paragraph_qc(text)` | Sidecar counts for the reflow QC: `paragraphs`, `headings`, `list_items`, `without_terminal_punctuation` (body paragraphs that stop mid-sentence; headings and list items excluded) and `longest_paragraph_words` (a very long paragraph suggests merged paragraphs). |
+| `over_cleaning(extracted, cleaned, body=..., removed=...)` | The over-cleaning guard. Returns a detail when a source cleaner (page furniture, footnote blocks, trailers, appendices, letters, reflow) removed more than `MAX_CLEANING_LOSS` (0.4: 40%) of the extracted text's words, or left none; else `None`. Given `body` (the extracted text before the back matter), it also refuses when the body had a substantive paragraph (`SUBSTANTIVE_PARAGRAPH_WORDS`, 40 words) and none of the cleaned text's substantive paragraphs comes from it, so a retained appendix cannot hide a lost main body. `removed`, the words removed by category, is added to the detail. The acquirer skips the document as `over-cleaned` and the run exits 1. The shared preprocessing gate is not counted. Used by the EveryCRSReport legacy route and Mirrulations. |
+| `cleaning_record(extracted, cleaned, removed)` | The sidecar's `cleaning` record for a document the guard passed: `policy` (`CLEANING_POLICY`), `extracted_words`, `cleaned_words` and `removed_words` by category (`CLEANING_CATEGORIES`: `cover`, `contents`, `contacts`, `back_matter` (agency letters included), `footnotes`, `furniture`). Change `CLEANING_POLICY` when a guard rule changes: copies recorded under another policy are then fetched and checked again. |
+| `report_over_cleaned(summary, noun)` | At the end of a run, names every document the guard refused, with its loss, on stderr (whether or not `--out` wrote a summary) and returns how many; the acquirer then exits 1. |
 
 ### Preprocessing pipe-through
 
@@ -129,9 +139,13 @@ For non-network sources (file system, JSON dump, archive), you don't need a fetc
 | `AcquiredPiece` | One acquired text artifact. Carries every field the manifest entry needs. |
 | `RunSummary` | Acquisition-run aggregate. `acquired`, `skipped_paid`, `skipped_duplicate`, etc. with `render_stderr()` and `to_dict()`. |
 | `write_piece(piece, output_dir, scraper_version)` | Writes `.txt` + `.meta.json` sidecar. |
-| `content_hash_already_present(hash, output_dir)` | Within-output-dir dedupe scan. |
+| `content_hash_already_present(hash, output_dir, cleaning_policy=None)` | Within-output-dir dedupe scan. With `cleaning_policy`, a sidecar without the guard's `cleaning` record under that policy does not count. |
+| `source_url_already_present(source_url, output_dir, cleaning_policy=None)` | Sidecar in the output dir that already records this `source_url`, with a `.txt` that still hashes to the sidecar's `content_hash` (a missing, empty or edited text does not count). Call it before fetching when one `source_url` names one document, so a rerun after a scraper-version change neither refetches nor rewrites the same document (`duplicate-source`). An acquirer held to the over-cleaning guard passes `cleaning_policy=CLEANING_POLICY`, so a copy acquired before the guard (or under an older policy) is fetched and checked again. |
+| `restore_manifest_entry(meta_file, manifest_path, persona=..., register=..., ..., refuse=...)` | Before skipping such a document, writes its manifest entry back if no row names this copy by its source, hash and path (a run killed before the append or before a refetched copy's row replaced the old one, a torn final line, a lost manifest), rebuilt from the sidecar and the run's impostor fields. The entry pairs stored facts with this run's assertions, so `refuse(sidecar, text)` applies the acquirer's own admission checks first; a reason it returns is returned instead and nothing is written (`restore-refused`). |
 | `compose_manifest_entry(piece, text_path, manifest_relative_to)` | Impostor-schema-conforming dict. |
 | `append_manifest_entry(manifest_path, entry)` | JSONL append with stable key ordering. |
+| `end_manifest_on_newline(manifest_path)` | Before an append, drops an unparseable unterminated final line (an interrupted append) or ends a parseable one with its newline. A resumable acquirer that appends its own entries calls it once before the first. |
+| `replace_manifest_entry(manifest_path, entry)` | Appends `entry` as its output directory's only row for its `source`, first dropping rows for the same source whose text sits in the entry's directory, and a torn final line. For acquirers whose `source_url` names one document: a document fetched again because its text failed its hash then has one entry, not a second row beside a stale one. A row for the same source in another output directory (a shared `--emit-manifest`) is kept; a kept row with the entry's `id` is reported on stderr as a conflict. The old copy's files are left in place. |
 
 ## The CLI conventions every acquisition script follows
 
@@ -351,6 +365,41 @@ If you're using an LLM (Claude, GPT-4, etc.) to help you adapt the pattern to a 
 5. **Run the manifest validator on the emitted draft.** If it fails, the impostor-required fields aren't getting set correctly — check that `compose_manifest_entry` is wired with the impostor flag.
 
 6. **Promote to a permanent script if the source is reusable.** Add fixtures, tests, README section, and ship as `acquire_<source>.py`.
+
+## Distant-genre acquirers: skip reasons and stops
+
+The three population-baseline acquirers add source-specific skip reasons to
+the run summary's `skip_log`. Dry-run first and read these before a bulk pull.
+
+| Acquirer | Reason | Counted under | Meaning |
+|---|---|---|---|
+| `acquire_everycrsreport` (legacy) | `report-type-excluded` | filter | In Focus / Insight / Legal Sidebar number, skipped before fetch (`--include-report-type` admits it). |
+| | `below-min-words` | filter | Fewer than `--min-words` words; data tables are dropped from the text first, so the floor counts prose. |
+| | `duplicate-source` | duplicate | The report's URL is already in the output dir (e.g. from scraper 1.1) with text matching its sidecar's hash and a `cleaning` record under the current policy; skipped before the HTML is fetched, after a missing manifest entry is written back. A copy from before the guard is fetched and checked again. |
+| | `restore-refused` | filter | Such a report's manifest entry is missing, but its stored text is below this run's `--min-words`, so the entry is not written back. |
+| | `over-cleaned` | parse error | Cleaning removed more than 40% of the extracted words, left none, or left no substantive paragraph of the report; named with its loss on stderr, and the run exits 1. |
+| `acquire_mirrulations` | `email-wrapper` | filter | Opens as a forwarded email: Outlook From/Sent headers, or From and To both with addresses. Detail names headers only. |
+| | `likely-prior-publication` | filter | Two or more publication signals and no comment-letter marker in the opening. Detail names signals only. |
+| | `era-date-conflict` | filter | Standard metadata mode: `date_written` falls in a later era than `--era` (a 2023 comment under `pre_chatgpt`). |
+| | `duplicate-source` | duplicate | The S3 key is already in the output dir (e.g. from scraper 1.2) with text matching its sidecar's hash and a `cleaning` record under the current policy; skipped before the text is read, after a missing manifest entry is written back. A copy from before the guard is read and checked again. |
+| | `restore-refused` | filter | Such a comment's manifest entry is missing, but fresh acquisition under this run's options would refuse it: no verified receipt for the key in standard mode, a stored `date_written` other than the one this run derives (none in off mode), an era conflict, content flags kept by an earlier `--flagged-content keep`, or a text below `--min-words`. The entry is not written back. |
+| | `over-cleaned` | parse error | The reflow removed more than 40% of the words, left none, or left no substantive paragraph; named with its loss on stderr, and the run exits 1. |
+| `acquire_openalex_core` | `no-fulltext` | filter | CORE has no record or an empty `fullText`. |
+| | `core-public-placeholder` | filter | CORE's keyless placeholder; `CORE_PLACEHOLDER_STOP` of them without real full text in between stop the run (exit 1). |
+| | `core-rate-limited` | network | `CORE_MAX_429` consecutive 429s after backoff (`CORE_BACKOFF_SECONDS`, doubling); the run stops (exit 1). |
+| | `core-unavailable` | network | Network error or HTTP 5xx; `CORE_UNAVAILABLE_STOP` in a row stop the run (exit 1). |
+| | `core-auth-failed` | network | HTTP 401/403: bad key or robots refusal; the run stops (exit 2). |
+| | `empirical-shape` | filter | Methods/Results headings, or dense p-values and CIs backed by three test statistics (a z or r only beside a p-value; coefficients, standard errors and star legends count) or by both kinds; `--empirical-shape keep` turns it off. |
+
+`acquire_openalex_core` also exits 1 when an OpenAlex page fails (for
+example HTTP 429 once the keyless daily budget is spent) or answers without
+a `results` list, because the window was not exhausted, and exits 2 before
+any request on an empty or unparseable `--since` or `--until`. A run that reaches
+`--max-items` requests no further page. Its default `--openalex-filter` selects argument-shaped
+subfields, with `--until` 2022-10-31; the flag's help gives the earlier
+whole-domain filter, which with `--until 2021-12-31 --empirical-shape keep`
+reproduces the earlier pool. The sidecar's `openalex_selection` records the
+exact filter sent and the screen mode.
 
 ## Examples of what fits this pattern
 

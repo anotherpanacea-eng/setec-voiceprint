@@ -24,6 +24,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+import urllib.parse
 from pathlib import Path
 from conftest import make_fixture_fetcher, read_manifest  # noqa: E402
 
@@ -53,6 +54,13 @@ KEY = "TESTKEY"
 DOIS = ["10.1234/d1", "10.1234/d2", "10.1234/d3", "10.1234/d4"]
 
 
+if pytest is not None:
+    @pytest.fixture(autouse=True)
+    def _no_host_openalex_key(monkeypatch):
+        """Keep a real OPENALEX_API_KEY in the host env out of every test."""
+        monkeypatch.delenv("OPENALEX_API_KEY", raising=False)
+
+
 # ------------------- Helpers -------------------------------------
 
 
@@ -60,6 +68,7 @@ def make_args(**overrides) -> argparse.Namespace:
     base = dict(
         api_key=KEY,
         openalex_filter=oc.DEFAULT_OPENALEX_FILTER,
+        empirical_shape="skip",
         persona="scholar",
         author="",
         impostor_for=["argscope_scholarly_article"],
@@ -323,7 +332,8 @@ def test_core_key_added_at_fetch_only():
     key never appears in a stored locator."""
     options = oc.parse_options(make_args(api_key="SECRET"))
     fetcher = make_fetcher({})  # empty map → 404s, but record URLs
-    list(oc.discover_items(options, fetcher))  # OpenAlex only
+    with pytest.raises(oc.DiscoveryStopped):  # OpenAlex only; the 404 stops it
+        list(oc.discover_items(options, fetcher))
     assert fetcher.fetched_urls
     assert all("api_key" not in u for u in fetcher.fetched_urls), \
         "OpenAlex discovery is keyless"
@@ -379,6 +389,7 @@ def test_cli_help_lists_flags():
         "--api-key", "--openalex-filter", "--persona", "--impostor-for",
         "--register", "--consent-status", "--since", "--until",
         "--max-items", "--min-words", "--dry-run", "--allow-public-output",
+        "--empirical-shape",
     ):
         assert flag in help_text, f"--help missing {flag}"
 
@@ -412,6 +423,550 @@ def test_emitted_manifest_validates_with_scholarly_article(tmp_path):
     ]
     assert unknown_register == [], \
         f"scholarly_article should be a known register: {unknown_register}"
+
+
+# ------------------- VP-ARC2 smoke-test regressions ----------------
+
+
+def _core_url(doi: str, key: str = KEY) -> str:
+    return oc._add_query(oc._core_doi_search_url(doi), api_key=key)
+
+
+class _SequenceFetcher(ac.FixtureFetcher):
+    """FixtureFetcher that serves queued responses for a URL first."""
+
+    def __init__(self, url_map, sequences=None):
+        super().__init__(url_map, fixture_dir=FIXTURE_DIR,
+                         rate_limit_seconds=0.0, respect_robots=False)
+        self.sequences = {k: list(v) for k, v in (sequences or {}).items()}
+
+    def _do_fetch(self, url):
+        if self.sequences.get(url):
+            self.fetched_urls.append(url)
+            return self.sequences[url].pop(0)
+        return super()._do_fetch(url)
+
+
+def _status(url: str, code: int, text: str = "") -> "ac.FetchResult":
+    return ac.FetchResult(url=url, status=code, text=text, final_url=url)
+
+
+def _run(tmp_path, name, fetcher, **overrides):
+    output_dir = tmp_path / "ai-prose-baselines-private" / name
+    out = tmp_path / f"{name}.json"
+    args = make_args(**{
+        "output_dir": str(output_dir), "emit_manifest": str(output_dir / "d.jsonl"),
+        "out": str(out), **overrides,
+    })
+    rc = oc.run(args, fetcher=fetcher)
+    summary = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
+    return rc, summary, output_dir
+
+
+def test_no_core_key_stops_before_any_request(tmp_path, monkeypatch, capsys):
+    """Smoke: keyless, the acquirer warned and then paged OpenAlex silently
+    until stopped by hand."""
+    monkeypatch.delenv("CORE_API_KEY", raising=False)
+    fetcher = make_fetcher()
+    rc, summary, _ = _run(tmp_path, "nokey", fetcher, api_key=None)
+    assert rc == 2
+    assert fetcher.fetched_urls == []
+    assert summary is None
+    assert "no CORE api key" in capsys.readouterr().err
+
+
+def test_core_429_backs_off_on_same_doi_then_stops(tmp_path, monkeypatch):
+    """Smoke: CORE answered HTTP 429 after the first call and the acquirer
+    silently counted it as no-fulltext."""
+    url_map = fixture_url_map()
+    for doi in DOIS:
+        url_map[_core_url(doi)] = _status(_core_url(doi), 429)
+    fetcher = _SequenceFetcher(url_map)
+    sleeps = []
+    monkeypatch.setattr(oc.time, "sleep", sleeps.append)
+    monkeypatch.setattr(oc, "CORE_BACKOFF_SECONDS", 1.5)
+    monkeypatch.setattr(oc, "CORE_MAX_429", 3)
+    rc, summary, out_dir = _run(tmp_path, "429", fetcher)
+    assert rc == 1
+    assert sleeps == [1.5, 3.0]
+    core_calls = [u for u in fetcher.fetched_urls if "core.ac.uk" in u]
+    assert core_calls == [_core_url(DOIS[0])] * 3
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-rate-limited"]
+    assert summary["skipped_network_error"] == 1
+    assert not out_dir.exists() or not list(out_dir.glob("*.txt"))
+
+
+def test_core_429_retry_succeeds_and_resets_backoff(tmp_path, monkeypatch):
+    first = _core_url(DOIS[0])
+    second = _core_url(DOIS[1])
+    fetcher = _SequenceFetcher(fixture_url_map(), sequences={
+        first: [_status(first, 429)], second: [_status(second, 429)],
+    })
+    sleeps = []
+    monkeypatch.setattr(oc.time, "sleep", sleeps.append)
+    monkeypatch.setattr(oc, "CORE_BACKOFF_SECONDS", 2.0)
+    monkeypatch.setattr(oc, "CORE_MAX_429", 2)
+    rc, summary, out_dir = _run(tmp_path, "retry", fetcher)
+    assert rc == 0
+    assert sleeps == [2.0, 2.0]  # the success in between reset the count
+    assert len(list(out_dir.glob("*.txt"))) == 2
+    assert not any(s["reason"] == "core-rate-limited" for s in summary["skip_log"])
+
+
+def test_core_public_placeholder_is_its_own_skip_reason(tmp_path):
+    placeholder = json.dumps({"results": [{"fullText": "Not available for public API users."}]})
+    url_map = fixture_url_map()
+    url_map[_core_url(DOIS[0])] = _status(_core_url(DOIS[0]), 200, placeholder)
+    rc, summary, _ = _run(tmp_path, "placeholder", make_fetcher(url_map))
+    assert rc == 0
+    reasons = {s["url"]: s["reason"] for s in summary["skip_log"]}
+    assert reasons["https://doi.org/10.1234/d1"] == "core-public-placeholder"
+    assert reasons["https://doi.org/10.1234/d3"] == "no-fulltext"
+
+
+def test_repeated_placeholders_stop_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(oc, "CORE_PLACEHOLDER_STOP", 2)
+    placeholder = json.dumps({"results": [{"fullText": "Not available for public API users."}]})
+    url_map = fixture_url_map()
+    for doi in DOIS:
+        url_map[_core_url(doi)] = _status(_core_url(doi), 200, placeholder)
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, "placeholders", fetcher)
+    assert rc == 1
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-public-placeholder"] * 2
+    assert sum("core.ac.uk" in u for u in fetcher.fetched_urls) == 2
+
+
+def test_openalex_key_from_env_sent_at_fetch_and_never_printed(
+    tmp_path, monkeypatch, capsys,
+):
+    oa_key = "OA-SECRET-123"
+    core_key = "CORE-SECRET-456"
+    monkeypatch.setenv("OPENALEX_API_KEY", oa_key)
+    page = oc._add_query(
+        oc._openalex_works_url(_filter_str(), cursor="*"), api_key=oa_key,
+    )
+    url_map = {page: "openalex_works.json"}
+    for doi in DOIS:
+        url_map[_core_url(doi, core_key)] = f"core_{doi.split('/')[-1]}.json"
+    failed = _core_url(DOIS[2], core_key)
+    url_map[failed] = _status(failed, 0)
+    fetcher = make_fetcher(url_map)
+    rc, summary, out_dir = _run(tmp_path, "oakey", fetcher, api_key=core_key)
+    assert rc == 0
+    assert page in fetcher.fetched_urls and failed in fetcher.fetched_urls
+    err = capsys.readouterr().err
+    for secret in (oa_key, core_key):
+        assert secret not in err
+        assert secret not in json.dumps(summary)
+        assert all(secret not in e.get("source", "")
+                   for e in read_manifest(out_dir / "d.jsonl"))
+
+
+def test_openalex_key_not_printed_when_the_keyed_page_fails(
+    tmp_path, monkeypatch, capsys,
+):
+    """The stop line names the failed page, never the keyed URL."""
+    oa_key = "OA-SECRET-789"
+    monkeypatch.setenv("OPENALEX_API_KEY", oa_key)
+    page = oc._add_query(
+        oc._openalex_works_url(_filter_str(), cursor="*"), api_key=oa_key,
+    )
+    fetcher = make_fetcher({page: _status(page, 0)})
+    rc, summary, _ = _run(tmp_path, "oapage", fetcher)
+    assert fetcher.fetched_urls == [page]
+    err = capsys.readouterr().err
+    assert oa_key not in err
+    assert oa_key not in json.dumps(summary)
+    # Discovery ended on a failed page: an incomplete run, not an empty one.
+    assert rc == 1
+    assert "Stopped early: OpenAlex returned HTTP 0 on page 1" in err
+
+
+def test_openalex_429_mid_discovery_is_an_incomplete_run(tmp_path, capsys):
+    """Review: OpenAlex 429 on page 2 exited 0 with the window unexhausted."""
+    first = oc._openalex_works_url(_filter_str(), cursor="*")
+    second = oc._openalex_works_url(_filter_str(), cursor="NEXT")
+    page_one = json.loads((FIXTURE_DIR / "openalex_works.json").read_text(encoding="utf-8"))
+    page_one["meta"]["next_cursor"] = "NEXT"
+    url_map = fixture_url_map()
+    url_map[first] = _status(first, 200, json.dumps(page_one))
+    url_map[second] = _status(second, 429)
+    rc, summary, out_dir = _run(tmp_path, "oa429", make_fetcher(url_map))
+    assert rc == 1
+    assert len(list(out_dir.glob("*.txt"))) == 2   # page 1 was still acquired
+    assert summary["acquired"] == 2
+    assert "OpenAlex returned HTTP 429 on page 2" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_core_refusing_the_key_stops_with_exit_2(tmp_path, code):
+    """Review: a revoked key answered 401/403 for every DOI, each logged as
+    no-fulltext, and the run walked the whole window."""
+    url_map = fixture_url_map()
+    for doi in DOIS:
+        url_map[_core_url(doi)] = _status(_core_url(doi), code)
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, f"auth{code}", fetcher)
+    assert rc == 2
+    assert sum("core.ac.uk" in u for u in fetcher.fetched_urls) == 1
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-auth-failed"]
+    assert summary["skipped_network_error"] == 1
+
+
+def test_core_outage_is_a_network_error_with_a_consecutive_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(oc, "CORE_UNAVAILABLE_STOP", 3)
+    url_map = fixture_url_map()
+    for doi, code in zip(DOIS, (503, 0, 502, 500)):
+        url_map[_core_url(doi)] = _status(_core_url(doi), code)
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, "outage", fetcher)
+    assert rc == 1
+    assert [s["reason"] for s in summary["skip_log"]] == ["core-unavailable"] * 3
+    assert summary["skipped_network_error"] == 3
+    assert summary["skipped_filtered"] == 0   # not counted as no-fulltext
+    assert sum("core.ac.uk" in u for u in fetcher.fetched_urls) == 3
+
+
+def test_a_no_record_answer_does_not_reset_the_placeholder_stop(tmp_path, monkeypatch):
+    """Review: placeholder, no-record, placeholder, ... never stopped."""
+    monkeypatch.setattr(oc, "CORE_PLACEHOLDER_STOP", 2)
+    placeholder = json.dumps({"results": [{"fullText": "Not available for public API users."}]})
+    empty = json.dumps({"results": []})
+    url_map = fixture_url_map()
+    for doi, body in zip(DOIS, (placeholder, empty, placeholder, placeholder)):
+        url_map[_core_url(doi)] = _status(_core_url(doi), 200, body)
+    rc, summary, _ = _run(tmp_path, "alternate", make_fetcher(url_map))
+    assert rc == 1
+    assert [s["reason"] for s in summary["skip_log"]] == [
+        "core-public-placeholder", "no-fulltext", "core-public-placeholder",
+    ]
+
+
+def test_sidecar_records_the_openalex_selection(tmp_path):
+    rc, _summary, out_dir = _run(tmp_path, "selection", make_fetcher())
+    assert rc == 0
+    sidecars = [json.loads(p.read_text(encoding="utf-8")) for p in out_dir.glob("*.meta.json")]
+    assert len(sidecars) == 2
+    for meta in sidecars:
+        assert meta["scraper_version"] == oc.SCRAPER_VERSION
+        assert meta["openalex_selection"] == {
+            "filter": _filter_str(),
+            "empirical_shape": "skip",
+        }
+        assert KEY not in json.dumps(meta)
+
+
+# ------------------- VP-ARC2 pass 2: argumentative filter + screen --------
+
+REQUIRED_ARGV = [
+    "--impostor-for", "argscope_scholarly_article",
+    "--register", "scholarly_article", "--consent-status", "cc_licensed",
+]
+
+
+def _cli_options(*extra: str):
+    return oc.parse_options(oc.build_arg_parser().parse_args(REQUIRED_ARGV + list(extra)))
+
+
+def _filter_terms(filter_str: str) -> dict:
+    """OpenAlex filter string -> {key: set of OR-ed values}."""
+    terms = {}
+    for part in filter_str.split(","):
+        key, _, value = part.partition(":")
+        assert key not in terms, f"duplicate filter key {key}"
+        terms[key] = set(value.split("|"))
+    return terms
+
+
+def _sent_filter(options) -> dict:
+    """The filter the first OpenAlex request actually carries."""
+    fetcher = make_fetcher({})
+    with pytest.raises(oc.DiscoveryStopped):  # the empty map 404s page 1
+        list(oc.discover_items(options, fetcher))
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(fetcher.fetched_urls[0]).query))
+    return _filter_terms(query["filter"])
+
+
+def test_default_filter_is_the_argumentative_one():
+    terms = _sent_filter(_cli_options())
+    assert terms.pop("primary_topic.subfield.id") == {
+        "1202", "1205", "1207", "1208", "1211", "1212",
+        "3308", "3316", "3320", "3321",
+    }
+    assert terms == {
+        "type": {"article"},
+        "language": {"en"},
+        "is_oa": {"true"},
+        "open_access.any_repository_has_fulltext": {"true"},
+        "best_oa_location.license": {"cc-by", "cc-by-sa", "cc-by-nc", "cc-by-nc-sa"},
+        "is_retracted": {"false"},
+        "from_publication_date": {oc.DEFAULT_SINCE},
+        "to_publication_date": {"2022-10-31"},
+    }
+
+
+def test_until_defaults_to_the_human_text_cutoff():
+    assert _cli_options().until == dt.date(2022, 10, 31)
+    assert _cli_options("--until", "2019-06-30").until == dt.date(2019, 6, 30)
+
+
+def test_explicit_filter_replaces_the_default_but_keeps_its_date():
+    terms = _sent_filter(_cli_options("--openalex-filter", "primary_topic.subfield.id:1211"))
+    assert terms == {
+        "primary_topic.subfield.id": {"1211"},
+        "from_publication_date": {oc.DEFAULT_SINCE},
+        "to_publication_date": {"2022-10-31"},
+    }
+
+
+def _words(n: int, seed: str = "argument") -> str:
+    return " ".join(f"{seed}{i % 50}" for i in range(n))
+
+
+EMPIRICAL_BY_HEADINGS = "\n".join([
+    "Abstract", _words(150),
+    "1. Introduction", _words(400),
+    "2. Methods", _words(300),
+    "2.1 Participants", _words(200),
+    "2.2 Statistical analysis:", _words(200),
+    "3. Results", _words(400),
+    "4. Discussion", _words(300),
+])
+
+EMPIRICAL_BY_STATISTICS = " ".join(
+    f"{_words(60)} The effect held (p < 0.01; 95% CI [0.2, 0.9]) and the contrast did not (p = .34)."
+    for _ in range(10)
+)
+
+PHILOSOPHY_WITH_ONE_STATISTIC = "\n".join([
+    "1. Introduction",
+    "My method in this paper is conceptual: I argue that consent cannot carry the weight "
+    "contract theories place on it. " + _words(600),
+    "2. The Argument from Tacit Consent", _words(800),
+    "3. Objections and Replies", _words(800),
+    "4. Conclusion", _words(300),
+    "Notes",
+    "1 One survey found that most respondents endorsed tacit consent "
+    "(62%, p < .05, 95% CI 58-66), but nothing here depends on that result.",
+])
+
+
+def test_empirical_shape_screen_counts_headings_and_statistics():
+    by_headings = oc.empirical_shape(EMPIRICAL_BY_HEADINGS)
+    assert by_headings.headings == ["methods", "participants", "results", "statistical analysis"]
+    assert by_headings.is_empirical
+
+    by_stats = oc.empirical_shape(EMPIRICAL_BY_STATISTICS)
+    assert by_stats.headings == []
+    assert (by_stats.p_values, by_stats.intervals) == (20, 10)
+    assert by_stats.is_empirical
+
+
+def test_empirical_shape_keeps_a_philosophy_paper_with_one_footnoted_statistic():
+    shape = oc.empirical_shape(PHILOSOPHY_WITH_ONE_STATISTIC)
+    assert shape.headings == []
+    assert (shape.p_values, shape.intervals) == (1, 1)
+    assert not shape.is_empirical
+
+
+KANT_WITH_CI = " ".join(
+    f"{_words(40)} The CI demands that the maxim be universalizable, and the "
+    f"CI does not yield to the hypothetical imperative in case {i}."
+    for i in range(12)
+)
+
+CONTEXTUAL_INTEGRITY = " ".join(
+    f"{_words(40)} Under CI, a flow is appropriate when it matches the norms "
+    f"of its context (CI, section {i}), so CI explains the harm."
+    for i in range(12)
+)
+
+FORMAL_EPISTEMOLOGY = " ".join(
+    f"{_words(40)} Suppose her credence is p = .5 and, after the evidence, "
+    f"p = .8; conditionalization fixes the step from p = .5 in case {i}."
+    for i in range(10)
+)
+
+
+@pytest.mark.parametrize("text", [KANT_WITH_CI, CONTEXTUAL_INTEGRITY, FORMAL_EPISTEMOLOGY],
+                         ids=["kant-ci", "contextual-integrity", "credences"])
+def test_empirical_shape_keeps_argued_papers_that_use_ci_or_p(text):
+    """Review: these three were skipped as empirical-shape."""
+    shape = oc.empirical_shape(text)
+    assert shape.intervals == 0 or shape.p_values == 0
+    assert shape.test_stats == 0
+    assert not shape.is_empirical, shape.detail()
+
+
+def test_empirical_shape_p_values_with_a_test_statistic_are_empirical():
+    text = " ".join(
+        f"{_words(60)} Scores differed, t(48) = 2.{i}, p < .05, across groups."
+        for i in range(8)
+    )
+    shape = oc.empirical_shape(text)
+    assert (shape.p_values, shape.intervals, shape.test_stats) == (8, 0, 8)
+    assert shape.is_empirical
+
+
+FORMAL_CHANCES = " ".join(
+    f"{_words(40)} Let the chances be p = .5, q = .3, r = .2 in case {i}."
+    for i in range(10)
+)
+
+CREDENCES_AND_ONE_RATE = FORMAL_EPISTEMOLOGY + " Inflation ran at r = 2 percent."
+
+
+@pytest.mark.parametrize("text", [FORMAL_CHANCES, CREDENCES_AND_ONE_RATE],
+                         ids=["p-q-r-chances", "one-r-rate"])
+def test_empirical_shape_keeps_formal_papers_with_a_bare_r(text):
+    """Second review, finding 4: one "r =" anywhere corroborated a run of
+    probability assignments, so these formal papers were skipped."""
+    shape = oc.empirical_shape(text)
+    assert shape.test_stats == 0
+    assert not shape.is_empirical, shape.detail()
+
+
+REGRESSION_STAR_NOTES = " ".join(
+    f"{_words(400)} Table {i}. Note: *p < 0.1; **p < 0.05; ***p < 0.01."
+    for i in range(6)
+)
+
+REGRESSION_COEFFICIENTS = " ".join(
+    f"{_words(60)} Turnout rose with trust (b = 0.13, SE = 0.02, p < .01) in model {i}."
+    for i in range(12)
+)
+
+APA_CORRELATIONS = " ".join(
+    f"{_words(60)} Trust tracked turnout, r(48) = .3{i}, p < .001, in wave {i}."
+    for i in range(8)
+)
+
+
+@pytest.mark.parametrize("text", [REGRESSION_STAR_NOTES, REGRESSION_COEFFICIENTS,
+                                  APA_CORRELATIONS],
+                         ids=["star-notes", "b-se", "r-with-p"])
+def test_empirical_shape_skips_regression_and_correlation_reports(text):
+    """Second review, finding 4: star-note p-values and b/SE reporting had
+    no recognized test statistic, so regression papers passed the screen."""
+    shape = oc.empirical_shape(text)
+    assert shape.test_stats >= oc.EMPIRICAL_TEST_STATS_MIN
+    assert shape.is_empirical, shape.detail()
+
+
+def _core_text_map(text: str) -> dict:
+    url_map = fixture_url_map()
+    body = json.dumps({"results": [{"fullText": text}]})
+    url_map[_core_url(DOIS[0])] = _status(_core_url(DOIS[0]), 200, body)
+    return url_map
+
+
+def test_empirical_paper_is_skipped_with_counts_and_kept_on_override(tmp_path):
+    rc, summary, out_dir = _run(
+        tmp_path, "emp", make_fetcher(_core_text_map(EMPIRICAL_BY_HEADINGS)),
+    )
+    assert rc == 0
+    skip = [s for s in summary["skip_log"] if s["reason"] == "empirical-shape"]
+    assert [s["url"] for s in skip] == ["https://doi.org/10.1234/d1"]
+    assert skip[0]["detail"].startswith(
+        "headings=4[methods,participants,results,statistical analysis] p_values=0"
+    )
+    assert summary["skipped_filtered"] == 3   # d3 no-fulltext, d4 short, d1
+    assert len(list(out_dir.glob("*.txt"))) == 1
+
+    rc, summary, out_dir = _run(
+        tmp_path, "emp-keep", make_fetcher(_core_text_map(EMPIRICAL_BY_HEADINGS)),
+        empirical_shape="keep",
+    )
+    assert rc == 0
+    assert not any(s["reason"] == "empirical-shape" for s in summary["skip_log"])
+    assert len(list(out_dir.glob("*.txt"))) == 2
+
+
+def test_philosophy_paper_with_one_statistic_is_acquired(tmp_path):
+    rc, summary, out_dir = _run(
+        tmp_path, "phil", make_fetcher(_core_text_map(PHILOSOPHY_WITH_ONE_STATISTIC)),
+    )
+    assert rc == 0
+    assert not any(s["reason"] == "empirical-shape" for s in summary["skip_log"])
+    assert len(list(out_dir.glob("*.txt"))) == 2
+
+
+# ------------------- #902 review: dates, envelopes, keys, the cap ---------
+
+
+def _two_pages(second_page: "ac.FetchResult | None" = None, first_results=None):
+    """Fixture URL map whose first OpenAlex page points at a second one."""
+    first = oc._openalex_works_url(_filter_str(), cursor="*")
+    second = oc._openalex_works_url(_filter_str(), cursor="NEXT")
+    page_one = json.loads((FIXTURE_DIR / "openalex_works.json").read_text(encoding="utf-8"))
+    if first_results is not None:
+        page_one["results"] = page_one["results"][:first_results]
+    page_one["meta"]["next_cursor"] = "NEXT"
+    url_map = fixture_url_map()
+    url_map[first] = _status(first, 200, json.dumps(page_one))
+    url_map[second] = second_page or _status(second, 429)
+    return url_map, second
+
+
+@pytest.mark.parametrize("value,shown", [("2012-02-31", "2012-02-31"), ("", "''")],
+                         ids=["impossible", "empty"])
+@pytest.mark.parametrize("flag", ["since", "until"])
+def test_an_invalid_date_stops_the_run_before_any_request(tmp_path, capsys, flag, value, shown):
+    """#902 review, P2: --until 2012-02-31 did not parse, so the window fell
+    back to the default and the filter sent ended 2022-10-31. Confirmation
+    review, P2: an explicitly empty --until did the same."""
+    fetcher = make_fetcher()
+    rc, summary, _ = _run(tmp_path, f"bad-{flag}", fetcher, **{flag: value})
+    assert rc == 2
+    assert fetcher.fetched_urls == []
+    assert summary is None
+    assert f"--{flag} {shown} is not a valid date" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("body", [{"error": "listing failed"}, ["not", "an", "object"]],
+                         ids=["error-object", "json-list"])
+def test_an_openalex_page_without_a_results_list_is_an_incomplete_run(tmp_path, capsys, body):
+    """#902 review, P2: a 200 answer with no results list ended discovery as
+    though the window were exhausted, and the run exited 0."""
+    second = oc._openalex_works_url(_filter_str(), cursor="NEXT")
+    url_map, _ = _two_pages(_status(second, 200, json.dumps(body)))
+    rc, summary, _ = _run(tmp_path, "envelope", make_fetcher(url_map))
+    assert rc == 1
+    assert summary["acquired"] == 2
+    assert "OpenAlex page 2 had no results list" in capsys.readouterr().err
+
+
+def test_an_extract_exception_stores_only_its_class(tmp_path):
+    """#902 review, P2: an exception whose message quoted the keyed CORE URL
+    put the key in the saved summary's skip_log detail."""
+
+    class RaisingFetcher(ac.FixtureFetcher):
+        def _do_fetch(self, url):
+            if "core.ac.uk" in url:
+                raise RuntimeError(f"transport failed for {url}")
+            return super()._do_fetch(url)
+
+    fetcher = RaisingFetcher(fixture_url_map(), fixture_dir=FIXTURE_DIR,
+                             rate_limit_seconds=0.0, respect_robots=False)
+    _rc, summary, _ = _run(tmp_path, "raising", fetcher)
+    assert [(s["reason"], s["detail"]) for s in summary["skip_log"]] == [
+        ("extract-error", "RuntimeError"),
+    ] * len(DOIS)
+    assert KEY not in json.dumps(summary)
+
+
+def test_reaching_the_cap_does_not_fetch_another_page(tmp_path):
+    """#902 review, shared pagination defect: the cap was checked only after
+    the next item was drawn, so a run that reached --max-items on a page's
+    last work fetched the next page, and its failure made the finished run
+    exit 1."""
+    url_map, second = _two_pages(first_results=2)   # d1 and d2 both acquire
+    fetcher = make_fetcher(url_map)
+    rc, summary, _ = _run(tmp_path, "cap", fetcher, max_items=2)
+    assert rc == 0
+    assert summary["acquired"] == 2
+    assert second not in fetcher.fetched_urls
 
 
 if __name__ == "__main__":

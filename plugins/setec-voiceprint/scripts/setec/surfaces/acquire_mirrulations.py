@@ -4,10 +4,49 @@
 Acquires substantive regulatory comments into the ``regulatory_comment``
 population baseline. Mirrulations is the public AWS Open Data mirror of
 regulations.gov; it has pre-extracted the text of comment PDF attachments to
-``.txt`` in its S3 bucket. Substantive comments are almost always uploaded as
-attachments on organizational letterhead, so filtering to the extracted-text
-``.txt`` is itself the "PDF-attachments-only" filter — the one-line web-form
-comments have no attachment and so no extracted text.
+``.txt`` in its S3 bucket. Filtering to the extracted-text ``.txt`` drops the
+one-line web-form comments (no attachment, so no extracted text), but an
+attachment is not always an organizational letter. Two content filters run
+on the extracted text before preprocessing:
+
+  ``email-wrapper``             a forwarded web-form email at the top: an
+                                Outlook-style From:/Sent: header block (with
+                                or without addresses), or From: and To:
+                                lines that both carry an address —
+                                typically a private individual's name and
+                                address.
+  ``likely-prior-publication``  an attached prior publication (white paper,
+                                journal article) rather than a comment: two
+                                or more publication signals (copyright, DOI,
+                                ISBN/ISSN, Abstract / References headings in
+                                any case, "white paper" label, journal
+                                volume) and no comment-letter marker (docket,
+                                proposed rule, salutation, "To Whom It May
+                                Concern") in the opening.
+
+Both skip by default and are counted under ``skipped_filtered`` with those
+reason codes; ``--flagged-content keep`` keeps them and lists the flags in
+the sidecar's ``content_flags`` instead. The pdfminer text is hard-wrapped,
+so it is reflowed into blank-line paragraphs before preprocessing
+(``acquisition_core.reflow_hard_wraps``); the sidecar records
+``paragraph_qc`` counts and ``cleaning``: the over-cleaning guard's
+policy, the words before and after the reflow and the words it removed
+(dropped number lines and rejoined hyphenations, counted as furniture). If
+the reflow removes more than ``acquisition_core.MAX_CLEANING_LOSS`` (40%)
+of the words, leaves none, or leaves no substantive paragraph of the
+comment, the comment is skipped as ``over-cleaned``, named on stderr with
+its loss, and the run exits 1. An object whose key is already the
+``source_url`` of a sidecar in the output directory with a ``cleaning``
+record under the current policy, and with text that still matches the
+sidecar's hash, is skipped as ``duplicate-source`` before it is read. A
+missing manifest entry for it is written back first only if the stored
+comment passes this run's checks: in standard mode a verified receipt for
+the key, the date_written this run would derive (none in off mode), the
+era, any content flags an earlier ``keep`` run recorded, and
+``--min-words``. Otherwise it is skipped as ``restore-refused``. A copy
+written before the guard is read and checked again. An object read again
+replaces the old copy's manifest row for this output directory; the old
+copy's files stay where they are.
 
 Acquisition is: list the extracted-text keys for operator-chosen dockets ->
 read each ``.txt`` -> pipeline. No PDF parsing, no API key (anonymous public
@@ -31,7 +70,17 @@ lists no extracted text and acquires nothing. The default
 ``--dry-run`` before a bulk pull (see references/acquire-corpus-pattern.md).
 The opt-in --metadata-mode standard verifies the comment JSON/attachment
 join and records source dates in the private sidecar; off is the default.
-Neither mode infers an authored date. See
+In standard mode the manifest ``date_written`` is the agency **received**
+date (``receiveDate``), falling back to the **posted** date when received
+is missing or invalid; ``--date-written-from posted`` uses the posted date
+only and ``none`` keeps it absent. The calendar day is taken in the
+timestamp's own UTC offset. The sidecar's ``date_written_basis`` names the
+field used. This is the latest date by which the comment existed, not a
+proven composition date (the receipt keeps ``authored_date_proven: false``).
+A date in a later era than ``--era`` (a 2023 receipt on an old docket under
+the default ``pre_chatgpt``) would contradict the manifest's era, so that
+comment is skipped as ``era-date-conflict``. Off mode has no metadata and
+leaves ``date_written`` absent; it refuses ``--date-written-from``. See
 references/mirrulations-metadata-provenance.md.
 
 Privacy: output goes under ``ai-prose-baselines-private/impostors/<register>/
@@ -69,7 +118,9 @@ from setec.core import acquisition_core as ac  # noqa: E402
 
 TASK_SURFACE = "voice_coherence_acquisition"
 TOOL_NAME = "acquire_mirrulations"
-SCRAPER_VERSION = "1.2"
+# 1.3: reflowed text (content hashes differ from 1.2 for the same object),
+# content filters, and standard-mode date_written.
+SCRAPER_VERSION = "1.3"
 
 METADATA_MAX_BYTES = 2 * 1024 * 1024
 _METADATA_REASONS = frozenset({
@@ -85,6 +136,9 @@ DEFAULT_REGION = "us-east-1"
 # verifies / tunes against the live bucket with --dry-run.
 DEFAULT_TEXT_KEY_PATTERN = r"extracted.*\.txt$"
 DEFAULT_AUTHOR = "Regulatory Commenter"
+# The manifest's AI-era bands in time order (acquisition_core.era_from_date).
+# "undated" makes no era claim, so no date can contradict it.
+_ERA_ORDER = ("pre_chatgpt", "pre_ai_widespread", "post_ai_widespread")
 
 
 # ---- Object store (the S3 analogue of Fetcher/FixtureFetcher) -----
@@ -282,6 +336,10 @@ class ItemMeta:
     metadata_receipt: MetadataReceipt | None = field(
         default=None, repr=False, compare=False,
     )
+    # Content-filter flags kept under --flagged-content keep (sidecar only).
+    content_flags: list[str] = field(default_factory=list, compare=False)
+    # The sidecar's ``cleaning`` record (acquisition_core.cleaning_record).
+    cleaning: dict[str, Any] | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -308,6 +366,8 @@ class ProcessOptions:
     strip_aggressive: bool
     acquired_via: str
     language_status: str = "unknown"
+    date_written_from: str = "received"   # received | posted | none
+    flagged_content: str = "skip"         # skip | keep
 
 
 # ---- Bounded metadata join ----------------------------------------
@@ -502,6 +562,111 @@ def _source_metadata(
     }
 
 
+def date_written_from_metadata(
+    source_metadata: dict[str, Any], preference: str,
+) -> tuple[_dt.date | None, str | None]:
+    """Return ``(date_written, basis)`` from a verified receipt.
+
+    ``received`` uses the agency receipt date and falls back to the posted
+    date; ``posted`` uses the posted date only; ``none`` returns no date.
+    The day is the calendar date in the timestamp's own UTC offset.
+    """
+    order = {
+        "received": ("received", "posted"),
+        "posted": ("posted",),
+        "none": (),
+    }[preference]
+    reported = source_metadata.get("reported_dates")
+    if not isinstance(reported, dict):
+        return None, None
+    for basis in order:
+        entry = reported.get(basis)
+        if isinstance(entry, dict) and entry.get("status") == "valid":
+            value = entry.get("value")
+            try:
+                return _dt.datetime.fromisoformat(
+                    value.replace("Z", "+00:00")
+                ).date(), basis
+            except (AttributeError, ValueError):
+                continue
+    return None, None
+
+
+# ---- Content filters ----------------------------------------------
+
+_EMAIL_ADDRESS_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_EMAIL_HEADER_RE = re.compile(r"^\s*(From|Sent|To|Cc|Subject|Date)\s*:", re.IGNORECASE)
+_EMAIL_HEADER_WINDOW = 40  # non-blank lines inspected at the top
+_PUBLICATION_SIGNALS = {
+    "copyright": re.compile(
+        r"(?:©|\(c\)|\bcopyright\b)\s*(?:\d{4}|by\b)|\ball rights reserved\b",
+        re.IGNORECASE,
+    ),
+    "doi": re.compile(r"\bdoi(?:\.org/|:?\s*)10\.\d{4,}/", re.IGNORECASE),
+    "isbn_issn": re.compile(r"\bIS[BS]N(?:-1[03])?:?\s*[0-9][0-9X-]{6,}", re.IGNORECASE),
+    "abstract_heading": re.compile(r"(?im)^\s*Abstract[:.]?\s*$"),
+    "references_heading": re.compile(
+        r"(?im)^\s*(?:References|Bibliography|Works Cited|Literature Cited)[:.]?\s*$"
+    ),
+    "journal_volume": re.compile(r"\bJournal of\b[^\n]{0,120}\bVol(?:ume)?\.?\s*\d+", re.IGNORECASE),
+}
+_PAPER_LABEL_RE = re.compile(
+    r"\b(?:white|working|discussion|policy|research) paper\b|\btechnical report\b",
+    re.IGNORECASE,
+)
+_OPENING_CHARS = 3000
+_COMMENT_MARKER_RE = re.compile(
+    r"\bdocket\b|\bproposed (?:rule|rulemaking)\b|\bnotice of proposed\b"
+    r"|\bcomments? (?:on|regarding|in response)\b"
+    r"|\bDear (?:Administrator|Secretary|Director|Commissioner|Sir|Madam|Ms|Mr|Dr)\b"
+    r"|\bTo whom it may concern\b"
+    r"|\b[A-Z]{2,}-[A-Z0-9]{2,}-\d{4}-\d{4}\b",
+    re.IGNORECASE,
+)
+
+
+def email_wrapper_headers(text: str) -> list[str]:
+    """Header names when the text opens as a forwarded email, else ``[]``.
+
+    Looks at the first non-blank lines. An Outlook-style printout (``From:``
+    and ``Sent:`` plus one more of To/Cc/Subject/Date) is a wrapper whether
+    or not it shows addresses, since Outlook often prints display names
+    only. Otherwise a wrapper needs ``From:`` and ``To:`` lines that both
+    carry an email address. A memo (To/From/Date/Subject with no addresses,
+    or with only the sender's) is not a wrapper, even with an address in its
+    letterhead.
+    """
+    lines = [ln for ln in text.splitlines() if ln.strip()][:_EMAIL_HEADER_WINDOW]
+    names: set[str] = set()
+    addressed: set[str] = set()
+    for ln in lines:
+        m = _EMAIL_HEADER_RE.match(ln)
+        if m:
+            name = m.group(1).title()
+            names.add(name)
+            if _EMAIL_ADDRESS_RE.search(ln):
+                addressed.add(name)
+    if "From" not in names:
+        return []
+    if ("Sent" in names and len(names) >= 3) or {"From", "To"} <= addressed:
+        return sorted(names)
+    return []
+
+
+def prior_publication_signals(text: str) -> list[str]:
+    """Publication signals when the text reads as an attached publication.
+
+    Two or more signals and no comment-letter marker in the opening.
+    """
+    opening = text[:_OPENING_CHARS]
+    if _COMMENT_MARKER_RE.search(opening):
+        return []
+    signals = [name for name, rx in _PUBLICATION_SIGNALS.items() if rx.search(text)]
+    if _PAPER_LABEL_RE.search(opening[:2000]):
+        signals.append("paper_label")
+    return sorted(signals) if len(signals) >= 2 else []
+
+
 # ---- Discovery + extraction ---------------------------------------
 
 
@@ -530,12 +695,15 @@ def extract_one(
 ) -> tuple[str, str, str, _dt.date | None]:
     """Read the object and decode its text. ``("", …)`` skips on missing/empty."""
     item.metadata_receipt = None
+    item.content_flags = []
+    item.cleaning = None
     data = store.get_bytes(item.locator)
     if not data:
         return "", "", "", None
     text = data.decode("utf-8", "replace")
     if not text.strip():
         return "", "", "", None
+    date = None
     if options.metadata_mode == "standard":
         evidence = _source_metadata(item.locator, data, options, store)
         item.metadata_receipt = MetadataReceipt(
@@ -549,7 +717,10 @@ def extract_one(
             source_metadata=evidence,
             source_metadata_sha256=_source_metadata_digest(evidence),
         )
-    return text, item.title or "untitled", options.author or DEFAULT_AUTHOR, None
+        date, _basis = date_written_from_metadata(
+            evidence, options.date_written_from,
+        )
+    return text, item.title or "untitled", options.author or DEFAULT_AUTHOR, date
 
 
 # ---- Per-comment processing ---------------------------------------
@@ -560,6 +731,25 @@ def _source_metadata_digest(source_metadata: dict[str, Any]) -> str:
         source_metadata, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
+
+
+def _key_binding(key: Any, bucket: str) -> dict[str, Any]:
+    """The receipt fields fixed by the text key and bucket alone.
+
+    Raises ``MetadataSkip`` for a key outside the supported grammar.
+    """
+    metadata_key, docket, comment, number, expected_url = _standard_metadata_key(key)
+    return {
+        "schema": "setec.mirrulations_source_metadata.v1",
+        "status": "binding_verified",
+        "bucket": bucket,
+        "text_object_key": key,
+        "metadata_object_key": metadata_key,
+        "docket_id": docket,
+        "comment_id": comment,
+        "attachment_number": number,
+        "attachment_pdf_file_url": expected_url,
+    }
 
 
 def _require_receipt(
@@ -575,25 +765,12 @@ def _require_receipt(
     ):
         raise MetadataSkip("metadata-custody-mismatch")
     try:
-        metadata_key, docket, comment, number, expected_url = (
-            _standard_metadata_key(item.locator)
-        )
+        expected = _key_binding(item.locator, options.bucket)
         metadata_digest = _source_metadata_digest(receipt.source_metadata)
     except (MetadataSkip, TypeError, ValueError, OverflowError, RecursionError):
         raise MetadataSkip("metadata-custody-mismatch") from None
-    expected = {
-        "schema": "setec.mirrulations_source_metadata.v1",
-        "status": "binding_verified",
-        "bucket": options.bucket,
-        "text_object_key": item.locator,
-        "text_object_sha256": receipt.raw_text_sha256,
-        "text_object_bytes": receipt.raw_text_bytes,
-        "metadata_object_key": metadata_key,
-        "docket_id": docket,
-        "comment_id": comment,
-        "attachment_number": number,
-        "attachment_pdf_file_url": expected_url,
-    }
+    expected["text_object_sha256"] = receipt.raw_text_sha256
+    expected["text_object_bytes"] = receipt.raw_text_bytes
     if (
         receipt.source_metadata_sha256 != metadata_digest
         or any(receipt.source_metadata.get(key) != value
@@ -601,6 +778,63 @@ def _require_receipt(
     ):
         raise MetadataSkip("metadata-custody-mismatch")
     return receipt
+
+
+def _era_conflict(date: _dt.date | None, era: str) -> str | None:
+    """The detail when ``date`` falls in a later era than ``era``, else None.
+
+    date_written is the latest date the comment existed, so one in a later
+    era contradicts the manifest's era (and its default pre_ai_human status).
+    """
+    if date is None or era not in _ERA_ORDER:
+        return None
+    date_era = ac.era_from_date(date)
+    if _ERA_ORDER.index(date_era) <= _ERA_ORDER.index(era):
+        return None
+    return f"date_written={date.isoformat()} is {date_era}, after --era {era}"
+
+
+def _restore_refusal(
+    options: ProcessOptions, meta: dict[str, Any], text: str,
+) -> str | None:
+    """Why fresh acquisition under ``options`` would not write a stored
+    comment's manifest entry, judged from its sidecar and verified text.
+
+    These are the checks that need no fetch: in standard mode, a verified
+    source-metadata receipt for this key and bucket; the date_written this
+    run derives (from that receipt under --date-written-from, none in off
+    mode); the era; content flags kept by an earlier --flagged-content keep;
+    and the word floor.
+    """
+    expected = None
+    if options.metadata_mode == "standard":
+        receipt = meta.get("source_metadata")
+        try:
+            binding = _key_binding(meta.get("source_url"), options.bucket)
+        except MetadataSkip:
+            binding = None
+        if binding is None or not isinstance(receipt, dict) or any(
+            receipt.get(key) != value for key, value in binding.items()
+        ):
+            return "metadata-unverified: no verified receipt for this key in the sidecar"
+        expected, _basis = date_written_from_metadata(receipt, options.date_written_from)
+    stored = ac.parse_iso_date(meta.get("date_written"))
+    if stored != expected:
+        return (
+            f"date-mismatch: the sidecar's date_written is "
+            f"{stored.isoformat() if stored else 'absent'}, this run derives "
+            f"{expected.isoformat() if expected else 'none'}"
+        )
+    conflict = _era_conflict(stored, options.era)
+    if conflict:
+        return f"era-date-conflict: {conflict}"
+    flags = meta.get("content_flags")
+    if flags and options.flagged_content == "skip":
+        return "flagged-content: " + ",".join(map(str, flags))
+    words = len(re.findall(r"\S+", text))
+    if words < options.min_words:
+        return f"below-min-words: words={words} < {options.min_words}"
+    return None
 
 
 def process_one_item(
@@ -613,19 +847,33 @@ def process_one_item(
     options: ProcessOptions,
     summary: ac.RunSummary,
 ) -> Optional[ac.AcquiredPiece]:
-    """Preprocess -> length-gate -> hash -> dedupe -> piece. Mutates summary."""
+    """Filter -> reflow -> preprocess -> length-gate -> hash -> dedupe -> piece.
+
+    Mutates summary. In standard mode ``date`` must be the date the verified
+    receipt yields under ``options.date_written_from``.
+    """
     completed = False
     try:
         if options.metadata_mode == "standard":
             receipt = _require_receipt(item, options, stage="fetched")
+            expected_date, _basis = date_written_from_metadata(
+                receipt.source_metadata, options.date_written_from,
+            )
             if (
-                date is not None
+                date != expected_date
                 or receipt.decoded_body_sha256
                 != hashlib.sha256(body_text.encode("utf-8")).hexdigest()
             ):
                 raise MetadataSkip("metadata-custody-mismatch")
         else:
             item.metadata_receipt = None
+
+        # A date_written in a later era than --era is skipped, not written.
+        conflict = _era_conflict(date, options.era)
+        if conflict:
+            summary.skipped_filtered += 1
+            summary.log_skip(reason="era-date-conflict", url=item.locator, detail=conflict)
+            return None
 
         if not body_text or len(body_text.strip()) < 200:
             summary.skipped_filtered += 1
@@ -634,8 +882,34 @@ def process_one_item(
             )
             return None
 
+        # Content filters. Details name matched signals only, never text.
+        flags: list[tuple[str, str]] = []
+        headers = email_wrapper_headers(body_text)
+        if headers:
+            flags.append(("email-wrapper", "headers=" + ",".join(headers)))
+        signals = prior_publication_signals(body_text)
+        if signals:
+            flags.append(("likely-prior-publication", "signals=" + ",".join(signals)))
+        if flags and options.flagged_content == "skip":
+            reason, detail = flags[0]
+            summary.skipped_filtered += 1
+            summary.log_skip(reason=reason, url=item.locator, detail=detail)
+            return None
+        item.content_flags = [reason for reason, _ in flags]
+
+        reflowed = ac.reflow_hard_wraps(body_text)
+        # The reflow is the only cleaner: dropped number lines and rejoined
+        # hyphenations.
+        removed = {"furniture": len(re.findall(r"\S+", body_text))
+                   - len(re.findall(r"\S+", reflowed))}
+        over_cleaned = ac.over_cleaning(body_text, reflowed, body=body_text, removed=removed)
+        if over_cleaned:
+            summary.skipped_parse_error += 1
+            summary.log_skip(reason="over-cleaned", url=item.locator, detail=over_cleaned)
+            return None
+        item.cleaning = ac.cleaning_record(body_text, reflowed, removed)
         cleaned, prep_meta = ac.preprocess_text(
-            body_text,
+            reflowed,
             rules=options.strip_rules,
             allow_non_prose=options.allow_non_prose,
             strip_aggressive=options.strip_aggressive,
@@ -676,7 +950,7 @@ def process_one_item(
         )
 
         existing = ac.content_hash_already_present(
-            piece.content_hash, options.output_dir,
+            piece.content_hash, options.output_dir, cleaning_policy=ac.CLEANING_POLICY,
         )
         if existing is not None:
             summary.skipped_duplicate += 1
@@ -708,18 +982,28 @@ def emit_piece(
 ) -> None:
     """Write piece + sidecar + manifest entry. No-op for dry-run."""
     try:
-        extra_meta = None
+        extra_meta: dict[str, Any] = {
+            "paragraph_qc": ac.paragraph_qc(piece.cleaned_text),
+        }
         if options.metadata_mode == "standard":
             if item is None:
                 raise MetadataSkip("metadata-custody-mismatch")
             receipt = _require_receipt(item, options, stage="processed")
+            expected_date, basis = date_written_from_metadata(
+                receipt.source_metadata, options.date_written_from,
+            )
             if (
                 receipt.piece_source_url != piece.source_url
                 or receipt.piece_content_hash != piece.content_hash
-                or piece.date_written is not None
+                or piece.date_written != expected_date
             ):
                 raise MetadataSkip("metadata-custody-mismatch")
-            extra_meta = {"source_metadata": receipt.source_metadata}
+            extra_meta["source_metadata"] = receipt.source_metadata
+            extra_meta["date_written_basis"] = basis
+        if item is not None and item.content_flags:
+            extra_meta["content_flags"] = list(item.content_flags)
+        if item is not None and item.cleaning is not None:
+            extra_meta["cleaning"] = item.cleaning
         if options.dry_run:
             sys.stderr.write(
                 f"  [dry-run] would write {piece.filename_stem()} "
@@ -736,7 +1020,9 @@ def emit_piece(
             manifest_relative_to=options.manifest_path.parent,
             language_status=options.language_status,
         )
-        ac.append_manifest_entry(options.manifest_path, entry)
+        # An object read again because its earlier text failed its hash
+        # replaces that copy's manifest row instead of adding a second one.
+        ac.replace_manifest_entry(options.manifest_path, entry)
         summary.acquired += 1
         sys.stderr.write(
             f"  acquired {text_path.name} ({piece.word_count} words)\n"
@@ -777,6 +1063,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=("off (default): current text-only route; standard: verify the "
               "Mirrulations comment JSON/attachment join and write a "
               "source-metadata receipt to the private sidecar."),
+    )
+    p.add_argument(
+        "--date-written-from", choices=["received", "posted", "none"],
+        default=None,
+        help=("Standard metadata mode only (off mode refuses it): which "
+              "source date becomes the manifest date_written. received "
+              "(default) uses the agency receiveDate and falls back to "
+              "postedDate; posted uses postedDate only; none leaves "
+              "date_written absent."),
+    )
+    p.add_argument(
+        "--flagged-content", choices=["skip", "keep"], default="skip",
+        help=("What to do with text flagged as a forwarded web-form email "
+              "(email-wrapper) or an attached prior publication "
+              "(likely-prior-publication). skip (default) counts it under "
+              "the filter skips; keep writes it and lists the flags in the "
+              "sidecar's content_flags."),
     )
 
     # Persona / impostor metadata.
@@ -899,7 +1202,15 @@ def parse_options(args: argparse.Namespace) -> ProcessOptions:
         strip_aggressive=args.strip_aggressive,
         acquired_via=acquired_via,
         language_status=getattr(args, "language_status", "unknown"),
+        date_written_from=getattr(args, "date_written_from", None) or "received",
+        flagged_content=getattr(args, "flagged_content", "skip"),
     )
+
+
+_DATE_WRITTEN_FROM_OFF = (
+    "--date-written-from needs --metadata-mode standard (off mode reads no "
+    "source dates)"
+)
 
 
 def _record_metadata_skip(
@@ -921,6 +1232,8 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
         raise ValueError("unknown metadata mode")
     if options.metadata_mode == "standard" and options.bucket != DEFAULT_BUCKET:
         raise ValueError("standard metadata mode requires the mirrulations bucket")
+    if options.metadata_mode == "off" and getattr(args, "date_written_from", None):
+        raise ValueError(_DATE_WRITTEN_FROM_OFF)
 
     paths_to_check = [options.output_dir, options.manifest_path]
     if args.out:
@@ -949,6 +1262,38 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
     for item in discover_items(options, store):
         if summary.acquired >= options.max_items:
             break
+        # The same object written by an earlier scraper version hashes
+        # differently; it is still the same comment, so skip it unread,
+        # once its manifest entry is there too. A copy written before the
+        # over-cleaning guard is read again so the guard checks it.
+        existing = ac.source_url_already_present(
+            item.locator, options.output_dir, cleaning_policy=ac.CLEANING_POLICY,
+        )
+        if existing is not None:
+            restored = not options.dry_run and ac.restore_manifest_entry(
+                existing, options.manifest_path,
+                persona=options.persona, register=options.register,
+                consent_status=options.consent_status, era=options.era,
+                register_match=options.register_match, topic_match=options.topic_match,
+                impostor_for=options.impostor_for, acquired_via=options.acquired_via,
+                language_status=options.language_status,
+                refuse=lambda meta, text: _restore_refusal(options, meta, text),
+            )
+            if isinstance(restored, str):
+                summary.skipped_filtered += 1
+                summary.log_skip(
+                    reason="restore-refused", url=item.locator,
+                    detail=f"{existing}: {restored}",
+                )
+                continue
+            if restored:
+                sys.stderr.write(f"  restored manifest entry for {existing.name}\n")
+            summary.skipped_duplicate += 1
+            summary.log_skip(
+                reason="duplicate-source", url=item.locator,
+                detail=str(existing) + ("; manifest entry restored" if restored else ""),
+            )
+            continue
         try:
             try:
                 body_text, title, author, date = extract_one(item, options, store)
@@ -981,10 +1326,13 @@ def run(args: argparse.Namespace, store: ObjectStore | None = None) -> int:
             encoding="utf-8",
         )
 
+    if ac.report_over_cleaned(summary, "comment"):
+        return 1
     if summary.acquired == 0 and not args.allow_empty and not any(
-        s.get("reason") == "duplicate-hash" for s in summary.skip_log
+        s.get("reason") in ("duplicate-hash", "duplicate-source")
+        for s in summary.skip_log
     ):
-        # Zero acquired with no duplicate-hash skip seen: nothing matched the
+        # Zero acquired with no duplicate skip seen: nothing matched the
         # source/filters (a likely misconfiguration), not a dedupe-only rerun.
         sys.stderr.write(
             "No comments acquired. Verify the --prefix is rooted at "
@@ -1001,6 +1349,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.metadata_mode == "standard" and args.bucket != DEFAULT_BUCKET:
         parser.error("standard metadata mode requires the mirrulations bucket")
+    if args.metadata_mode == "off" and args.date_written_from:
+        parser.error(_DATE_WRITTEN_FROM_OFF)
     return run(args)
 
 
