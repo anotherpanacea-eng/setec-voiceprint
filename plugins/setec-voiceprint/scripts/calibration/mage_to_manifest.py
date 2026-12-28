@@ -57,6 +57,14 @@ Manifest mapping (aligned with
   - `notes`           {label, label_convention, original_source, split,
                       source_file, hf_revision}
 
+When a fetch inventory is present, every CSV and parquet file under the
+source directory must match it, even for --limit. Allow temporary space
+for the largest input file. A recorded revision means the input bytes
+match the local declaration. It does not authenticate the declaration
+or the license. The record must be a regular file. Older exports and
+ad hoc files, including cached file symlinks, are imported with an
+unknown revision. A malformed or incomplete record stops the import.
+
 Usage:
 
     python3 scripts/calibration/mage_to_manifest.py
@@ -83,14 +91,17 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import os
+import re
+import stat
 import sys
 import tempfile
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from numbers import Real
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, BinaryIO, Generator, Iterator
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -104,7 +115,14 @@ DEFAULT_MANIFEST = DEFAULT_SOURCE_DIR / "manifest.jsonl"
 DEFAULT_TEXT_DIR = DEFAULT_SOURCE_DIR / "text"
 
 
-def _read_rows(source: Path) -> Iterator[dict[str, Any]]:
+def _check_columns(names: list[str]) -> None:
+    # Both DictReader and Arrow can collapse repeated names to the last value.
+    if (names.count("text") != 1 or names.count("label") != 1
+            or names.count("src") > 1 or names.count("source") > 1):
+        raise ValueError("missing or duplicate MAGE fields")
+
+
+def _read_rows(source: Path, verified: BinaryIO | None = None) -> Iterator[dict[str, Any]]:
     """Yield dict rows from a parquet or CSV file. CSV uses
     stdlib `csv.DictReader`; parquet uses pyarrow batch iteration.
 
@@ -122,15 +140,12 @@ def _read_rows(source: Path) -> Iterator[dict[str, Any]]:
         # DictReader.fieldnames would have `﻿text` as its
         # first entry and every `row.get("text")` would return
         # None, dropping every row as "empty."
-        fh = source.open("r", encoding="utf-8-sig", newline="")
-        try:
+        raw = verified if verified is not None else source.open("rb")
+        with io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as fh:
             reader = csv.DictReader(fh, strict=True)
-            if not {"text", "label"}.issubset(reader.fieldnames or ()):
-                raise ValueError("expected text and label columns")
+            _check_columns(reader.fieldnames or [])
             for row in reader:
                 yield dict(row)
-        finally:
-            fh.close()
         return
 
     if suffix == ".parquet":
@@ -142,10 +157,10 @@ def _read_rows(source: Path) -> Iterator[dict[str, Any]]:
                 "  pip install -r requirements-calibration.txt\n"
             )
             raise SystemExit(1)
-        pf = pq.ParquetFile(str(source))
-        for batch in pf.iter_batches():
-            for row in batch.to_pylist():
-                yield row
+        with pq.ParquetFile(str(source) if verified is None else verified) as pf:
+            _check_columns(pf.schema_arrow.names)
+            for batch in pf.iter_batches():
+                yield from batch.to_pylist()
         return
 
     raise ValueError(
@@ -159,15 +174,121 @@ def _bucketed_text_path(text_dir: Path, row_id: str) -> Path:
     return text_dir / h[:2] / h[2:4] / f"{row_id}.txt"
 
 
-def _load_revision_record(source_dir: Path) -> dict[str, Any]:
+class _SnapshotError(ValueError):
+    """A local receipt cannot account for the inputs. Never echo its fields."""
+
+
+def _source_files(root: Path, inventory: dict[str, dict]) -> list[Path]:
+    if not inventory:
+        # Preserve the older discovery rules, including file symlinks into
+        # a local cache. Never attribute a revision to these inputs.
+        return sorted([*root.rglob("*.csv"), *root.rglob("*.parquet")])
+
+    # rglob can silently omit an unreadable subtree. Do not follow any
+    # redirect while matching a declared inventory.
+    def failed(error: OSError) -> None:
+        raise error
+
+    files = []
+    for current, dirs, names in os.walk(root, onerror=failed):
+        folder = Path(current)
+        for name in dirs:
+            path = folder / name
+            if path.is_symlink() or path.resolve() != path:
+                raise _SnapshotError
+        for name in names:
+            if name.lower().endswith((".csv", ".parquet")):
+                path = folder / name
+                if not stat.S_ISREG(path.lstat().st_mode):
+                    raise _SnapshotError
+                files.append(path)
+    if {p.relative_to(root).as_posix() for p in files} != inventory.keys():
+        raise _SnapshotError
+    return sorted(files)
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    data = dict(pairs)
+    if len(pairs) != len(data):
+        raise _SnapshotError
+    return data
+
+
+def _invalid_number(_: str) -> None:
+    raise _SnapshotError
+
+
+def _load_revision_record(source_dir: Path) -> tuple[str, dict[str, dict]]:
+    """Return only claims backed by a complete local inventory, never a Hub attestation."""
     record = source_dir / ".fetch_record.json"
-    if record.is_file():
-        try:
-            payload = json.loads(record.read_text(encoding="utf-8"))
-            return payload if isinstance(payload, dict) else {}
-        except (json.JSONDecodeError, OSError):
-            return {}
-    return {}
+    try:
+        mode = record.lstat().st_mode
+    except FileNotFoundError:
+        return "unknown", {}
+    if not stat.S_ISREG(mode):
+        raise _SnapshotError
+    try:
+        data = json.loads(record.read_text(encoding="utf-8"),
+                          object_pairs_hook=_unique, parse_constant=_invalid_number)
+    except (ValueError, OSError):
+        raise _SnapshotError from None
+    if not isinstance(data, dict) or data.get("repo_id") != "yaful/MAGE":
+        raise _SnapshotError
+    revision = data.get("revision")
+    if not isinstance(revision, str) or not revision.strip():
+        raise _SnapshotError
+    if data.keys() <= {"repo_id", "revision", "fetch_date", "split"}:
+        # The older fetcher recorded no file identities.
+        return "unknown", {}
+
+    names, inventory = data.get("files"), data.get("inventory")
+    if (not re.fullmatch("[0-9a-f]{40}", revision)
+            or not isinstance(names, list) or not all(isinstance(n, str) for n in names)
+            or len(names) != len({n.casefold() for n in names})
+            or not isinstance(inventory, dict) or not inventory
+            or set(names) != inventory.keys()
+            or not all(isinstance(v, dict) for v in inventory.values())):
+        raise _SnapshotError
+    return revision, inventory
+
+
+def _verify(source: Path, identity: dict, copy: BinaryIO | None = None) -> None:
+    """Hash raw bytes, including any BOM and CRLF, as in fetch_mage."""
+    size, kind = identity.get("size"), identity.get("kind")
+    if type(size) is not int or size < 0 or size != source.stat().st_size:
+        raise _SnapshotError
+    if kind == "git":
+        digest = hashlib.sha1(f"blob {size}\0".encode(), usedforsecurity=False)
+    elif kind == "sha256":
+        digest = hashlib.sha256()
+    else:
+        raise _SnapshotError
+
+    count = 0
+    with source.open("rb") as raw:
+        for block in iter(lambda: raw.read(1024 * 1024), b""):
+            count += len(block)
+            if count > size:
+                raise _SnapshotError
+            digest.update(block)
+            if copy is not None:
+                copy.write(block)
+    if count != size or digest.hexdigest() != identity.get("digest"):
+        raise _SnapshotError
+
+
+def _checked_rows(
+    source: Path, identity: dict | None,
+) -> Generator[dict[str, Any], None, None]:
+    if identity is None:
+        yield from _read_rows(source)
+        return
+    # Parse the verified stream, never a reopened path. Use one auto-deleting
+    # file separate from the output staging even for --allow-public-output.
+    with tempfile.TemporaryFile() as copy:
+        _verify(source, identity, copy)
+        copy.seek(0)
+        yield from _read_rows(source, copy)
 
 
 def _split_for_source_file(source_name: str) -> str:
@@ -332,6 +453,12 @@ def convert(args: argparse.Namespace) -> int:
                 "Validate the existing import before retrying.\n"
             )
             return 1
+        if isinstance(error, _SnapshotError):
+            sys.stderr.write(
+                "Invalid MAGE fetch record or mismatched source files. Check the "
+                "original snapshot and its inventory. No manifest published.\n"
+            )
+            return 1
         if isinstance(error, FileExistsError):
             sys.stderr.write("Destination in use. Choose a fresh --manifest and --text-dir.\n")
             return 1
@@ -361,10 +488,8 @@ def _convert(args: argparse.Namespace, state: _Publication) -> int:
         args, "no_paraphrase_detection", False,
     )
 
-    source_files = sorted(
-        list(source_dir.rglob("*.csv"))
-        + list(source_dir.rglob("*.parquet"))
-    )
+    revision, inventory = _load_revision_record(source_dir)
+    source_files = _source_files(source_dir, inventory)
     if not source_files:
         sys.stderr.write(
             f"No .csv or .parquet files under {source_dir}. Run "
@@ -402,8 +527,11 @@ def _convert(args: argparse.Namespace, state: _Publication) -> int:
                 )
                 return 2
 
-    fetch_record = _load_revision_record(source_dir)
-    revision = fetch_record.get("revision", "unknown")
+    if not inventory:
+        sys.stderr.write(
+            "Warning: unverified MAGE input (no fetch inventory). "
+            "Recording an unknown revision.\n"
+        )
 
     n_written = 0
     n_skipped_empty = 0
@@ -413,12 +541,16 @@ def _convert(args: argparse.Namespace, state: _Publication) -> int:
     with ExitStack() as stack:
         fh_out = None
         for source_file in source_files:
+            name = source_file.relative_to(source_dir).as_posix()
+            identity = inventory[name] if inventory else None
             if args.limit and n_written >= args.limit:
-                break
-            split = _split_for_source_file(source_file.name)
-            for row_index, row in enumerate(_read_rows(source_file)):
-                if args.limit and n_written >= args.limit:
+                if identity is None:
                     break
+                _verify(source_file, identity)
+                continue
+            split = _split_for_source_file(source_file.name)
+            rows = stack.enter_context(closing(_checked_rows(source_file, identity)))
+            for row_index, row in enumerate(rows):
                 text = row.get("text")
                 if not isinstance(text, str) or not text.strip():
                     n_skipped_empty += 1
@@ -521,6 +653,9 @@ def _convert(args: argparse.Namespace, state: _Publication) -> int:
                     json.dumps(entry, default=str) + "\n",
                 )
                 n_written += 1
+                if args.limit and n_written >= args.limit:
+                    rows.close()
+                    break
 
         if fh_out is not None:
             fh_out.flush()
@@ -551,7 +686,8 @@ def main(argv: list[str] | None = None) -> int:
         description=(
             "Convert one MAGE export per split. For regeneration or a smoke "
             "test, pass both --manifest and --text-dir with fresh paths. "
-            "Existing outputs are protected. The manifest requires hard links."
+            "Existing outputs are protected. The manifest requires hard links. "
+            "All files in a fetch inventory are verified, even with --limit."
         )
     )
     parser.add_argument(
