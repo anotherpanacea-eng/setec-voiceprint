@@ -214,6 +214,7 @@ def _score_shard_calibration_survey(
     # shard_runner itself is mid-initialization (it imports us at
     # module-load time once we're registered as the default).
     import shard_runner as sr  # type: ignore
+    import calibrate_thresholds as ct  # type: ignore
 
     # 1.80.0+: pass Tier 4 + model aliases through to DEFAULT_SCORER.
     # task_params carries them when the operator passed --tier4 /
@@ -231,22 +232,31 @@ def _score_shard_calibration_survey(
         "embedding_revision",
         run_context.get("embedding_revision"),
     )
-    result = sr.DEFAULT_SCORER(
-        shard_manifest_path,
-        fpr_target=task_params.get("fpr_target", 0.01),
-        tier1=task_params.get("tier1", True),
-        tier2=task_params.get("tier2", False),
-        tier3=task_params.get("tier3", False),
-        use=run_context.get("use", "validation"),
-        cache_path=cache_path,
-        flush_every=flush_every,
-        sigterm_event=sigterm_event,
-        tier4=bool(task_params.get("tier4", False)),
-        embedding_model=embedding_model,
-        embedding_revision=embedding_revision,
-        surprisal_model=task_params.get("surprisal_model"),
-        surprisal_revision=task_params.get("surprisal_revision"),
-    )
+    try:
+        result = sr.DEFAULT_SCORER(
+            shard_manifest_path,
+            fpr_target=task_params.get("fpr_target", 0.01),
+            tier1=task_params.get("tier1", True),
+            tier2=task_params.get("tier2", False),
+            tier3=task_params.get("tier3", False),
+            use=run_context.get("use", "validation"),
+            cache_path=cache_path,
+            flush_every=flush_every,
+            sigterm_event=sigterm_event,
+            tier4=bool(task_params.get("tier4", False)),
+            embedding_model=embedding_model,
+            embedding_revision=embedding_revision,
+            surprisal_model=task_params.get("surprisal_model"),
+            surprisal_revision=task_params.get("surprisal_revision"),
+        )
+    except ct.CalibrationInputError:
+        # This worker persists failure reasons. Never include source details
+        # or paths from the local diagnostic. Leave other exits, routing
+        # failures and the SIGTERM checkpoint protocol to the runner.
+        raise RuntimeError(
+            "Calibration input or cache rejected. Check the manifest, restore "
+            "the original files or start a new run with a fresh cache."
+        ) from None
     require_default_shard_routing(result)
     # The legacy scorer returns a plain dict; normalize to
     # ShardResult shape.

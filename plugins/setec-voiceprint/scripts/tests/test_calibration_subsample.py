@@ -48,7 +48,7 @@ import calibration_survey as cs  # type: ignore
 # ------------------- Helpers -------------------------------------
 
 
-def _fake_entries(n_pos: int, n_neg: int) -> list[dict]:
+def _fake_entries(tmp_path: Path, n_pos: int, n_neg: int) -> list[dict]:
     """Build N fake manifest entries with the right ai_status mix."""
     entries = []
     for i in range(n_pos):
@@ -69,6 +69,10 @@ def _fake_entries(n_pos: int, n_neg: int) -> list[dict]:
             "split": "test",
             "language_status": "non_native_advanced",
         })
+    fixture = tmp_path / "input.txt"
+    fixture.write_bytes(b"synthetic")
+    for i, entry in enumerate(entries, 1):
+        entry.update(_resolved_path=str(fixture), _lineno=i)
     return entries
 
 
@@ -94,22 +98,6 @@ def _make_inner_args(**overrides) -> argparse.Namespace:
     )
     base.update(overrides)
     return argparse.Namespace(**base)
-
-
-def _patch_manifest_io():
-    """Common context-manager bundle: stub the manifest-side I/O so
-    sub-sample tests can run without a real manifest file on disk.
-
-    Returns a list of `mock.patch` objects the caller `with`s as a
-    bundle. Centralized here because the 1.26 cache refactor added
-    `_manifest_content_hash` (which opens the manifest file) to the
-    derive_threshold path; tests that previously only patched
-    `validate_manifest` + `load_manifest_entries` now also need to
-    stub the hash."""
-    return [
-        mock.patch.object(ct, "_manifest_content_hash",
-                          return_value="sha256:test"),
-    ]
 
 
 # ------------------- Inner: calibrate_thresholds -----------------
@@ -138,14 +126,14 @@ def test_inner_args_accept_max_entries():
     assert args.max_entries_seed == 99
 
 
-def test_subsample_caps_total_entries():
+def test_subsample_caps_total_entries(tmp_path):
     """When max_entries is set and < full count, the sampler returns
     exactly max_entries entries (label-stratified)."""
     # We can't fully exercise derive_threshold without scoring (the
     # variance audit needs spaCy etc.), but we can verify the
     # sub-sample slicing produces the expected entries via a
     # surgical mock.
-    fake = _fake_entries(n_pos=80, n_neg=80)  # 160 total
+    fake = _fake_entries(tmp_path, n_pos=80, n_neg=80)  # 160 total
     args = _make_inner_args(max_entries=20, bootstrap_seed=42)
 
     captured: dict = {}
@@ -158,9 +146,8 @@ def test_subsample_caps_total_entries():
     # Stub manifest validation + loading + scoring.
     with mock.patch.object(ct, "_manifest_content_hash",
                            return_value="sha256:test"), \
-         mock.patch.object(ct, "validate_manifest",
-                           return_value={"n_errors": 0}), \
-         mock.patch.object(ct, "load_manifest_entries", return_value=fake), \
+         mock.patch.object(ct, "read_validated_manifest",
+                           return_value=({"n_errors": 0}, "sha256:test", fake)), \
          mock.patch.object(ct, "_entry_uses",
                            side_effect=lambda e, t: t in e["use"]), \
          mock.patch.object(ct, "score_smoothing_entry", side_effect=fake_score), \
@@ -188,12 +175,12 @@ def test_subsample_caps_total_entries():
     assert entry["notes"].startswith("PIPELINE CHECK")
 
 
-def test_subsample_label_stratified_keeps_both_classes():
+def test_subsample_label_stratified_keeps_both_classes(tmp_path):
     """A small cap must not collapse one class to zero — the
     threshold sweep would be undefined. Stratified sampling is
     proportional to class size with a floor of 1 per non-empty
     class."""
-    fake = _fake_entries(n_pos=100, n_neg=20)  # imbalanced
+    fake = _fake_entries(tmp_path, n_pos=100, n_neg=20)  # imbalanced
     args = _make_inner_args(max_entries=10, bootstrap_seed=42)
 
     sampled_ids: list[str] = []
@@ -205,9 +192,8 @@ def test_subsample_label_stratified_keeps_both_classes():
 
     with mock.patch.object(ct, "_manifest_content_hash",
                            return_value="sha256:test"), \
-         mock.patch.object(ct, "validate_manifest",
-                           return_value={"n_errors": 0}), \
-         mock.patch.object(ct, "load_manifest_entries", return_value=fake), \
+         mock.patch.object(ct, "read_validated_manifest",
+                           return_value=({"n_errors": 0}, "sha256:test", fake)), \
          mock.patch.object(ct, "_entry_uses",
                            side_effect=lambda e, t: t in e["use"]), \
          mock.patch.object(ct, "score_smoothing_entry", side_effect=fake_score), \
@@ -235,9 +221,9 @@ def test_subsample_label_stratified_keeps_both_classes():
     assert pos_count >= 7, f"expected ≥7 positives in proportional sample, got {pos_count}"
 
 
-def test_subsample_deterministic_under_same_seed():
+def test_subsample_deterministic_under_same_seed(tmp_path):
     """Same seed → same sample across runs."""
-    fake = _fake_entries(n_pos=50, n_neg=50)
+    fake = _fake_entries(tmp_path, n_pos=50, n_neg=50)
     args = _make_inner_args(max_entries=10, bootstrap_seed=99)
 
     def collect_run() -> list[str]:
@@ -250,9 +236,8 @@ def test_subsample_deterministic_under_same_seed():
 
         with mock.patch.object(ct, "_manifest_content_hash",
                                return_value="sha256:test"), \
-             mock.patch.object(ct, "validate_manifest",
-                               return_value={"n_errors": 0}), \
-             mock.patch.object(ct, "load_manifest_entries", return_value=fake), \
+             mock.patch.object(ct, "read_validated_manifest",
+                               return_value=({"n_errors": 0}, "sha256:test", fake)), \
              mock.patch.object(ct, "_entry_uses",
                                side_effect=lambda e, t: t in e["use"]), \
              mock.patch.object(ct, "score_smoothing_entry", side_effect=fake_score), \
@@ -277,11 +262,11 @@ def test_subsample_deterministic_under_same_seed():
         f"same seed should produce same sample; got {run_a} vs {run_b}"
 
 
-def test_subsample_different_seeds_produce_different_samples():
+def test_subsample_different_seeds_produce_different_samples(tmp_path):
     """Different seeds should produce different samples for any
     moderately-sized cap (small caps can collide by chance, so we
     use a 50-of-200 cap to make collision astronomically unlikely)."""
-    fake = _fake_entries(n_pos=100, n_neg=100)
+    fake = _fake_entries(tmp_path, n_pos=100, n_neg=100)
 
     def run(seed: int) -> set[str]:
         ids: set[str] = set()
@@ -294,9 +279,8 @@ def test_subsample_different_seeds_produce_different_samples():
         args = _make_inner_args(max_entries=50, bootstrap_seed=seed)
         with mock.patch.object(ct, "_manifest_content_hash",
                                return_value="sha256:test"), \
-             mock.patch.object(ct, "validate_manifest",
-                               return_value={"n_errors": 0}), \
-             mock.patch.object(ct, "load_manifest_entries", return_value=fake), \
+             mock.patch.object(ct, "read_validated_manifest",
+                               return_value=({"n_errors": 0}, "sha256:test", fake)), \
              mock.patch.object(ct, "_entry_uses",
                                side_effect=lambda e, t: t in e["use"]), \
              mock.patch.object(ct, "score_smoothing_entry", side_effect=fake_score), \
@@ -320,10 +304,10 @@ def test_subsample_different_seeds_produce_different_samples():
     assert set_a != set_b, "different seeds must produce different samples"
 
 
-def test_subsample_seed_override_uses_max_entries_seed():
+def test_subsample_seed_override_uses_max_entries_seed(tmp_path):
     """When --max-entries-seed is set, it overrides --bootstrap-seed
     for the sub-sample (not for the bootstrap CI)."""
-    fake = _fake_entries(n_pos=50, n_neg=50)
+    fake = _fake_entries(tmp_path, n_pos=50, n_neg=50)
 
     def run(boot_seed: int, sample_seed: int) -> set[str]:
         ids: set[str] = set()
@@ -340,9 +324,8 @@ def test_subsample_seed_override_uses_max_entries_seed():
         )
         with mock.patch.object(ct, "_manifest_content_hash",
                                return_value="sha256:test"), \
-             mock.patch.object(ct, "validate_manifest",
-                               return_value={"n_errors": 0}), \
-             mock.patch.object(ct, "load_manifest_entries", return_value=fake), \
+             mock.patch.object(ct, "read_validated_manifest",
+                               return_value=({"n_errors": 0}, "sha256:test", fake)), \
              mock.patch.object(ct, "_entry_uses",
                                side_effect=lambda e, t: t in e["use"]), \
              mock.patch.object(ct, "score_smoothing_entry", side_effect=fake_score), \
@@ -368,10 +351,10 @@ def test_subsample_seed_override_uses_max_entries_seed():
     assert set_a != set_b
 
 
-def test_subsample_no_op_when_max_entries_above_full_count():
+def test_subsample_no_op_when_max_entries_above_full_count(tmp_path):
     """If max_entries >= full count, the sampler should be a no-op
     and the resulting entry should NOT carry a sub_sample block."""
-    fake = _fake_entries(n_pos=10, n_neg=10)
+    fake = _fake_entries(tmp_path, n_pos=10, n_neg=10)
     args = _make_inner_args(max_entries=100, bootstrap_seed=42)
 
     scored_ids: list[str] = []
@@ -383,9 +366,8 @@ def test_subsample_no_op_when_max_entries_above_full_count():
 
     with mock.patch.object(ct, "_manifest_content_hash",
                            return_value="sha256:test"), \
-         mock.patch.object(ct, "validate_manifest",
-                           return_value={"n_errors": 0}), \
-         mock.patch.object(ct, "load_manifest_entries", return_value=fake), \
+         mock.patch.object(ct, "read_validated_manifest",
+                           return_value=({"n_errors": 0}, "sha256:test", fake)), \
          mock.patch.object(ct, "_entry_uses",
                            side_effect=lambda e, t: t in e["use"]), \
          mock.patch.object(ct, "score_smoothing_entry", side_effect=fake_score), \
