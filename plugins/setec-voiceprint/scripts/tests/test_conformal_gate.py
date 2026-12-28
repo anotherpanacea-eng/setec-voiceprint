@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import random
+import subprocess
 import sys
 from pathlib import Path
 
@@ -326,3 +327,156 @@ def test_fpr_bound_warns_on_collapsed_calibration(tmp_path):
     payload = json.loads(out.read_text())
     assert payload["available"] is True
     assert any("identical" in w for w in payload["warnings"])
+
+
+def _both_reports(capsys, *args):
+    cli = [str(x) for x in args]
+    assert cg.main([*cli, "--json"]) == 0
+    raw = capsys.readouterr().out
+    payload = json.loads(raw)
+    assert cg.main(cli) == 0
+    md = capsys.readouterr().out
+    assert all(w in md for w in payload["warnings"])
+    assert "fixture_id_" not in raw + md
+    if payload["available"]:
+        r = payload["results"]
+        if r["mode"] == "fpr_bound":
+            assert f"Raw-score threshold:** {r['raw_score_comparator']} {r['raw_score_threshold']}" in md
+            assert f"order-statistic rank {r['order_statistic_rank']}" in md
+            assert f"in reference set: {r['in_reference_set']}" in md
+        else:
+            if r["mode"] == "one_class":
+                assert f"p-value:** {r['p_value']}" in md
+            else:
+                assert f"p-values:** {r['p_values']}" in md
+            assert f"Prediction set (coverage {r['coverage']}):** {r['prediction_set']}" in md
+    return payload, md
+
+
+@pytest.mark.parametrize("missing,annotated", [("", 29), (",  ", 29), (",", 0), ("", 15)])
+def test_partial_author_panel_keeps_fpr_decision(tmp_path, capsys, missing, annotated):
+    ref = tmp_path / "ref.txt"
+    values = list(range(30))
+    args = ["--calibration", ref, "--fpr-bound", "0.05", "--score", "29",
+            "--calibration-positive", tmp_path / "ignored.txt"]
+    ref.write_text(json.dumps(values), encoding="utf-8")
+    bare, _ = _both_reports(capsys, *args)
+    assert bare["warnings"] == []
+    assert bare["results"]["in_reference_set"] is True
+    rows = [f" {x} , fixture_id_{x % 10} " if x < annotated else f"{x}{missing}"
+            for x in values]
+    ref.write_text("# head\n" + "\n  # comment\n\n".join(rows), encoding="utf-8")
+    partial, _ = _both_reports(capsys, *args)
+    assert partial["results"] == bare["results"]
+    assert cg.load_scores(ref) == values and cg.load_author_ids(ref) is None
+    [warning] = partial["warnings"]
+    assert f"Reference calibration has author IDs for {annotated} of 30" in warning
+    assert "new author" in warning
+    assert ("share an author" in warning) == (annotated > 10)
+    assert ("at most 11 authors" in warning) == (annotated == 29)
+    if annotated != 29:
+        assert "cannot express" not in warning
+
+
+@pytest.mark.parametrize("kind", ["pooled", "partial", "unique", "both"])
+def test_positive_author_metadata_is_independent(tmp_path, capsys, kind):
+    ref, pos = tmp_path / "ref.txt", tmp_path / "pos.txt"
+    args = ["--calibration", ref, "--calibration-positive", pos, "--score", "2",
+            "--reference-label", "left", "--positive-label", "right"]
+    ref.write_text("0\n1\n2", encoding="utf-8")
+    pos.write_text("2\n3\n4", encoding="utf-8")
+    baseline, _ = _both_reports(capsys, *args)
+    assert not baseline["warnings"]
+    ref.write_text("0,fixture_id_x\n1,fixture_id_y\n2,fixture_id_" +
+                   ("x" if kind == "both" else "z"), encoding="utf-8")
+    last = {"pooled": ",fixture_id_a ", "partial": "", "unique": ",fixture_id_c",
+            "both": ",fixture_id_b"}[kind]
+    pos.write_text(f"2, fixture_id_a\n3,fixture_id_b\n4{last}", encoding="utf-8")
+    result, _ = _both_reports(capsys, *args)
+    assert result["results"].pop("n_calibration_authors") == (2 if kind == "both" else 3)
+    assert result["results"] == baseline["results"]
+    warnings = result["warnings"]
+    assert len(warnings) == {"unique": 0, "both": 2}.get(kind, 1)
+    if kind != "unique":
+        [positive] = [w for w in warnings if "Positive calibration" in w]
+        assert "new author" in positive
+        assert ("2 of 3" if kind == "partial" else "3 texts from 2 authors") in positive
+    if kind == "both":
+        assert any("Reference calibration" in w for w in warnings)
+
+
+def test_author_metadata_and_scores_share_each_read(tmp_path, capsys, monkeypatch):
+    ref, pos = tmp_path / "ref.txt", tmp_path / "pos.txt"
+    for path in (ref, pos):
+        path.write_text("1,fixture_id_x\n2,\n3,fixture_id_x", encoding="utf-8")
+    reads = {ref: 0, pos: 0}
+    read = Path.read_text
+
+    def once(path, *args, **kwargs):
+        if path in reads:
+            reads[path] += 1
+            assert reads[path] == 1
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", once)
+    assert cg.main(["--calibration", str(ref), "--calibration-positive", str(pos),
+                    "--score", "2", "--json"]) == 0
+    assert reads == {ref: 1, pos: 1}
+    result = json.loads(capsys.readouterr().out)
+    assert len(result["warnings"]) == 2
+    assert "n_calibration_authors" not in result["results"]
+
+
+def test_partial_authors_preserve_other_warnings_and_abstention(tmp_path, capsys):
+    ref, pos = tmp_path / "ref.txt", tmp_path / "pos.txt"
+    ref.write_text("1,fixture_id_x\n1\n" * 10, encoding="utf-8")
+    one = ["--calibration", ref, "--score", "1"]
+    payload, _ = _both_reports(capsys, *one)
+    assert payload["results"]["p_value"] == 1 and len(payload["warnings"]) == 1
+    bounded, _ = _both_reports(capsys, *one, "--fpr-bound", "0.05")
+    assert len(bounded["warnings"]) == 2 and any("identical" in w for w in bounded["warnings"])
+    pos.write_text("", encoding="utf-8")
+    for extra, reason in [(["--fpr-bound", "0.01"], "too small"),
+                          (["--calibration-positive", pos], "Positive calibration file is empty")]:
+        out, md = _both_reports(capsys, *one, *extra)
+        assert not out["available"] and not out["results"]
+        assert "No calibration scores" not in md and reason in md
+        assert len(out["warnings"]) == 2
+    empty, md = _both_reports(capsys, "--calibration", pos, "--score", "1")
+    assert not empty["available"] and "Calibration file is empty" in md
+
+
+def test_author_warning_survives_extreme_finite_fpr_bound(tmp_path, capsys):
+    path = tmp_path / "scores.txt"
+    path.write_text("0,fixture_id_a\n1,fixture_id_a", encoding="utf-8")
+    out, md = _both_reports(capsys, "--calibration", path, "--fpr-bound", "1e-310")
+    assert not out["available"] and len(out["warnings"]) == 2
+    assert "too small" in md and "cannot express" in md
+
+
+def test_author_support_minimum_matches_gate_through_launcher(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "conformal_gate.py"
+    ref = tmp_path / "scores.txt"
+
+    def launch(n, q, *, repeat=False):
+        ref.write_text("\n".join(f"{i},fixture_id_{i % 10 if repeat else i}"
+                                 for i in range(n)), encoding="utf-8")
+        args = [sys.executable, "-I", "-B", "-X", "utf8", str(script),
+                "--calibration", str(ref), "--fpr-bound", q, "--score", str(n - 1)]
+        md = subprocess.check_output(args, cwd=tmp_path, encoding="utf-8")
+        raw = subprocess.check_output([*args, "--json"], cwd=tmp_path, encoding="utf-8")
+        out = json.loads(raw)
+        assert "fixture_id_" not in raw + md and all(w in md for w in out["warnings"])
+        return out, md
+
+    small, md = launch(15, "0.05")
+    assert not small["available"] and "too small" in md and "No calibration scores" not in md
+    for q, minimum in (("0.05", 20), ("0.04999999999", 20), ("0.04999999995", 21)):
+        pooled, md = launch(30, q, repeat=True)
+        assert pooled["results"]["n_calibration_authors"] == 10
+        assert f"at least {minimum} authors" in md
+        assert not launch(minimum - 1, q)[0]["available"]
+        ok, md = launch(minimum, q)
+        assert ok["available"] and ok["results"]["in_reference_set"]
+        assert f"Raw-score threshold:** > {minimum - 1}.0" in md
+        assert "in reference set: True" in md
