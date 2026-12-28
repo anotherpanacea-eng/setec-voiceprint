@@ -580,34 +580,6 @@ exemptions:
   owner: packaging
   introduced_sha: 222dfb1b7f19fa88e6ed6b31ab1c922a84f16d17
   removal_phase: P4
-- path: plugins/setec-voiceprint/scripts/calibration/fetch_mage.py
-  symbol: fetched
-  reason: pending relocation (P4); anchor `fetched` at line 357 not yet converted
-    to setec.paths (P1 lands no production moves)
-  owner: packaging
-  introduced_sha: 222dfb1b7f19fa88e6ed6b31ab1c922a84f16d17
-  removal_phase: P4
-- path: plugins/setec-voiceprint/scripts/calibration/fetch_mage.py
-  symbol: local
-  reason: pending relocation (P4); anchor `local` at line 353 not yet converted to
-    setec.paths (P1 lands no production moves)
-  owner: packaging
-  introduced_sha: 222dfb1b7f19fa88e6ed6b31ab1c922a84f16d17
-  removal_phase: P4
-- path: plugins/setec-voiceprint/scripts/calibration/fetch_mage.py
-  symbol: notice_path
-  reason: pending relocation (P4); anchor `notice_path` at line 359 not yet converted
-    to setec.paths (P1 lands no production moves)
-  owner: packaging
-  introduced_sha: 222dfb1b7f19fa88e6ed6b31ab1c922a84f16d17
-  removal_phase: P4
-- path: plugins/setec-voiceprint/scripts/calibration/fetch_mage.py
-  symbol: record_path
-  reason: pending relocation (P4); anchor `record_path` at line 362 not yet converted
-    to setec.paths (P1 lands no production moves)
-  owner: packaging
-  introduced_sha: 222dfb1b7f19fa88e6ed6b31ab1c922a84f16d17
-  removal_phase: P4
 - path: plugins/setec-voiceprint/scripts/calibration/fetch_pan24_voightkampff.py
   symbol: PRIVATE_DIR
   reason: pending relocation (P4); anchor `PRIVATE_DIR` at line 58 not yet converted
