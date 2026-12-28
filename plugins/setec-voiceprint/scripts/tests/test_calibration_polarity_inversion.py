@@ -2,13 +2,9 @@
 """Regression tests for the polarity-inversion refusal gate
 (``calibrate_thresholds.py``, v1.59.0+).
 
-The framework's README documents the load-bearing empirical
-finding: every Tier 1 signal flipped polarity between the EditLens
-val split (2026-05-10) and MAGE (2026-05-11). Calibration thresholds
-derived from a single corpus do not generalize. The polarity-
-inversion gate enforces that finding at code level: when a
-corpus's ``direction_aware_auc`` falls below the chance line, the
-harness refuses to publish a threshold entry.
+The gate refuses a threshold when the corpus disagrees with the
+declared direction. Check class labels before attributing that
+disagreement to differences between populations.
 
 These tests pin:
 
@@ -213,6 +209,7 @@ class TestPolarityGateInverted:
         assert "burstiness_B" in msg
         assert "0.2500" in msg  # the DA-AUC value
         assert "--allow-polarity-inversion" in msg
+        assert "source labels" in msg.lower()
 
     def test_refusal_is_a_systemexit_subclass(self):
         """PolarityInversionRefusal subclasses SystemExit so the

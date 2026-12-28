@@ -1366,6 +1366,22 @@ def _save_score_cache(
     tmp.replace(path)
 
 
+def _require_valid_manifest(manifest_path: Path) -> None:
+    """Apply the same validation before a cache read as before scoring."""
+    validation = validate_manifest(str(manifest_path))
+    if not validation["n_errors"]:
+        return
+    detail = ""
+    for issue in validation.get("issues", []):
+        if issue["field"] == "notes.label" and issue["severity"] == "error":
+            detail = f" Line {issue['lineno']}: {issue['message']}"
+            break
+    raise SystemExit(
+        f"Manifest validation failed with {validation['n_errors']} "
+        f"error(s). Aborting.{detail}"
+    )
+
+
 def score_corpus(
     args: argparse.Namespace,
     *,
@@ -1406,12 +1422,7 @@ def score_corpus(
     """
     _bind_runtime_dependencies()
     manifest_path = Path(args.manifest)
-    validation = validate_manifest(str(manifest_path))
-    if validation["n_errors"] > 0:
-        raise SystemExit(
-            f"Manifest validation failed with {validation['n_errors']} "
-            f"error(s). Aborting."
-        )
+    _require_valid_manifest(manifest_path)
 
     entries = [
         e for e in load_manifest_entries(manifest_path)
@@ -2167,6 +2178,10 @@ def load_or_score_corpus(
     fresh_hash = _manifest_content_hash(manifest_path)
 
     if cache_path and cache_path.exists() and not refresh:
+        # A complete cache bypasses score_corpus. Matching hashes alone
+        # cannot show that a legacy manifest mapped its labels correctly.
+        # Validate before loading the cache or filtering by use.
+        _require_valid_manifest(manifest_path)
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as exc:
@@ -2193,11 +2208,14 @@ def load_or_score_corpus(
                     if _entry_uses(e, args.use)
                     and not _entry_uses(e, "exclude")
                 ]
-                fresh_text_fp: str | None = _corpus_text_fingerprint(
-                    fresh_entries
-                )
+                fresh_text_fp = _corpus_text_fingerprint(fresh_entries)
             except Exception:  # noqa: BLE001
-                fresh_text_fp = None
+                # Passing None to cache_is_compatible skips its fingerprint
+                # check. Do not turn a failed read into a cache hit.
+                raise SystemExit(
+                    "Cannot verify the manifest and corpus fingerprint. "
+                    "Check the source files before reusing this cache."
+                ) from None
             ok, reason = cache_is_compatible(
                 cache_meta, args,
                 manifest_sha256=fresh_hash,
@@ -2243,11 +2261,9 @@ def load_or_score_corpus(
 
 # Polarity-inversion gate (1.59.0+) — refuse to publish a threshold
 # entry when the corpus contradicts the registry's direction
-# hypothesis. The framework's README documents the empirical
-# motivation: every Tier 1 signal flipped polarity between the
-# EditLens val split (2026-05-10) and MAGE (2026-05-11). Each per-
-# corpus calibration produces a threshold that does NOT generalize.
-# The gate enforces that finding at code level: if
+# hypothesis. Check the input labels before interpreting an
+# inversion. The historical EditLens/MAGE claim was withdrawn
+# after the discovery of reversed imports. If
 # ``direction_aware_auc`` falls below the chance line for a given
 # corpus + signal, the harness refuses to ship the entry as a
 # load-bearing threshold. The operator can override the refusal
@@ -2401,16 +2417,12 @@ def _check_polarity_inversion(
         f"What this means: the registry's hypothesis is that "
         f"AI-shaped prose has a {direction!r}-direction relationship "
         f"on this signal vs. the human comparator. On this corpus, "
-        f"that direction is reversed — the AI class scores in the "
-        f"opposite direction. Publishing a threshold derived from "
-        f"this corpus would produce a calibration that ranks the "
-        f"AI class wrong on every future input.\n"
+        f"the measured direction disagrees with that hypothesis.\n"
         f"\n"
-        f"This is the load-bearing failure mode documented in "
-        f"README \"Why no verdict\" §cross-corpus polarity "
-        f"volatility. Per-corpus polarity is corpus-bound; "
-        f"calibration thresholds derived from a single corpus do "
-        f"not generalize.\n"
+        f"Check the source labels, class mapping and comparator "
+        f"before interpreting the inversion. A reversed import can "
+        f"flip the result. Validate any threshold on the intended "
+        f"population before using it.\n"
         f"\n"
         f"Two principled paths forward:\n"
         f"  1. Refuse to ship a threshold for this signal on this "
