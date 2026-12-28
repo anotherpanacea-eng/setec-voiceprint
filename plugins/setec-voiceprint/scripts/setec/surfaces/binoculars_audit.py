@@ -37,6 +37,7 @@ from output_schema import build_output  # type: ignore
 from surprisal_backend import (  # type: ignore
     SurprisalBackend,
     SurprisalBackendError,
+    VALID_DTYPES,
 )
 
 
@@ -224,7 +225,8 @@ def audit(
         scorer + observer share a tokenizer identity, fall back to
         the v1 perplexity-ratio baseline otherwise.
       - ``True``: require cross-perplexity. Errors via a caveat if
-        tokenizers are incompatible and falls back to PR.
+        tokenizers are incompatible and falls back to PR without
+        applying v2 thresholds to the resulting v1 ratio.
       - ``False``: always use the v1 PR baseline (legacy v1 behavior).
 
     The v2 path requires ``scorer.score_text_with_distributions``
@@ -339,12 +341,21 @@ def audit(
         else:
             ratio = scorer_mean / observer_mean
 
-    verdict_band = _band(ratio, threshold_low, threshold_high)
-
-    if verdict_band == "uncalibrated":
-        caveats.append("no_calibrated_thresholds_supplied")
-    elif threshold_low is not None and threshold_high is not None:
-        caveats.append("thresholds_operator_supplied_not_framework_calibrated")
+    # A v1 ratio is still useful for diagnosis, but v2 cutoffs are on a
+    # different scale. Keep the requested values for the evidence record.
+    withhold = (
+        use_cross_perplexity is True and score_version == SCORE_VERSION_V1
+        and threshold_low is not None and threshold_high is not None
+    )
+    if withhold:
+        verdict_band = _band(ratio, None, None)
+        caveats.append("v2_thresholds_withheld_on_v1_fallback")
+    else:
+        verdict_band = _band(ratio, threshold_low, threshold_high)
+        if verdict_band == "uncalibrated":
+            caveats.append("no_calibrated_thresholds_supplied")
+        elif threshold_low is not None and threshold_high is not None:
+            caveats.append("thresholds_operator_supplied_not_framework_calibrated")
 
     return {
         "scorer": {
@@ -494,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--observer", default=DEFAULT_OBSERVER, help=f"Observer model alias or HF ID (default {DEFAULT_OBSERVER}).")
     parser.add_argument("--scorer-revision", default=None, help="Pin scorer HF commit SHA for reproducibility.")
     parser.add_argument("--observer-revision", default=None, help="Pin observer HF commit SHA for reproducibility.")
-    parser.add_argument("--surprisal-dtype", choices=("auto", "fp32", "fp16", "bf16"), default="auto", help="Precision for both model loads (default auto).")
+    parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="auto", help="Precision for both model loads (default auto).")
     parser.add_argument("--threshold-low", type=float, default=DEFAULT_THRESHOLD_LOW, help="Below this ratio, verdict is ai_likely. No framework-calibrated default; without this flag the verdict band is 'uncalibrated' and no likely-author label is emitted.")
     parser.add_argument("--threshold-high", type=float, default=DEFAULT_THRESHOLD_HIGH, help="Above this ratio, verdict is human_likely. See --threshold-low note on calibration.")
     parser.add_argument("--out", default=None, help="Evidence pack JSON path (default <target-parent>/<stem>.binoculars.json).")
@@ -513,7 +524,8 @@ def main(argv: list[str] | None = None) -> int:
             "caveat otherwise. 'v1' forces the perplexity-ratio "
             "baseline (Hans et al. 2024 prior method). 'v2' "
             "requests true cross-perplexity Binoculars; falls back "
-            "to v1 with a caveat if tokenizers are incompatible."
+            "to v1 with a caveat if tokenizers are incompatible. "
+            "On v2 fallback the ratio is reported without applying v2 thresholds."
         ),
     )
     args = parser.parse_args(argv)
