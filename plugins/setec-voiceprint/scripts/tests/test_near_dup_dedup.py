@@ -325,6 +325,80 @@ def test_dedup_manifest_round_trip(tmp_path):
     assert kept_ids == ["near_dup", "distinct_a", "no_text_row"]
 
 
+def _under_common_umask(call):
+    previous = os.umask(0o022)
+    try:
+        return call()
+    finally:
+        os.umask(previous)
+
+
+@_needs_datasketch
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+@pytest.mark.parametrize("source_mode", [0o600, 0o640, 0o604, 0o644])
+def test_new_manifest_is_owner_only(tmp_path, source_mode):
+    """Source permissions never widen a new manifest: 0604 excludes its own group,
+    and a 0644 file may sit in a private folder."""
+    manifest, out = tmp_path / "draft.jsonl", tmp_path / "deduped.jsonl"
+    manifest.write_text(json.dumps({"id": "a", "path": "a.txt"}) + "\n", encoding="utf-8")
+    manifest.chmod(source_mode)
+    _under_common_umask(lambda: ndd.dedup_manifest(manifest, out_path=out))
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+
+
+@_needs_datasketch
+def test_in_place_rewrite_keeps_only_the_kept_rows(tmp_path):
+    manifest = tmp_path / "draft.jsonl"
+    rows = [{"id": "base", "text": BASE}, {"id": "near_dup", "text": NEAR_DUP}]
+    manifest.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert ndd.dedup_manifest(manifest, threshold=0.6).dropped == ["base"]
+    assert [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()] == rows[1:]
+
+
+@_needs_datasketch
+@pytest.mark.parametrize("explicit_out", [False, True])
+@pytest.mark.parametrize("swap", ["replaced", "removed"])
+def test_in_place_rewrite_refuses_a_manifest_swapped_mid_run(
+    tmp_path, monkeypatch, swap, explicit_out,
+):
+    """Private rows must not land in, or destroy, a file that took the path."""
+    manifest = tmp_path / "draft.jsonl"
+    manifest.write_text(json.dumps({"id": "private", "text": BASE}) + "\n", encoding="utf-8")
+    public_bytes = b'{"id": "public"}\n'
+    dedup_records = ndd.dedup_records
+
+    def swap_then_dedup(*args, **kwargs):
+        if swap == "removed":
+            manifest.unlink()
+        else:
+            public = tmp_path / "public.jsonl"
+            public.write_bytes(public_bytes)
+            public.replace(manifest)
+        return dedup_records(*args, **kwargs)
+
+    monkeypatch.setattr(ndd, "dedup_records", swap_then_dedup)
+    argv = [str(manifest)] + (["--out", str(manifest)] if explicit_out else [])
+    stderr = io.StringIO()
+    with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+        assert ndd.main(argv) == 2
+    assert "nothing was written" in stderr.getvalue()
+    if swap == "replaced":
+        assert manifest.read_bytes() == public_bytes
+    else:
+        assert not manifest.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_new_passage_report_is_owner_only(tmp_path):
+    manifest, report = tmp_path / "draft.jsonl", tmp_path / "report.json"
+    manifest.write_text(json.dumps({"id": "private-title", "text": BASE}) + "\n", encoding="utf-8")
+    argv = [str(manifest), "--passages", "--stages", "b", "--report-out", str(report), "--json"]
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        assert _under_common_umask(lambda: ndd.main(argv)) == 0
+    assert report.stat().st_size
+    assert stat.S_IMODE(report.stat().st_mode) == 0o600
+
+
 @_needs_datasketch
 def test_dedup_manifest_dry_run_does_not_write(tmp_path):
     manifest = tmp_path / "m.jsonl"
