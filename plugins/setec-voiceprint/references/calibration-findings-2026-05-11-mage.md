@@ -1,5 +1,57 @@
 # Calibration findings: MAGE full Tier-1 survey (2026-05-11)
 
+## Correction, 2026-12-26
+
+**We withdraw the claim that all eight comparable signals changed
+direction between EditLens and MAGE.** The previous importer reversed
+the [MAGE authors' convention](https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md).
+They use `0` for machine and `1` for human. This affects both the
+positive class and the population used to set the false-positive rate.
+
+We joined a saved May 30 validation run to the
+[five upstream splits](https://huggingface.co/datasets/yaful/MAGE/tree/342663f0a2b775455c023f5d36a1341ff0ec5402)
+by split and row position and checked the source field. All 436,606
+binary labels were reversed. The 338,226 rows with Tier 1 scores
+include 217,750 machine and 120,476 human texts. Under the old labels,
+the May 30 raw AUCs match the May 11 table to three decimals on all
+eight signals.
+That agreement does not establish the identity of the May 11 input.
+
+| Signal | Published raw AUC | May 30 raw AUC with source labels |
+|---|---:|---:|
+| `mattr` | 0.425 | 0.575 |
+| `mtld` | 0.436 | 0.564 |
+| `yules_k` | 0.560 | 0.440 |
+| `shannon_entropy` | 0.483 | 0.517 |
+| `connective_density` | 0.493 | 0.507 |
+| `sentence_length_sd` | 0.521 | 0.479 |
+| `fkgl_sd` | 0.521 | 0.479 |
+| `burstiness_B` | 0.546 | 0.454 |
+
+Raw ROC AUC here measures how often a machine score exceeds a human
+score, giving ties half credit. Swapping all classes on the same
+scored rows yields `1 - AUC`. Each corrected point estimate falls
+on the same side of chance as its EditLens counterpart after applying
+the declared direction. Several estimates are close to chance.
+This comparison establishes neither stability nor transportability.
+
+The same label error affects the June 3 MAGE comparison. On 171 usable
+rows out of 350, the integrated smoothing AUC changes from 0.357 to
+0.643 with fixed scores. The RAID measurements stand on their own.
+
+[Rebuild the manifest](../scripts/calibration/PROVENANCE.md#checking-mage-labels)
+and recompute thresholds, operating rates, intervals and gate outcomes
+from source-verified labels. Complementing those values is invalid.
+No threshold or direction changes here.
+
+---
+
+## Historical record, superseded
+
+The original survey follows for traceability. Its MAGE class counts,
+polarity comparisons, gate conclusions and causal interpretation are
+withdrawn. Use the correction above for current guidance.
+
 SETEC's second full single-corpus calibration survey produced an
 empirical finding that is more important than any committed
 threshold would have been: **stylometric signals do not have

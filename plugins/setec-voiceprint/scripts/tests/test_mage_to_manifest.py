@@ -7,6 +7,7 @@ Same pyarrow-mock strategy as test_raid_to_manifest.py.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -109,15 +110,15 @@ def _write_real_csv(
 
 
 class TestAiStatusForLabel:
-    def test_label_0_is_human(self):
+    def test_label_1_is_human(self):
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
-        assert mt._ai_status_for_label(0) == "pre_ai_human"
+        assert mt._ai_status_for_label(1) == "pre_ai_human"
 
-    def test_label_1_is_ai(self):
+    def test_label_0_is_ai(self):
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
-        assert mt._ai_status_for_label(1) == "ai_generated"
+        assert mt._ai_status_for_label(0) == "ai_generated"
 
     def test_unknown_label_returns_unknown(self):
         _install_mock_pyarrow({})
@@ -125,6 +126,73 @@ class TestAiStatusForLabel:
         assert mt._ai_status_for_label("not-a-number") == "unknown"
         assert mt._ai_status_for_label(None) == "unknown"
         assert mt._ai_status_for_label(99) == "unknown"
+
+
+def test_published_mage_labels_through_cli(tmp_path):
+    """The authors document 0 for machine and 1 for human in the data guide.
+    https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md
+    """
+    data = tmp_path / "input"
+    data.mkdir()
+    (data / "test_ood_set_gpt_para.csv").write_text(
+        'text,label,src\r\n"One line,\r\nthen two.",1,cnn_human\r\n'
+        'Synthetic rewrite.,0,cnn_human_para\r\n'
+        'Invalid.,01,ignore_me\r\n'
+        'Generated and rewritten.,0,cnn_gpt4_para\r\n'
+        'Still human.,1,paraphrase_control\r\n',
+        encoding="utf-8-sig", newline="",
+    )
+    manifest = tmp_path / "manifest.jsonl"
+    command = [
+        sys.executable, str(CALIB_DIR / "mage_to_manifest.py"),
+        "--source-dir", str(data), "--manifest", str(manifest),
+        "--text-dir", str(tmp_path / "text"), "--allow-public-output",
+        "--outline-sources", "paraphrase_control",
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    entries = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()]
+    assert "1 unknown label" in result.stdout
+    assert [
+        (e["source_id"], e["notes"]["label"], e["ai_status"]) for e in entries
+    ] == [
+        ("cnn_human", "1", "pre_ai_human"),
+        ("cnn_human_para", "0", "ai_generated"),
+        ("cnn_gpt4_para", "0", "ai_generated"),
+        ("paraphrase_control", "1", "pre_ai_human"),
+    ]
+    assert entries[2]["id"] == "mage_test_ood_gpt_para_0000003"
+    assert all(e["notes"]["split"] == "test_ood_gpt_para" for e in entries)
+    assert all("attack" not in e["notes"] for e in entries)
+    assert all(e["notes"]["label_convention"] == "0=machine,1=human" for e in entries)
+    import manifest_validator as mv
+    validated = mv.validate_manifest(str(manifest))
+    assert validated["n_errors"] == 0, validated["issues"]
+
+
+def test_no_usable_label_fails(tmp_path, capsys):
+    data = tmp_path / "input"
+    _write_real_csv(data, "test.csv", [{"text": "Invalid.", "label": "1e0"}])
+    mt = _import_mage_to_manifest()
+    manifest = tmp_path / "rows.jsonl"
+    manifest.write_text("previous run", encoding="utf-8")
+    code = mt.main([
+        "--source-dir", str(data), "--manifest", str(manifest),
+        "--text-dir", str(tmp_path / "text"), "--allow-public-output",
+    ])
+    assert code != 0
+    assert manifest.read_text(encoding="utf-8") == "previous run"
+    assert "1 unknown label" in capsys.readouterr().out
+
+
+def test_binary_labels_without_casting_invalid_values():
+    mt = _import_mage_to_manifest()
+    for zero in (" 0 ", 0, -0.0):
+        assert mt._ai_status_for_label(zero) == "ai_generated"
+    for one in (" 1 ", 1, 1.0):
+        assert mt._ai_status_for_label(one) == "pre_ai_human"
+    for invalid in (True, False, 0.8, -0.1, float("inf"), float("nan"), "01", "1e0"):
+        assert mt._ai_status_for_label(invalid) == "unknown"
 
 
 # ---------- Split inference ----------
@@ -173,9 +241,9 @@ class TestManifestValidatorRoundTrip:
 
     def test_converted_manifest_passes_validator(self, tmp_path):
         rows = [
-            {"text": "Human prose.", "label": "0",
+            {"text": "Human prose.", "label": "1",
              "src": "cmv_human"},
-            {"text": "Machine prose.", "label": "1",
+            {"text": "Machine prose.", "label": "0",
              "src": "gpt-4-turbo"},
         ]
         private_dir = tmp_path / "private"
@@ -196,15 +264,8 @@ class TestManifestValidatorRoundTrip:
         assert mt.convert(args) == 0
         import manifest_validator as mv  # type: ignore
         result = mv.validate_manifest(str(manifest_path))
-        errors = [
-            i for i in result.get("issues", [])
-            if getattr(i, "level", None) == "error"
-        ]
-        assert not errors, (
-            f"Validator returned errors on converted MAGE "
-            f"manifest:\n"
-            + "\n".join(str(e) for e in errors[:20])
-        )
+        assert result["n_errors"] == 0, result["issues"]
+
 
     def test_register_field_omitted(self, tmp_path):
         # MAGE entries should NOT carry a `register` field —
@@ -241,9 +302,9 @@ class TestConvertEndToEndCSV:
 
     def test_csv_basic_conversion(self, tmp_path):
         rows = [
-            {"text": "Human text here.", "label": "0",
+            {"text": "Human text here.", "label": "1",
              "source": "cnn_dailymail"},
-            {"text": "Machine text here.", "label": "1",
+            {"text": "Machine text here.", "label": "0",
              "source": "gpt-4-turbo"},
         ]
         private_dir = tmp_path / "private"
@@ -270,8 +331,7 @@ class TestConvertEndToEndCSV:
             ).strip().splitlines()
         ]
         assert len(entries) == 2
-        statuses = sorted(e["ai_status"] for e in entries)
-        assert statuses == ["ai_generated", "pre_ai_human"]
+        assert [e["ai_status"] for e in entries] == ["pre_ai_human", "ai_generated"]
         # Notes block points at the CSV.
         for e in entries:
             assert e["notes"]["source_file"] == "train.csv"
@@ -341,8 +401,8 @@ class TestSplitForSourceFile:
 class TestConvertEndToEnd:
     def test_basic_conversion(self, tmp_path):
         rows = [
-            {"text": "Human text here.", "label": 0, "source": "cnn_dailymail"},
-            {"text": "Machine text here.", "label": 1, "source": "gpt-4-turbo"},
+            {"text": "Human text here.", "label": 1, "source": "cnn_dailymail"},
+            {"text": "Machine text here.", "label": 0, "source": "gpt-4-turbo"},
         ]
         private_dir = tmp_path / "private"
         source_dir = private_dir / "mage"
@@ -372,8 +432,7 @@ class TestConvertEndToEnd:
             ).strip().splitlines()
         ]
         assert len(entries) == 2
-        statuses = sorted(e["ai_status"] for e in entries)
-        assert statuses == ["ai_generated", "pre_ai_human"]
+        assert [e["ai_status"] for e in entries] == ["pre_ai_human", "ai_generated"]
         for e in entries:
             assert e["source"] == "mage"
             assert e["privacy"] == "shareable"
@@ -532,7 +591,7 @@ class TestB4OutlineSourceRouting:
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
         result = mt._ai_status_for_label(
-            1, src="hello-simpleai/hc3",
+            0, src="hello-simpleai/hc3",
             outline_sources=frozenset({"hello-simpleai/hc3"}),
         )
         assert result == "ai_generated_from_outline"
@@ -541,7 +600,7 @@ class TestB4OutlineSourceRouting:
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
         result = mt._ai_status_for_label(
-            1, src="Hello-SimpleAI/HC3",
+            0, src="Hello-SimpleAI/HC3",
             outline_sources=frozenset({"hello-simpleai/hc3"}),
         )
         assert result == "ai_generated_from_outline"
@@ -550,18 +609,18 @@ class TestB4OutlineSourceRouting:
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
         result = mt._ai_status_for_label(
-            1, src="grover",
+            0, src="grover",
             outline_sources=frozenset({"hello-simpleai/hc3"}),
         )
         assert result == "ai_generated"
 
-    def test_label_0_unaffected_by_outline_sources(self):
-        """Human rows (label 0) should never become
+    def test_label_1_unaffected_by_outline_sources(self):
+        """Human rows (label 1) should never become
         ai_generated_from_outline regardless of src match."""
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
         result = mt._ai_status_for_label(
-            0, src="hello-simpleai/hc3",
+            1, src="hello-simpleai/hc3",
             outline_sources=frozenset({"hello-simpleai/hc3"}),
         )
         assert result == "pre_ai_human"
@@ -574,7 +633,7 @@ class TestB4ParaphraseDetection:
     def test_paraphrase_substring_matches(self):
         _install_mock_pyarrow({})
         mt = _import_mage_to_manifest()
-        assert mt._is_paraphrase_src("OOD-set-gpt-paraphrased") is True
+        assert mt._is_paraphrase_src("custom-export-paraphrased") is True
         assert mt._is_paraphrase_src("dipper-attack") is True
         assert mt._is_paraphrase_src("foo_DIPPER_bar") is True
         # Case-insensitive.
@@ -593,9 +652,9 @@ class TestB4ParaphraseDetection:
         should land with ai_status=ai_edited and a
         notes.attack=dipper_paraphrase annotation."""
         rows = [
-            {"text": "Original prose.", "label": "1", "src": "gpt4"},
-            {"text": "Paraphrased prose.", "label": "1",
-             "src": "OOD-set-gpt-paraphrased"},
+            {"text": "Original prose.", "label": "0", "src": "gpt4"},
+            {"text": "Paraphrased prose.", "label": "0",
+             "src": "custom-export-paraphrased"},
         ]
         private_dir = tmp_path / "private"
         source_dir = private_dir / "mage"
@@ -632,8 +691,8 @@ class TestB4ParaphraseDetection:
         --no-paraphrase-detection. The paraphrase row then stays
         ai_generated with no attack annotation."""
         rows = [
-            {"text": "Paraphrased prose.", "label": "1",
-             "src": "OOD-set-gpt-paraphrased"},
+            {"text": "Paraphrased prose.", "label": "0",
+             "src": "custom-export-paraphrased"},
         ]
         private_dir = tmp_path / "private"
         source_dir = private_dir / "mage"
@@ -664,9 +723,9 @@ class TestB4OutlineSourceEndToEnd:
 
     def test_outline_source_via_convert(self, tmp_path):
         rows = [
-            {"text": "Outline-based prose.", "label": "1",
+            {"text": "Outline-based prose.", "label": "0",
              "src": "hello-simpleai/hc3"},
-            {"text": "Thin-prompt prose.", "label": "1",
+            {"text": "Thin-prompt prose.", "label": "0",
              "src": "gpt4"},
         ]
         private_dir = tmp_path / "private"
@@ -703,8 +762,8 @@ class TestB4BackwardsCompatibility:
 
     def test_convert_without_new_args_still_works(self, tmp_path):
         rows = [
-            {"text": "Human prose.", "label": "0", "src": "cmv_human"},
-            {"text": "AI prose.", "label": "1", "src": "gpt4"},
+            {"text": "Human prose.", "label": "1", "src": "cmv_human"},
+            {"text": "AI prose.", "label": "0", "src": "gpt4"},
         ]
         private_dir = tmp_path / "private"
         source_dir = private_dir / "mage"
