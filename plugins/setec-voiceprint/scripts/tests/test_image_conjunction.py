@@ -116,6 +116,7 @@ def mock_concreteness_and_embeddings(monkeypatch: pytest.MonkeyPatch):
         ("morvane", "quilth"): 0.55,
         ("sprellik", "themblish"): 0.15,
         ("themblish", "sprellik"): 0.15,
+        ("gralnet", "themblish"): 0.60,
     }
 
     def fake_get_concreteness(word, data_path=None):
@@ -178,10 +179,12 @@ def test_evaluate_pair_high_gap_high_similarity_still_fails(
 ):
     """Even with a high gap, high similarity disqualifies (treated as
     a conventional collocation rather than a deliberate juxtaposition)."""
-    # Reuse a hypothetical pair via monkeypatch
-    # gralnet + vurnish but force similarity high → should fail.
-    # Patch one-off:
-    pass  # tested via the mock fixture's existing pairs
+    # gralnet + themblish: gap 3.05 (passes T1=2.5), sim 0.60 (fails T2=0.4).
+    assert ic.evaluate_pair("gralnet", "themblish", "amod") is None
+    # Raising T2 alone lets the pair through, so similarity was the reason.
+    result = ic.evaluate_pair("gralnet", "themblish", "amod", t2=0.7)
+    assert result is not None
+    assert result["concreteness_gap"] == pytest.approx(3.05, abs=0.01)
 
 
 def test_evaluate_pair_unknown_concreteness_returns_none(
