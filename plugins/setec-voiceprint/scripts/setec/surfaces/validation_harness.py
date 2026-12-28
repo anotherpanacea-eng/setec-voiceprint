@@ -2767,6 +2767,9 @@ def run_harness(args: argparse.Namespace) -> dict[str, Any]:
                 "confidence_level": args.confidence_level,
                 "seed": args.seed,
                 "sklearn": bool(HAS_SKLEARN),
+                # Resampling can introduce ties even with unique input scores.
+                # Recompute old fallback intervals only. Scored records are separate.
+                **({} if HAS_SKLEARN else {"fallback_average_precision": "threshold-v1"}),
             },
             # Default 1: flush after every completed CI so a SIGTERM / host
             # hang resumes from the last completed CI (issue #132 acceptance).
