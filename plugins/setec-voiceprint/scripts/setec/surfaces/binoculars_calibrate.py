@@ -716,8 +716,6 @@ def calibrate(
         if ratio is None:
             n_skipped_score_failed += 1
             continue
-        if resolved_score_version is None and sv is not None:
-            resolved_score_version = sv
         scores_with_labels.append((float(ratio), label))
         per_entry.append({
             "path": str(path),
