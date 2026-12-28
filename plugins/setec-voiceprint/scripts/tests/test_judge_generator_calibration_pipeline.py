@@ -541,7 +541,9 @@ class TestProvenanceEntryRecordsJudgeGenerator:
     def test_provenance_fields_present_when_set(self, tmp_path):
         args = argparse.Namespace(
             manifest="/tmp/x", use="validation",
-            signal="burstiness_B", fpr_target=0.01,
+            signal="burstiness_B",
+            # 15 negatives resolve no FPR finer than 1/15.
+            fpr_target=0.1,
             out=None, slug=None, replace=False,
             bootstrap_resamples=10, bootstrap_confidence=0.95,
             bootstrap_seed=42, tier2=False, tier3=False,
@@ -553,20 +555,14 @@ class TestProvenanceEntryRecordsJudgeGenerator:
             positive_statuses="ai_generated",
             negative_statuses="pre_ai_human",
         )
-        try:
-            entry = ct.derive_threshold_from_records(
-                self._records(), args=args,
-                scoring_meta=self._scoring_meta(
-                    comparator_class="raid",
-                    judge="chatgpt",
-                    generator="gpt-4o",
-                ),
-            )
-        except (KeyError, ValueError, AttributeError, SystemExit):
-            pytest.skip(
-                "synthetic fixture too minimal for full sweep; "
-                "harness_command coverage above pins the contract"
-            )
+        entry = ct.derive_threshold_from_records(
+            self._records(), args=args,
+            scoring_meta=self._scoring_meta(
+                comparator_class="raid",
+                judge="chatgpt",
+                generator="gpt-4o",
+            ),
+        )
         assert entry.get("judge") == "chatgpt"
         assert entry.get("generator") == "gpt-4o"
         assert "--judge chatgpt" in entry.get("harness_command", "")
@@ -575,7 +571,9 @@ class TestProvenanceEntryRecordsJudgeGenerator:
     def test_provenance_fields_are_none_when_unset(self, tmp_path):
         args = argparse.Namespace(
             manifest="/tmp/x", use="validation",
-            signal="burstiness_B", fpr_target=0.01,
+            signal="burstiness_B",
+            # 15 negatives resolve no FPR finer than 1/15.
+            fpr_target=0.1,
             out=None, slug=None, replace=False,
             bootstrap_resamples=10, bootstrap_confidence=0.95,
             bootstrap_seed=42, tier2=False, tier3=False,
@@ -587,15 +585,10 @@ class TestProvenanceEntryRecordsJudgeGenerator:
             positive_statuses="ai_generated",
             negative_statuses="pre_ai_human",
         )
-        try:
-            entry = ct.derive_threshold_from_records(
-                self._records(), args=args,
-                scoring_meta=self._scoring_meta(),
-            )
-        except (KeyError, ValueError, AttributeError, SystemExit):
-            pytest.skip(
-                "synthetic fixture too minimal for full sweep"
-            )
+        entry = ct.derive_threshold_from_records(
+            self._records(), args=args,
+            scoring_meta=self._scoring_meta(),
+        )
         # Always-present keys (None on un-routed runs); downstream
         # consumers don't need defensive .get() calls.
         assert "judge" in entry
