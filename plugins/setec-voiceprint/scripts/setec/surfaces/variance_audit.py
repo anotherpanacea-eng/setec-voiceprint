@@ -1835,12 +1835,9 @@ def compare_distributions(
 
 # ---------- Band classification ----------
 
-# Signals whose smoothed-direction polarity is corpus-dependent (ROADMAP
-# cross-corpus inversion). With no ``comparator_class`` to pin the
-# direction, asserting either way is unjustified, so they are excluded from
-# the UNBASELINED band rather than flagged. When a comparator_class IS
-# supplied, normal per-comparator direction resolution applies and they
-# participate again. See the SETEC_compression_polarity bug report.
+# Without an explicit comparator, leave these signals out of the band.
+# Selecting a comparator enables the legacy comparison. It does not
+# supply evidence that a direction or cutoff transfers to this text.
 _POLARITY_UNBASELINED_GATE: frozenset[str] = frozenset({"adjacent_cosine_mean"})
 
 
@@ -3048,12 +3045,12 @@ def main() -> int:
         help=(
             "1.98.0+: route per-signal direction through the "
             "ThresholdSpec.direction_by_comparator table for this "
-            "comparator class. Example: --comparator-class mage uses "
-            "MAGE-style curated-human directions; --comparator-class "
-            "raid uses RAID-style mixed-humans overrides where they "
-            "exist (e.g., surprisal_sd flips back to 'lt' on RAID). "
-            "Default (unset) uses each spec's default direction "
-            "unchanged. Unknown classes fall back to default per spec."
+            "comparator class. The legacy 'mage' settings are retained "
+            "for replay. The MAGE study used reversed class labels and "
+            "cannot validate these directions or cutoffs. The 'raid' "
+            "class uses its own overrides where present. Unset or unknown "
+            "classes use the default direction. Naming any class also "
+            "enables the adjacent cosine mean check when otherwise eligible."
         ),
     )
     parser.add_argument(
@@ -3063,13 +3060,11 @@ def main() -> int:
             "ThresholdSpec.direction_by_comparator_and_slice table "
             "at the (comparator × judge × generator) cell. Used with "
             "--comparator-class + --generator to activate the inner-"
-            "most fallback layer (full path → per-class → spec "
-            "default). Used for the 13 RAID ``comparator_dependent`` "
-            "cells from the 2026-05-18 audit where the direction "
-            "differs by (LM-judge × generator-family). When the "
-            "inner table has no entry for this specific cell, falls "
-            "back to the per-class direction. Default None preserves "
-            "the per-class behavior unchanged."
+            "most fallback layer (full path -> per-class -> spec "
+            "default). The 13 RAID cells identified in the 2026-05-18 "
+            "audit motivated this lookup. The shipped table has no "
+            "judge and generator entries, so the per-class or default "
+            "direction still applies."
         ),
     )
     parser.add_argument(
