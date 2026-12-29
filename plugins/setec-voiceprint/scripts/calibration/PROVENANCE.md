@@ -1,5 +1,10 @@
 # SETEC threshold calibration provenance
 
+> **MAGE correction, 2026-12-26.** Earlier imports reversed both classes.
+> Treat MAGE-derived thresholds, directions and cross-corpus conclusions
+> as unverified until replayed. See [Checking MAGE labels](#checking-mage-labels)
+> and the [corrected comparisons](../../references/calibration-findings-2026-05-11-mage.md).
+
 ## Policy: this ledger is an audit trail, not a registry of authoritative thresholds
 
 As of 2026-05-11, SETEC follows a **"Stylometry to the people"** posture: the framework ships methods, tooling, and PROVENANCE discipline. It does not ship per-signal decision thresholds derived from labeled corpora (EditLens, RAID, MAGE, or any other) as load-bearing defaults. Anchored thresholds derived from one corpus do not generalize to the user's register mix without local recalibration, and shipping them as defaults would constitute the implicit-generalization claim SETEC otherwise refuses to make.
@@ -11,7 +16,7 @@ What this means in practice:
 - **Users wanting a corpus-anchored threshold for their own context** should run `calibrate_thresholds.py` against their own labeled baseline. The PROVENANCE pattern is the methodology to follow; the entries below are illustrative examples of what a calibration run produces, not a registry of authoritative numbers.
 - **Entries pre-dating this policy** are tagged below with a `[POLICY: AUDIT-ONLY]` banner. The numbers stay in `thresholds_calibrated.json` for reproducibility, but `COMPRESSION_HEURISTICS` was reverted to its pre-calibration heuristic for the affected signals.
 
-The policy reflects the framework's claim-license discipline. Earlier turns of SETEC development treated EditLens-derived thresholds as the validation outcome that lets a signal "graduate" from heuristic to calibrated; the implicit assumption was that EditLens-anchored numbers would generalize to other registers and corpora. Surveying RAID and MAGE made that assumption visible and untenable. The cleaner posture: ship methods + tooling + provenance discipline, let users anchor against their own corpora.
+Calibration depends on the population, labels and operating point. Evidence on one corpus leaves transfer to other registers open. The framework ships methods and a provenance trail so users can validate against their own corpora.
 
 ---
 
@@ -28,6 +33,147 @@ toolchain design and the calibration-vs-evaluation split policy.
 Format: one section per threshold, in chronological order. New
 entries land via PR. Slugs match the keys in
 `scripts/calibration/thresholds_calibrated.json`.
+
+## Replaying a calibration safely
+
+Use a private, fresh `--out`. Both relative input and output paths are
+relative to the process working directory. From the repository root, a
+model-free check with a local synthetic manifest looks like this.
+
+```sh
+python3 plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py \
+  --manifest "fixtures/example manifest.jsonl" --signal burstiness_B \
+  --fpr-target 0.01 --bootstrap-seed 91 --bootstrap-resamples 10 \
+  --no-tier2 --no-tier3 --no-tier4 --slug fixture_only \
+  --out "local results/fresh audit.json"
+```
+
+On Windows use `py -3.12` or the Python interpreter in your environment
+and pass the same arguments on one line. Fresh publication requires a
+filesystem that supports hard links. An
+existing destination is refused before scoring. To append deliberately,
+use `--update-ledger` on an existing private JSON list of calibration
+entries with unique slugs. Invalid JSON and nonfinite values block an
+update. Preserve the original and choose a fresh path. Replacing a matching slug also requires
+`--replace`. Updates check the original bytes under a sibling lock before
+replacing the file. Keep other writers away during an update. If a process
+dies with a lock, verify ownership and the saved ledger before recovery.
+The CLI protects the bundled ledger and the obsolete root default location.
+Fresh files and replacements come from private temporary files. On POSIX
+their permissions are owner-only, including after an update.
+Review any proposed public entry separately under the audit policy above.
+
+New entries have a versioned `replay` object. The historical
+`harness_command` field is display text only. Older commands can omit tier
+opt-outs, seeds and other settings. Recover those from the original run
+record before attempting a legacy replay.
+
+1. Check the calibrator digest, commit when available, runtime, selected
+   tiers, model revisions, precision and bootstrap settings. Reuse the
+   same environment. A moving model alias or an unpinned revision may
+   produce different scores. Only enable model tiers you intend to run.
+2. Use `replay.version == 1` and `scope` of `standalone` or `subsample`.
+   A sample remains a pipeline check. Library, survey and shard entries
+   based on records or pre-extracted pairs have no standalone argv.
+3. Resolve `replay.entrypoint` against the same repository root. For an
+   installed plugin, use its own `scripts/calibration/calibrate_thresholds.py`.
+   Review the options in `replay.argv` from a trusted ledger. Each
+   `{"input": "name"}` is one required local argument. Supply the original
+   manifest, a fresh output and any indicated models, revisions, routing
+   values or cache. Use absolute paths to change directories safely.
+   When `local_input_names` is nonempty, keep those original settings
+   separately in a trusted private JSON object. Use exactly the listed
+   names and their original string values. For example, the synthetic
+   slot `generator` could have the local record `{"generator": "fixture/example"}`.
+   Bind `expect_local_inputs` to that file's path and supply the values as
+   separate arguments. Never include credentials. The CLI compares these
+   values before scoring. The original local record is the source of truth.
+   Changing both the record and the supplied values defeats that check.
+4. Pass the resulting array as individual process arguments on Windows or
+   POSIX, with the Python executable and script path first. For example,
+   with a reviewed entry, local script path and private bindings in memory,
+   the following Python code creates the process argument list.
+
+   ```python
+   options = [bindings[item["input"]] if isinstance(item, dict) else item
+              for item in entry["replay"]["argv"]]
+   command = [sys.executable, str(script), *options]
+   ```
+
+5. Use `subprocess.run(command, shell=False, check=True)` after inspection.
+   The replay checks the manifest and settings before scoring. A change to
+   the ordered label/score pairs also aborts publication.
+   When a records cache was used, it requires a compatible complete cache
+   and never refreshes it. Cache fingerprints include resolved paths.
+   Stick to the original data location for cached work. Choose a fresh cache path
+   for new data or use `--refresh-cache` deliberately on a verified cache. On the same CPU
+   and Python loop engine, compare the threshold, rates and intervals
+   exactly. Investigate differing results before reuse. GPU and other
+   runtime changes can affect numeric reproducibility.
+
+`replay.score_request` records the configured Tier 4 batch size and the
+precision requests for active pluggable models. The batch size is a request,
+not a count of items actually scored together. A first cache hit checks the
+original requests as well as resolved precision. A missing setting on a
+complete legacy cache is recorded as `null`. Use the original cache for
+replay. A partial cache with an unknown active setting cannot safely resume.
+Choose a fresh path and retain the old file.
+
+New score caches record `scoring_meta.input_snapshot` as
+`manifest-and-text-v1`. The calibrator validates and loads one manifest
+snapshot. It fingerprints only the selected text files, then checks each
+buffer against those fingerprints before it goes into scoring. It checks
+the inputs again before saving a partial, completing the run or publishing
+the standalone ledger entry. Keep inputs stable. These checks cannot lock
+files against a concurrent writer or authenticate a cache supplied by
+someone else.
+
+If the manifest or selected text changes, stop. Restore the original
+bytes and paths before resuming the last good checkpoint, or use fresh
+destinations for new inputs. Preserve the original ledger. Deliberate
+`--refresh-cache` can discard an earlier partial. Each checkpoint reads
+every distinct selected text path again. On large corpora, balance that
+cost against the amount of work you would lose between checkpoints.
+
+A shard worker that refuses these inputs records a failed shard and
+releases its claim. It leaves an earlier good checkpoint intact. Check
+the sources and the cache before retrying. A deliberate signal checkpoint
+still keeps its claim for the original worker to resume.
+
+Older caches can have correct-looking digests computed after scoring.
+Do not extend a partial without the snapshot marker. For historical
+inspection of a compatible complete cache, use `--require-cache-hit`
+with the original `--records-cache` and a fresh `--out`. The command warns
+and records `replay.input_verification` as `unverified_legacy_cache`. Library
+callers that request the same inspection receive this warning in the
+returned scoring metadata. Keep that metadata with the records when
+deriving an entry. The historical cache itself stays unchanged.
+
+A replay from those scores cannot verify that the current files produced
+them. Use a new cache and an independent fresh score pass for a new
+measurement.
+
+Treat the ledger and caches as private. Slugs and simple routing identifiers
+are public labels. Keep operator notes separately. Private paths become
+input slots. The settings digest covers public settings and the names of
+private slots. It excludes the private values. Keep the original local
+record out of shared artifacts. A manifest, text or pair fingerprint may
+still identify data. Never publish the raw ledger or cache. Share only
+independently reviewed aggregate findings. The resolved bootstrap device
+and chunk size are separate. A moving alias or a local model may change
+even with the same identifier. A records-only entry lists withheld routing
+fields under `redacted_routing`. Keep those labels separately. The
+`calibration.bootstrap_confidence` field applies to
+`tpr_ci`, `fpr_ci` and `precision_ci`. The older `*_ci_95` fields carry
+values only at 95% confidence.
+
+Attribution defaults to `unknown`. A local `.fetch_record.json` must sit
+beside the manifest, name a supported public repository, contain a
+40-hex revision and bind the actual manifest via `manifest_sha256` in
+`sha256:<hex>` form. Only an explicit recognized license from a matching
+record is reported. This records a local declaration. Verify terms with
+the source before redistribution. A nearby or ancestor download receipt
+alone cannot establish the origin of a converted manifest.
 
 ## Status
 
@@ -60,7 +206,9 @@ To populate this ledger:
      ```
      The HuggingFace path additionally verifies the dataset card declares CC BY-NC-SA 4.0 at fetch time. Use this path when the calibration run's provenance entry should reference an HF dataset revision rather than a GitHub commit.
 
-   Both fetchers write to `ai-prose-baselines-private/editlens/` and both produce CSVs the next step's preset shapes consume. `calibrate_thresholds.py` reads `.fetch_record.json` and writes the corpus pin into the provenance entry's `corpus` field; both fetcher records use a `revision` key (the GitHub fetcher's commit SHA aliases as `revision` for HF-compat) so the downstream calibrator doesn't care which fetcher produced the file.
+   Both fetchers write CSVs for the next step. Preserve their original revision
+   records separately. See [Replaying a calibration safely](#replaying-a-calibration-safely)
+   for the additional manifest binding needed to attribute a ledger entry.
 3. Convert to manifest: `python3 scripts/calibration/editlens_to_manifest.py --source <fetched-csv> --preset editlens_nonnative --out ai-prose-baselines-private/editlens/manifest_nonnative.jsonl --text-dir ai-prose-baselines-private/editlens/nonnative_text`
 4. **Survey** every signal in `COMPRESSION_HEURISTICS` (all 11) before picking the first to encode (see "Selection criteria" below — do not assume any specific signal is the first to land). The survey wrapper handles the loop, the aggregation, and the gate evaluation:
    ```
@@ -92,6 +240,9 @@ To populate this ledger:
          --out ai-prose-baselines-private/editlens/_survey_2026-XX-XX.json
      ```
 5. Pick the signals whose calibration entries pass the **Selection criteria**.
+   For each one, use a separate fresh private `--out` for the single-signal
+   command as shown in [Replaying a calibration safely](#replaying-a-calibration-safely).
+   Review the resulting entry before proposing any change to the bundled ledger.
 6. **Document the run as an audit entry in this file.** Use the **Template for new entries** below, tag with `[POLICY: AUDIT-ONLY]`, and reference the synthesis doc (a sibling of `references/calibration-findings-2026-05-10.md`) where the cross-signal narrative and any polarity-inversion findings get the longer treatment. The corresponding entry in `scripts/calibration/thresholds_calibrated.json` is the calibrator's audit ledger; under the Stylometry-to-the-people policy this is the load-bearing artifact for the run.
 7. **Do NOT edit `scripts/variance_audit.py`'s `COMPRESSION_HEURISTICS`** to set `provenance=<slug>`, `provisional=False`, and `value=<derived>` as a framework commit. The pre-policy workflow (in place through v1.42.3) did exactly that and produced a single committed EditLens-anchored threshold that was rolled back in v1.42.6 when the MAGE calibration surfaced the cross-corpus polarity-inversion finding. The framework's shipped `COMPRESSION_HEURISTICS` values stay at the pre-calibration heuristic level (`provisional=True`, `provenance=None`) regardless of how many corpora the calibration toolchain has run against.
 8. **Two legitimate next moves**, depending on what you want from the calibration:
@@ -111,7 +262,7 @@ Pre-registered before any data was inspected. A signal earns its first committed
 
 ## Polarity-inversion gate (v1.59.0+)
 
-The cross-corpus polarity-inversion finding (every Tier 1 signal flipped polarity between EditLens val and MAGE on consecutive days — see the **mage_full_tier1_fpr0.01_2026-05-11** entry below) was the empirical motivation for adding an automatic gate to the calibration toolchain. The README's "Why no verdict" section names this finding as load-bearing for the Stylometry-to-the-people posture; v1.59.0 wires the posture into code so the operator can't accidentally publish an inverted-polarity threshold.
+The historical EditLens/MAGE comparison motivated this gate. Its MAGE interpretation has since been withdrawn. The gate checks agreement with a declared direction. It cannot verify the labels supplied to it.
 
 ### How the gate fires
 
@@ -169,9 +320,8 @@ ledger cross-reference. RAID is large and adversarial-rich (12
 attack transforms × 11 models × 8 domains); the right corpus
 for R7's robustness card AND for threshold calibration that
 should generalize across decoding strategies. MAGE is the
-cross-check: 10 source datasets, binary labels, no adversarial
-variants, useful for confirming RAID-derived thresholds aren't
-overfit to RAID's generation distribution.
+cross-check across multiple source datasets. Keep the GPT paraphrase
+split separate from the other binary-labeled examples.
 
 **Recommended sequence for the first cross-corpus calibration:**
 
@@ -179,9 +329,40 @@ overfit to RAID's generation distribution.
 2. `python3 scripts/calibration/raid_to_manifest.py --no-adversarial --no-nonprose` — converts to manifest.
 3. Run `calibration_survey.py` against the RAID manifest; commit any signals whose RAID-derived threshold passes the five selection-criteria gates.
 4. `python3 scripts/calibration/fetch_mage.py` — pulls all of MAGE (~554 MB).
-5. `python3 scripts/calibration/mage_to_manifest.py` — converts MAGE.
+5. Convert the source files into a fresh manifest and [check MAGE labels](#checking-mage-labels).
 6. Run `calibration_survey.py` against the MAGE manifest. Confirm RAID-derived thresholds replicate. Where they don't, the divergence goes into the calibration *findings* (not the ledger) and becomes part of the next ledger entry's `notes`.
 7. For R7's adversarial robustness card: pull the adversarial variants (`fetch_raid.py` without `--no-adversarial`, ~17 GB total) and feed `adversarial_robustness_card.py` from the RAID adversarial-class slices.
+
+## Checking MAGE labels
+
+Use the [upstream binary convention](https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md).
+For a fresh import, point both destinations at a new private directory.
+For example, from the plugin root, with `MAGE` set to the source
+directory and `OUT` to a fresh directory under the private data root,
+run the following command.
+
+```sh
+python3 scripts/calibration/mage_to_manifest.py --source-dir "$MAGE" \
+  --manifest "$OUT/manifest.jsonl" --text-dir "$OUT/text"
+```
+
+- Join each row to its original file, zero-based row position and source.
+  Compare `notes.label` and `ai_status`. A source label of `1` maps to
+  `pre_ai_human`. A `0` maps to `ai_generated` by default. Only machine
+  rows can receive outline or explicit paraphrase refinements. The
+  upstream `*_human_para` and `*_gpt4_para` rows carry `0` and retain
+  the default machine class. Their suffix does not establish a DIPPER attack.
+- New rows record `notes.label_convention` as `0=machine,1=human`. A
+  missing stamp leaves the orientation unknown. A filename, valid JSON
+  or successful schema check alone cannot establish the source mapping.
+  Check skips, split counts and text fingerprints before reuse. Keep
+  only one export per split in the source tree. Files mapped to the
+  same split can overwrite one another’s text. Check line endings when
+  moving between platforms.
+- Keep old inputs and outputs for audit. Rebuild any reversed or
+  unverifiable manifest, invalidate dependent caches for future runs,
+  and recompute class counts, metrics, gate decisions and intervals.
+  Check downstream references to May and June MAGE runs before reuse.
 
 ## In-sample calibration
 
@@ -209,7 +390,7 @@ Pre-registered. Each calibration commit should be a small reviewable diff coveri
 
 - One `COMPRESSION_HEURISTICS` registry edit (`value` + `provenance` + `provisional` flipped together — the `ThresholdSpec` dataclass enforces the `provisional` / `provenance` mutex in `__post_init__`).
 - One new section in this file using the **Template for new entries** below.
-- One element appended to `scripts/calibration/thresholds_calibrated.json` (the calibrator does this automatically; review the diff).
+- A separately reviewed audit entry prepared in a fresh private ledger with an explicit `--out`.
 - CHANGELOG entry + `plugin.json` version bump. PATCH if the calibration is documentation-shaped (no behavior change because the new value lands close to the old heuristic); MINOR if the band classifier's verdict will shift on borderline documents under realistic inputs.
 
 The 9 corpus-independent regression tests in `scripts/tests/test_calibration_provenance.py` will catch any drift across the four artifacts before the commit can land. The 10th test (corpus-dependent re-derive) will additionally re-run calibration in environments where the private corpus is available.
@@ -234,6 +415,10 @@ The 9 corpus-independent regression tests in `scripts/tests/test_calibration_pro
 - **Notes:** First committed calibration against the SETEC framework. Polarity matches the registry's smoothing-diagnosis hypothesis (AI prose has lower sentence-length variance than human prose) on this corpus — direction-aware AUC 0.683 confirms a moderate-strength real signal. The calibrated threshold is more *conservative* than the prior heuristic (-0.622 < -0.40 means a stricter "below threshold" condition), catching 7.0% of AI essays at the cost of 0.93% false positives on human writers, with a precision of 88% at the operating point. The corpus is the EditLens val split — predominantly student-essay register, with the human comparator being ESL student writing. Generalization to the canonical SETEC registers (literary fiction, blog essay, academic philosophy) is **unverified**; out-of-corpus performance is the heldout-split roadmap deliverable. Five other registry signals showed direction-aware AUC ≥ 0.5 on this corpus (`sentence_length_sd`, `adjacent_cosine_sd`, `fkgl_sd`, `mdd_sd`, `connective_density`) but failed gate 4 (TPR floor at FPR ≤ 0.01); five signals (`mtld`, `mattr`, `shannon_entropy`, `yules_k`, `adjacent_cosine_mean`) had inverted polarity on this corpus — see `references/calibration-findings-2026-05-10.md` for the polarity-inversion analysis. The bootstrap CI here is fixed-threshold paired (it bounds rate uncertainty at the chosen threshold, not selection uncertainty in the threshold itself); selection uncertainty via nested bootstrap is roadmap.
 
 ## mage_full_tier1_fpr0.01_2026-05-11
+
+> **Superseded.** The following record preserves the original class
+> counts and conclusions for audit. The MAGE polarity and gate claims
+> are withdrawn. See [the correction](../../references/calibration-findings-2026-05-11-mage.md).
 
 > **[POLICY: AUDIT-ONLY]** Audit record under the "Stylometry to the people" policy stated at the top of this file. No threshold from this run is encoded in `COMPRESSION_HEURISTICS`. The empirical findings are recorded here for reproducibility and for the cross-corpus comparison documented in `references/calibration-findings-2026-05-11-mage.md`.
 
@@ -277,7 +462,7 @@ The four-of-four passable gates are `polarity_matches`, `enough_negatives`, `int
 
 **0 of 11 signals passed all gates.** No signal earns a committed threshold under the framework's pre-registered selection criteria. Even if the framework's policy permitted shipping anchored thresholds (which it does not, per the "Stylometry to the people" posture), the MAGE results would not produce one.
 
-### Cross-corpus polarity inversion
+### Cross-corpus polarity inversion (withdrawn)
 
 Every Tier 1 signal that produced a comparable measurement on both EditLens (2026-05-10) and MAGE (2026-05-11) **flipped polarity between the two corpora**. The signals that matched the registry hypothesis on EditLens (`burstiness_B`, `sentence_length_sd`, `fkgl_sd`, `connective_density`) inverted on MAGE. The signals that inverted on EditLens (`mattr`, `mtld`, `yules_k`, `shannon_entropy`) matched polarity on MAGE. This is the load-bearing finding: stylometric signals do not have stable polarity across corpora because the polarity depends on what the human comparator looks like. EditLens's ESL-student-writing comparator and MAGE's adversarial-mixed comparator produce opposite-direction signals for the same underlying corpus property.
 
@@ -288,6 +473,12 @@ The MAGE result confirms the "Stylometry to the people" policy as load-bearing. 
 Full analysis in `references/calibration-findings-2026-05-11-mage.md`.
 
 ## raid_full_smoothing_fpr0.01_2026-06-03
+
+> **Partial correction.** The historical MAGE comparisons below are
+> withdrawn, including the three-corpus interpretation and the direction
+> comparison for adjacent cosine. Rejoining the MAGE source labels changes
+> its integrated AUC from 0.357 to 0.643 on the same 171 usable rows.
+> This label correction leaves the standalone RAID results unchanged.
 
 > **[POLICY: AUDIT-ONLY]** Audit record under the "Stylometry to the people" policy stated at the top of this file. No threshold from this run is encoded in `COMPRESSION_HEURISTICS`. Recorded for reproducibility and for the three-corpus (EditLens / MAGE / RAID) polarity comparison the 2026-05-11 MAGE entry predicted. Full analysis lives in the run summaries under `ai-prose-baselines-private/gi_runs/` (not in the plugin tree): `raid_calib_strongpair_2026-06-03/VALIDATION_smoothing_polarity_2026-06-03.md`, `mage_harness_2026-06-03/MAGE_SUMMARY_2026-06-03.md`, `raid_adversarial_R7_2026-06-03/R7_SUMMARY_2026-06-03.md`, `raid_bakeoff_FG_2026-06-03/BAKEOFF_SUMMARY_2026-06-03.md`.
 
@@ -395,17 +586,17 @@ The `Polarity gate` bullet is required as of v1.59.0 — it reads `matched` for 
 Slugs follow the convention `<corpus>_<signal>_fpr<target>_<iso-date>`,
 e.g. `editlens_nonnative_burstiness_B_fpr0.01_2026-05-08`. The
 slug is the foreign key into
-`scripts/calibration/thresholds_calibrated.json`; matching slugs
-across the registry, the JSON ledger, and this Markdown ledger are
-what `scripts/tests/test_calibration_provenance.py` enforces.
+`scripts/calibration/thresholds_calibrated.json`. The tests in
+`scripts/tests/test_calibration_provenance.py` check the JSON ledger and
+its registry references. Check the corresponding Markdown entry separately.
 
 ## Reading this ledger
 
-- Every entry references the corpus by name + URL + revision SHA;
-  no entry quotes corpus content or per-row reference-detector
-  scores.
-- The `derived_value` is the floating-point threshold encoded in
-  `scripts/variance_audit.py`'s `COMPRESSION_HEURISTICS` registry.
+- New entries record the declared public source when it can be matched
+  to the manifest. Otherwise the attribution is unknown. Keep source
+  text and per-row reference scores out of public entries.
+- The `derived_value` records the fitted threshold for this run. The
+  shipped registry remains subject to the audit policy above.
 - The empirical metrics (AUC, AP, TPR, FPR, precision, CIs) are
   in-sample on the corpus the threshold was derived from. Heldout
   performance is roadmap.

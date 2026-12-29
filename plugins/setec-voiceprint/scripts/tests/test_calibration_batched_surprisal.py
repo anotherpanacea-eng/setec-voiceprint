@@ -155,6 +155,16 @@ def _make_args(**overrides) -> argparse.Namespace:
     return argparse.Namespace(**base)
 
 
+def _score_entries(args, entries):
+    with mock.patch.object(
+        ct, "read_validated_manifest",
+        return_value=({"n_errors": 0}, "sha256:test", entries),
+    ), mock.patch.object(
+        ct, "_manifest_content_hash", return_value="sha256:test",
+    ), mock.patch("validation_harness.audit_text", side_effect=_stub_audit_text):
+        return ct.score_corpus(args)
+
+
 def _stub_audit_text(text, **kwargs):
     """Stub the entire audit_text function so the test doesn't depend
     on real Tier 1/2/3 compute. Records the tier4_score_fn kwarg so
@@ -211,26 +221,7 @@ def test_batched_surprisal_calls_score_texts_once_per_chunk(
     _stub_audit_text.calls.clear()
 
     with mock.patch.dict(sys.modules, {"surprisal_backend": fake_module}):
-        with mock.patch.object(
-            ct, "validate_manifest",
-            return_value={"n_errors": 0},
-        ):
-            with mock.patch.object(
-                ct, "load_manifest_entries", return_value=entries,
-            ):
-                with mock.patch.object(
-                    ct, "_manifest_content_hash",
-                    return_value="sha256:test",
-                ):
-                    with mock.patch.object(
-                        ct, "_corpus_text_fingerprint",
-                        return_value="fp:test",
-                    ):
-                        with mock.patch(
-                            "validation_harness.audit_text",
-                            side_effect=_stub_audit_text,
-                        ):
-                            records, meta = ct.score_corpus(args)
+        records, meta = _score_entries(args, entries)
 
     assert len(records) == 5
     # The critical assertion: batched path drove the calls.
@@ -268,26 +259,7 @@ def test_batched_surprisal_injects_tier4_score_fn_into_audit_text(
     _stub_audit_text.calls.clear()
 
     with mock.patch.dict(sys.modules, {"surprisal_backend": fake_module}):
-        with mock.patch.object(
-            ct, "validate_manifest",
-            return_value={"n_errors": 0},
-        ):
-            with mock.patch.object(
-                ct, "load_manifest_entries", return_value=entries,
-            ):
-                with mock.patch.object(
-                    ct, "_manifest_content_hash",
-                    return_value="sha256:test",
-                ):
-                    with mock.patch.object(
-                        ct, "_corpus_text_fingerprint",
-                        return_value="fp:test",
-                    ):
-                        with mock.patch(
-                            "validation_harness.audit_text",
-                            side_effect=_stub_audit_text,
-                        ):
-                            ct.score_corpus(args)
+        _score_entries(args, entries)
 
     assert len(_stub_audit_text.calls) == 4
     for call_kwargs in _stub_audit_text.calls:
@@ -321,26 +293,7 @@ def test_no_backend_falls_through_to_legacy_per_entry_path(
         side_effect=ImportError("simulated missing transformers"),
     )
     with mock.patch.dict(sys.modules, {"surprisal_backend": failing_module}):
-        with mock.patch.object(
-            ct, "validate_manifest",
-            return_value={"n_errors": 0},
-        ):
-            with mock.patch.object(
-                ct, "load_manifest_entries", return_value=entries,
-            ):
-                with mock.patch.object(
-                    ct, "_manifest_content_hash",
-                    return_value="sha256:test",
-                ):
-                    with mock.patch.object(
-                        ct, "_corpus_text_fingerprint",
-                        return_value="fp:test",
-                    ):
-                        with mock.patch(
-                            "validation_harness.audit_text",
-                            side_effect=_stub_audit_text,
-                        ):
-                            records, _meta = ct.score_corpus(args)
+        records, _meta = _score_entries(args, entries)
 
     assert len(records) == 4
     # Per-entry path: no tier4_score_fn injected; the audit's own
@@ -370,26 +323,7 @@ def test_tier4_disabled_skips_batched_scoring_entirely(
     fake_module.resolve_model_arg = lambda x: x or "tinyllama"
 
     with mock.patch.dict(sys.modules, {"surprisal_backend": fake_module}):
-        with mock.patch.object(
-            ct, "validate_manifest",
-            return_value={"n_errors": 0},
-        ):
-            with mock.patch.object(
-                ct, "load_manifest_entries", return_value=entries,
-            ):
-                with mock.patch.object(
-                    ct, "_manifest_content_hash",
-                    return_value="sha256:test",
-                ):
-                    with mock.patch.object(
-                        ct, "_corpus_text_fingerprint",
-                        return_value="fp:test",
-                    ):
-                        with mock.patch(
-                            "validation_harness.audit_text",
-                            side_effect=_stub_audit_text,
-                        ):
-                            ct.score_corpus(args)
+        _score_entries(args, entries)
 
     # Tier 4 off: never call the backend at all.
     assert len(fake_backend_instance.score_text_calls) == 0
@@ -472,26 +406,7 @@ def test_batched_surprisal_disables_after_first_chunk_failure(
     _stub_audit_text.calls.clear()
 
     with mock.patch.dict(sys.modules, {"surprisal_backend": fake_module}):
-        with mock.patch.object(
-            ct, "validate_manifest",
-            return_value={"n_errors": 0},
-        ):
-            with mock.patch.object(
-                ct, "load_manifest_entries", return_value=entries,
-            ):
-                with mock.patch.object(
-                    ct, "_manifest_content_hash",
-                    return_value="sha256:test",
-                ):
-                    with mock.patch.object(
-                        ct, "_corpus_text_fingerprint",
-                        return_value="fp:test",
-                    ):
-                        with mock.patch(
-                            "validation_harness.audit_text",
-                            side_effect=_stub_audit_text,
-                        ):
-                            records, _meta = ct.score_corpus(args)
+        records, _meta = _score_entries(args, entries)
 
     assert len(records) == 6
     # The critical assertion: exactly one batched call, not one

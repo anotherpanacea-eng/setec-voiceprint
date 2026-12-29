@@ -31,17 +31,24 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
+import math
 import os
 import random
+import shlex
 import sys
 import time
 from collections import Counter
+from collections.abc import Collection
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from claim_license import ClaimLicense  # type: ignore
 from output_schema import build_output  # type: ignore
+from setec.core.manifest_core import ManifestParseError, decode_manifest_bytes, parse_manifest_row
+from surprisal_backend import VALID_DTYPES  # type: ignore
 
 import binoculars_audit as bin_audit  # type: ignore
 from setec.core.script_console import enable_utf8_stdio
@@ -316,21 +323,69 @@ def _build_caveats(
 # ============================================================
 
 
-def _load_manifest(manifest_path: Path) -> list[dict[str, Any]]:
-    """Load a JSONL manifest. Skips empty lines and rejects malformed
-    JSON with a clear error naming the offending line."""
+def _check_mage_label(
+    entry: dict[str, Any], line: str, lineno: int,
+    positive: Collection[str], negative: Collection[str],
+) -> None:
+    """Check explicit upstream evidence, including the operator's own class map."""
+    source = entry.get("source")
+    notes = entry.get("notes")
+    if not (isinstance(source, str) and source.strip().lower() == "mage"
+            and isinstance(notes, dict) and "label" in notes):
+        return
+
+    # https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md
+    label = notes["label"]
+    if isinstance(label, str):
+        digit = label.strip()
+        label = int(digit) if digit in ("0", "1") else None
+    elif isinstance(label, float):
+        # The strict parser has already ruled out duplicate keys. Recheck a
+        # floating-point label exactly, since e.g. 1e-400 rounds to 0.0.
+        try:
+            label = json.loads(line, parse_float=Decimal)["notes"]["label"]
+        except InvalidOperation:
+            label = None
+    guidance = "Check the source and rebuild the manifest with 0 for machine and 1 for human."
+    if type(label) not in (int, Decimal) or label not in (0, 1):
+        raise ValueError(f"manifest line {lineno}: invalid MAGE label. {guidance}")
+
+    status = entry.get("ai_status")
+    # Check both sets independently. A status in both cannot be consistent
+    # with either source label, even though the scorer checks positives first.
+    machine = status in ("ai_generated", "ai_generated_from_outline", "ai_edited") or status in positive
+    human = status in ("pre_ai_human", "human") or status in negative
+    if (label == 1 and machine) or (label == 0 and human):
+        raise ValueError(
+            f"manifest line {lineno}: MAGE label conflicts with ai_status or its class. {guidance}"
+        )
+
+
+def _load_manifest(
+    manifest_path: Path | bytes, *,
+    positive_statuses: Collection[str] = DEFAULT_POSITIVE_STATUSES,
+    negative_statuses: Collection[str] = DEFAULT_NEGATIVE_STATUSES,
+) -> list[dict[str, Any]]:
+    """Read a JSONL path or its exact checkpoint snapshot, checking every row."""
+    data = manifest_path if isinstance(manifest_path, bytes) else manifest_path.read_bytes()
     entries: list[dict[str, Any]] = []
-    with manifest_path.open(encoding="utf-8") as f:
-        for i, line in enumerate(f, 1):
-            stripped = line.strip()
-            if not stripped:
+    # bytes.splitlines handles CR, CRLF and LF like the original text reader.
+    # Split one LF-delimited chunk at a time to avoid a second full row list.
+    rows = (row for chunk in io.BytesIO(data) for row in chunk.splitlines())
+    for lineno, raw in enumerate(rows, 1):
+        try:
+            line = decode_manifest_bytes(raw).strip()
+            if not line:
                 continue
-            try:
-                entries.append(json.loads(stripped))
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"manifest line {i}: malformed JSON: {exc}"
-                ) from exc
+            entry = parse_manifest_row(line)
+        except ManifestParseError:
+            raise ValueError(f"manifest line {lineno}: malformed JSON or invalid UTF-8") from None
+        if not isinstance(entry, dict):
+            raise ValueError(f"manifest line {lineno}: expected a JSON object")
+        if isinstance(entry.get("ai_status"), (dict, list)):
+            raise ValueError(f"manifest line {lineno}: invalid ai_status")
+        _check_mage_label(entry, line, lineno, positive_statuses, negative_statuses)
+        entries.append(entry)
     return entries
 
 
@@ -535,8 +590,12 @@ def calibrate(
             "no negative class for the FPR-target computation)."
         )
 
-    entries = _load_manifest(manifest_path)
-    manifest_sha256 = _sha256_bytes(manifest_path.read_bytes())
+    manifest_bytes = manifest_path.read_bytes()
+    entries = _load_manifest(
+        manifest_bytes, positive_statuses=positive_statuses, negative_statuses=negative_statuses,
+    )
+    manifest_sha256 = _sha256_bytes(manifest_bytes)
+    del manifest_bytes
 
     if max_entries is not None and len(entries) > max_entries:
         rng = random.Random(max_entries_seed)
@@ -795,6 +854,46 @@ def compose_envelope(
     )
 
 
+def _replay_options(results: dict[str, Any]) -> list[str]:
+    """Recover the CLI settings for the scores that actually set the cutoffs."""
+    version = results.get("score_version")
+    if version == "mixed":
+        raise ValueError("texts scored with different score versions")
+    if version == bin_audit.SCORE_VERSION_V1:
+        mode = "v1"
+    elif version == bin_audit.SCORE_VERSION_V2:
+        mode = "v2"
+    else:
+        raise ValueError("unknown score version")
+    rows = results.get("per_entry_scores") or []
+    if not rows or len(rows) != results.get("n_entries_scored") or any(
+        row.get("score_version") != version for row in rows
+    ):
+        raise ValueError("missing or inconsistent score versions")
+
+    options = []
+    dtype = None
+    for role in ("scorer", "observer"):
+        model = results.get(role) or {}
+        identity = model.get("identifier_block") or {}
+        model_id = model.get("model_id")
+        if not model_id or model_id != identity.get("id") or "revision" not in identity:
+            raise ValueError(f"incomplete or inconsistent {role} identity")
+        for flag, value in ((role, model_id), (f"{role}-revision", identity["revision"])):
+            if value is None:
+                continue
+            if not isinstance(value, str) or not value.strip() or not value.isprintable() or "```" in value:
+                raise ValueError(f"cannot render --{flag} safely")
+            options.append(f"--{flag}={value}")
+        requested = identity.get("dtype_requested")
+        if requested not in VALID_DTYPES or (
+            dtype is not None and requested != dtype
+        ):
+            raise ValueError("missing or inconsistent requested precision")
+        dtype = requested
+    return [*options, f"--surprisal-dtype={dtype}", f"--score-version={mode}"]
+
+
 def render_markdown(envelope: dict[str, Any]) -> str:
     results = envelope["results"]
 
@@ -835,8 +934,8 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     lines.append(f"- **Target TPR (operator-chosen):** {derived.get('target_tpr')}")
     low = derived.get("low")
     high = derived.get("high")
-    lines.append(f"- **Threshold-low** (score below → ai_likely): {f'{low:.4f}' if low is not None else '(unavailable)'}")
-    lines.append(f"- **Threshold-high** (score above → human_likely): {f'{high:.4f}' if high is not None else '(unavailable)'}")
+    lines.append(f"- **Threshold-low** (score below → ai_likely): {low if low is not None else '(unavailable)'}")
+    lines.append(f"- **Threshold-high** (score above → human_likely): {high if high is not None else '(unavailable)'}")
     tpr = derived.get("tpr_at_low")
     fpr = derived.get("fpr_at_low")
     above = derived.get("negatives_above_high")
@@ -853,60 +952,45 @@ def render_markdown(envelope: dict[str, Any]) -> str:
     # language so the markdown can't be skimmed and used as a
     # recommendation when the gates said the calibration isn't
     # defensible.
-    gates_for_replay = results.get("gates", {}) or {}
-    all_gates_pass = all(gates_for_replay.values()) if gates_for_replay else False
-    non_degenerate = (
-        low is not None and high is not None and low < high
-    )
-    can_recommend = (
-        all_gates_pass and non_degenerate
-        and results.get("score_version") != "mixed"
-    )
-
+    gates = results.get("gates") or {}
+    required = {"polarity_correct", "sufficient_positives", "sufficient_negatives", "auc_sufficient"}
+    # _evaluate_gates emits Python bools. Treat missing or mistyped evidence as a failed gate.
+    reasons = sorted(name for name in required.union(gates) if gates.get(name) is not True)
     if low is not None and high is not None:
-        if can_recommend:
+        if not (math.isfinite(low) and math.isfinite(high) and low < high):
+            reasons.append("degenerate threshold layout (need finite low < high)")
+        try:
+            options = _replay_options(results)
+        except ValueError as exc:
+            reasons.append(str(exc))
+        if not reasons:
             lines.append("**To use these thresholds in subsequent audits:**")
             lines.append("")
-            lines.append("```")
-            lines.append(f"python3 binoculars_audit.py TARGET.txt \\")
-            lines.append(f"    --scorer {(results['scorer'] or {}).get('model_id')} \\")
-            lines.append(f"    --observer {(results['observer'] or {}).get('model_id')} \\")
-            lines.append(f"    --threshold-low {low:.4f} \\")
-            lines.append(f"    --threshold-high {high:.4f}")
-            lines.append("```")
-        else:
-            # Provisional / inspection-only block.
-            failed_gates = [
-                name for name, ok in gates_for_replay.items() if not ok
-            ]
-            reasons = list(failed_gates)
-            mixed = results.get("score_version") == "mixed"
-            if mixed:
-                reasons.append("texts scored with different score versions")
-            if not non_degenerate:
-                reasons.append("degenerate threshold layout (low >= high)")
-            reason = ", ".join(reasons)
-            lines.append("**Thresholds — INSPECTION ONLY (do not use):**")
-            lines.append("")
             lines.append(
-                f"The discipline gates failed ({reason}), so these "
-                f"numeric thresholds are not defensible for use in "
-                f"`binoculars_audit.py`. The values below are surfaced "
-                f"for inspection only:"
+                "Run in a POSIX shell. Unpinned models and automatic precision "
+                "still depend on the environment."
             )
             lines.append("")
+            lines.append("```")
+            # '--name=value' also preserves values that begin with a dash.
+            parts = [*options, f"--threshold-low={low}", f"--threshold-high={high}"]
+            lines.append(" \\\n    ".join([
+                "python3 binoculars_audit.py TARGET.txt", *map(shlex.quote, parts),
+            ]))
+            lines.append("```")
+        else:
+            lines.append("**Thresholds — INSPECTION ONLY (do not use):**")
+            lines.append("")
+            lines.append("Replay withheld because of " + ", ".join(reasons) + ".")
+            lines.append("")
             lines.append("```text")
-            lines.append(f"# threshold-low  = {low:.4f}")
-            lines.append(f"# threshold-high = {high:.4f}")
-            lines.append("# DO NOT pass these to binoculars_audit.py;")
-            lines.append("# the calibration corpus is too small / too noisy /")
-            lines.append("# polarity-inverted / overlapping-distribution to")
-            lines.append("# support a defensible operating point.")
+            lines.append(f"# threshold-low  = {low}")
+            lines.append(f"# threshold-high = {high}")
+            lines.append("# DO NOT pass these to binoculars_audit.py.")
             lines.append("```")
         lines.append("")
 
     # Gate verdicts.
-    gates = results.get("gates", {}) or {}
     lines.append("## Discipline gates")
     lines.append("")
     for name, ok in gates.items():
@@ -953,7 +1037,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--observer", default=bin_audit.DEFAULT_OBSERVER)
     parser.add_argument("--scorer-revision", default=None)
     parser.add_argument("--observer-revision", default=None)
-    parser.add_argument("--surprisal-dtype", choices=("auto", "fp32", "fp16", "bf16"), default="auto")
+    parser.add_argument("--surprisal-dtype", choices=VALID_DTYPES, default="auto")
     parser.add_argument("--positive-statuses", default=",".join(DEFAULT_POSITIVE_STATUSES))
     parser.add_argument("--negative-statuses", default=",".join(DEFAULT_NEGATIVE_STATUSES))
     parser.add_argument("--score-version", choices=("auto", "v1", "v2"), default="auto")

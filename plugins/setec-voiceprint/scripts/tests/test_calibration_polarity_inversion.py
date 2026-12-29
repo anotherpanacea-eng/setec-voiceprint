@@ -2,13 +2,9 @@
 """Regression tests for the polarity-inversion refusal gate
 (``calibrate_thresholds.py``, v1.59.0+).
 
-The framework's README documents the load-bearing empirical
-finding: every Tier 1 signal flipped polarity between the EditLens
-val split (2026-05-10) and MAGE (2026-05-11). Calibration thresholds
-derived from a single corpus do not generalize. The polarity-
-inversion gate enforces that finding at code level: when a
-corpus's ``direction_aware_auc`` falls below the chance line, the
-harness refuses to publish a threshold entry.
+The gate refuses a threshold when the corpus disagrees with the
+declared direction. Check class labels before attributing that
+disagreement to differences between populations.
 
 These tests pin:
 
@@ -47,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import tempfile
 import sys
 from pathlib import Path
 from unittest import mock
@@ -64,7 +61,7 @@ import calibrate_thresholds as ct  # type: ignore
 # ---------- Helpers ----------
 
 
-def _fake_entries(n_pos: int = 10, n_neg: int = 10) -> list[dict]:
+def _fake_entries(tmp_path: Path, n_pos: int = 10, n_neg: int = 10) -> list[dict]:
     """Minimal manifest-shape entries the scoring path consumes."""
     entries: list[dict] = []
     for i in range(n_pos):
@@ -79,6 +76,10 @@ def _fake_entries(n_pos: int = 10, n_neg: int = 10) -> list[dict]:
             "ai_status": "pre_ai_human",
             "use": ["validation"], "split": "test",
         })
+    fixture = tmp_path / "input.txt"
+    fixture.write_bytes(b"synthetic")
+    for i, entry in enumerate(entries, 1):
+        entry.update(_resolved_path=str(fixture), _lineno=i)
     return entries
 
 
@@ -113,12 +114,11 @@ def _stub_pipeline(*, ranking: dict):
     """Stack the manifest / scoring / sweep / ranking mocks the
     ``derive_threshold`` happy path needs. Yields nothing; tests
     just ``with _stub_pipeline(ranking=...):``."""
-    with mock.patch.object(
+    with tempfile.TemporaryDirectory() as folder, mock.patch.object(
         ct, "_manifest_content_hash", return_value="sha256:test",
     ), mock.patch.object(
-        ct, "validate_manifest", return_value={"n_errors": 0},
-    ), mock.patch.object(
-        ct, "load_manifest_entries", return_value=_fake_entries(),
+        ct, "read_validated_manifest",
+        return_value=({"n_errors": 0}, "sha256:test", _fake_entries(Path(folder))),
     ), mock.patch.object(
         ct, "_entry_uses",
         side_effect=lambda e, t: t in e["use"],
@@ -213,6 +213,7 @@ class TestPolarityGateInverted:
         assert "burstiness_B" in msg
         assert "0.2500" in msg  # the DA-AUC value
         assert "--allow-polarity-inversion" in msg
+        assert "source labels" in msg.lower()
 
     def test_refusal_is_a_systemexit_subclass(self):
         """PolarityInversionRefusal subclasses SystemExit so the

@@ -99,12 +99,17 @@ def fallback_average_precision(labels: Sequence[int], scores: Sequence[float]) -
     if n_pos == 0:
         return None
     pairs = sorted(zip(scores, labels), key=lambda x: x[0], reverse=True)
-    hits = 0
+    # A threshold admits a whole score block at once. Each positive in
+    # that block contributes the same precision, regardless of input order.
+    hits = block_hits = 0
     precision_sum = 0.0
-    for rank, (_score, label) in enumerate(pairs, start=1):
+    for rank, (score, label) in enumerate(pairs, start=1):
         if label == 1:
             hits += 1
-            precision_sum += hits / rank
+            block_hits += 1
+        if rank == len(pairs) or pairs[rank][0] != score:
+            precision_sum += block_hits * (hits / rank)
+            block_hits = 0
     return precision_sum / n_pos
 
 

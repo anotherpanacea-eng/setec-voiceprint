@@ -13,6 +13,7 @@ role (``specs/cbk-3-explicit-baseline-eligibility.md``).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections import Counter
@@ -360,6 +361,8 @@ def validate_entry(
     manifest_path: Path,
     seen_ids: set[str],
     seen_paths: dict[Path, str],
+    *,
+    _rows: list[dict[str, Any]] | None = None,
 ) -> list[Issue]:
     """Per-entry schema and integrity checks. Cross-entry checks
     (duplicates, file existence) use the ``seen_*`` accumulators."""
@@ -415,6 +418,10 @@ def validate_entry(
                 "files, not directories or other path types.",
             ))
         else:
+            if _rows is not None:
+                # Retain the exact resolution checked here, without adding
+                # loader metadata to the schema/tripwire checks below.
+                _rows.append({**entry, "_resolved_path": str(resolved), "_lineno": lineno})
             previous = seen_paths.get(resolved)
             if previous is not None and previous != entry_id:
                 issues.append(Issue(
@@ -433,6 +440,39 @@ def validate_entry(
             f"Unknown ai_status '{ai_status}'. "
             f"Known values: {', '.join(sorted(ALLOWED_AI_STATUS))}.",
         ))
+
+    # The old MAGE converter inverted the source classes. Check the
+    # authors' convention independently of the importer, even for rows
+    # subsequently excluded from a score. Missing provenance stays unknown.
+    # https://github.com/yafuly/MAGE/blob/6d11f851184b9f04166f952ddc1f47727f36710f/README.md
+    source = entry.get("source")
+    notes = entry.get("notes")
+    if (
+        isinstance(source, str) and source.strip().lower() == "mage"
+        and isinstance(notes, dict) and "label" in notes
+    ):
+        label = notes["label"]
+        if isinstance(label, str):
+            label = label.strip()
+            label = int(label) if label in ("0", "1") else None
+        if isinstance(label, bool) or label not in (0, 1):
+            issues.append(Issue(
+                "error", lineno, entry_id, "notes.label",
+                "Invalid MAGE label. Check the source and rebuild the "
+                "manifest with 0 for machine and 1 for human.",
+            ))
+        elif (
+            (label == 0 and ai_status == "pre_ai_human")
+            or (label == 1 and ai_status in (
+                "ai_generated", "ai_generated_from_outline", "ai_edited",
+            ))
+        ):
+            issues.append(Issue(
+                "error", lineno, entry_id, "notes.label",
+                "MAGE label conflicts with ai_status. Check the source and "
+                "rebuild the manifest with 0 for machine and 1 for human.",
+            ))
+
     register = entry.get("register")
     if isinstance(register, str) and register in RETIRED_REGISTERS:
         issues.append(Issue(
@@ -865,7 +905,31 @@ def validate_manifest(manifest_path: str | Path, *, progress_every: int = 0,
     structured ``issues`` list (errors and warnings together) plus a
     summary of entries by register, ai_status, split, use, and privacy.
     """
+    report, _, _ = _scan_manifest(
+        manifest_path, progress_every=progress_every,
+        progress_stream=progress_stream, collect=False,
+    )
+    return report
+
+
+def read_validated_manifest(
+    manifest_path: str | Path,
+) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
+    """Return the report, file digest and resolved rows from one read.
+
+    No digest or rows escape a failed validation. Only callers that need
+    to consume the actual rows pay to retain them. Do not serialize this
+    tuple as a validation report: the rows include local input metadata.
+    """
+    return _scan_manifest(manifest_path, collect=True)
+
+
+def _scan_manifest(
+    manifest_path: str | Path, *, collect: bool,
+    progress_every: int = 0, progress_stream: TextIO | None = None,
+) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
     _validate_progress_options(progress_every, progress_stream)
+    rows: list[dict[str, Any]] = []
     started_at = time.monotonic()
     path = Path(manifest_path)
     issues: list[Issue] = []
@@ -894,7 +958,9 @@ def validate_manifest(manifest_path: str | Path, *, progress_every: int = 0,
     tripwires_seen: set[str] = set()
     rows_processed = 0
 
-    def _early_bail_out(message: str) -> dict[str, Any]:
+    def _early_bail_out(
+        message: str,
+    ) -> tuple[dict[str, Any], None, list[dict[str, Any]]]:
         # Honor the unconditional completion heartbeat even on an early bail-out: emit a
         # phase=complete record (no rows scanned, one error) before returning when progress is on.
         if progress_every:
@@ -916,7 +982,7 @@ def validate_manifest(manifest_path: str | Path, *, progress_every: int = 0,
                 "message": message,
             }],
             "summary": {},
-        }
+        }, None, []
 
     if not path.exists():
         return _early_bail_out(f"Manifest file '{path}' does not exist.")
@@ -944,6 +1010,9 @@ def validate_manifest(manifest_path: str | Path, *, progress_every: int = 0,
             "character."
         )
 
+    # Release both full buffers before collecting the parsed records.
+    digest = "sha256:" + hashlib.sha256(raw_bytes).hexdigest() if collect else None
+    del raw_bytes, text
     for lineno, line in data_lines:
         # A progress row is one nonblank, noncomment JSONL candidate, whether it proves to be a
         # valid object, malformed JSON, or another JSON type. This keeps cadence tied to actual
@@ -975,7 +1044,10 @@ def validate_manifest(manifest_path: str | Path, *, progress_every: int = 0,
 
         n_entries += 1
         issues.extend(
-            validate_entry(entry, lineno, path, seen_ids, seen_paths)
+            validate_entry(
+                entry, lineno, path, seen_ids, seen_paths,
+                _rows=rows if collect else None,
+            )
         )
 
         # Issue #6 schema-migration tripwire. One trigger per category
@@ -1169,7 +1241,7 @@ def validate_manifest(manifest_path: str | Path, *, progress_every: int = 0,
                        entries=n_entries, n_errors=n_errors, n_warnings=n_warnings,
                        started_at=started_at)
 
-    return {
+    report = {
         "task_surface": _VALIDATION_SURFACE,
         "manifest_path": str(path),
         "n_entries": n_entries,
@@ -1192,3 +1264,6 @@ def validate_manifest(manifest_path: str | Path, *, progress_every: int = 0,
             "by_register_match": dict(by_register_match),
         },
     }
+    if not collect or n_errors:
+        return report, None, []
+    return report, digest, rows

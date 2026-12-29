@@ -7,8 +7,8 @@ threshold sweep + provenance writer.
 Reads a labeled manifest, runs SETEC's variance audit on each
 entry, extracts the named per-signal score array via the harness's
 `collect_signal_records` helper, sweeps thresholds at the requested
-FPR target, and writes a provenance entry to
-`scripts/calibration/thresholds_calibrated.json`.
+FPR target, and writes an audit entry to an explicitly selected ledger.
+See PROVENANCE.md for safe replay and source attribution.
 
 The derived value is encoded in `scripts/setec/core/compression_thresholds.py`'s
 `COMPRESSION_HEURISTICS` registry by setting `provenance=<slug>` on
@@ -34,12 +34,10 @@ threshold itself (selection uncertainty) is roadmap.
 
 Usage:
 
-    python3 scripts/calibration/calibrate_thresholds.py \\
-        --manifest ai-prose-baselines-private/editlens/manifest_nonnative.jsonl \\
-        --use validation \\
-        --signal burstiness_B \\
-        --fpr-target 0.01 \\
-        --out scripts/calibration/thresholds_calibrated.json
+    python3 plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py \\
+        --manifest /path/to/fixture.jsonl --use validation \\
+        --signal burstiness_B --fpr-target 0.01 \\
+        --no-tier2 --no-tier3 --no-tier4 --out /path/to/fresh-audit.json
 """
 
 from __future__ import annotations
@@ -49,12 +47,16 @@ import datetime as _dt
 import hashlib
 import json
 import math
+import os
 import random
+import re
 import shlex
+import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, NamedTuple, NoReturn, Sequence
 
 # After 1.16.0, scripts live inside the plugin directory.
 # parents[4] is the repo root in dev (and the marketplace root after
@@ -64,8 +66,12 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from setec.core.manifest_core import validate_manifest  # type: ignore
-from setec.core.compression_thresholds import COMPRESSION_HEURISTICS  # type: ignore
+from setec.paths import scripts_dir
+from setec.core.manifest_core import read_validated_manifest  # type: ignore
+from setec.core.compression_thresholds import (  # type: ignore
+    COMPRESSION_HEURISTICS,
+    resolve_direction_with_slice,
+)
 
 # These scoring imports are also public aliases used by calibration callers.
 # Resolve direct attribute/from-import access to the genuine object, while
@@ -1085,7 +1091,7 @@ def _build_harness_command(
     judge: str | None = None,
     generator: str | None = None,
 ) -> str:
-    """Compose the replay command stamped into the ledger entry.
+    """Legacy display helper. Only replay.argv describes a new CLI run.
 
     Codex review (PR #53/#56, P1): the original harness_command
     omitted ``--bootstrap-engine`` and ``--bootstrap-chunk-size``,
@@ -1129,13 +1135,7 @@ def _build_harness_command(
         parts.append(f"--bootstrap-chunk-size {q(chunk_size)}")
     if engine == "torch" and device is not None:
         parts.append(f"--bootstrap-device {q(device)}")
-    # 1.99.0+: surface --comparator-class on replay commands so an
-    # operator following the ledger reproduces the same direction
-    # regime. Without this, a threshold derived with
-    # --comparator-class raid would emit a replay command that
-    # omits the flag and silently replay under the MAGE default,
-    # producing a different threshold value on the rerun. None
-    # emits nothing (pre-1.99 callers / un-routed runs unchanged).
+    # Record the selected comparator even when its direction agrees.
     if comparator_class is not None:
         parts.append(f"--comparator-class {q(comparator_class)}")
     # 1.X+: surface --judge / --generator on replay commands for the
@@ -1154,27 +1154,243 @@ def _build_harness_command(
 def _git_commit() -> str:
     try:
         out = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+            ["git", "rev-parse", "--show-prefix", "HEAD"],
             cwd=str(REPO_ROOT), capture_output=True, text=True, check=True,
         )
-        return out.stdout.strip()
-    except (subprocess.CalledProcessError, FileNotFoundError):
+        # At the top level the prefix line is empty. An exported plugin
+        # nested under a different checkout must not claim its parent's HEAD.
+        if re.fullmatch(r"\n[a-f0-9]{40}\n?", out.stdout):
+            return out.stdout.strip()
+        return "unknown"
+    except (subprocess.CalledProcessError, OSError, ValueError):
         return "unknown"
 
 
 def _load_fetch_record(manifest_path: Path) -> dict[str, Any]:
-    """Walk up from the manifest looking for a `.fetch_record.json`
-    that fetch_pangram_editlens.py wrote."""
-    cur = manifest_path.resolve().parent
-    while cur != cur.parent:
-        record = cur / ".fetch_record.json"
-        if record.is_file():
-            try:
-                return json.loads(record.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                return {}
-        cur = cur.parent
-    return {}
+    """Read only a local sidecar. Filename or ancestry cannot establish provenance."""
+    record = manifest_path.resolve().with_name(".fetch_record.json")
+    try:
+        if not record.is_file() or record.is_symlink():
+            return {}
+        value = json.loads(record.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _attribution(manifest: Path, digest: str | None) -> dict[str, str]:
+    """Bound public source declarations only. Never copy arbitrary sidecar strings."""
+    unknown = dict(name="unknown", source="unknown", revision="unknown", license="unknown")
+    if not digest:
+        return unknown
+    record = _load_fetch_record(manifest)
+    if record.get("manifest_sha256") != digest:
+        return unknown
+    repo, rev = record.get("repo_id"), record.get("revision")
+    if repo not in ("yaful/MAGE", "liamdugan/raid", "pangram/editlens_iclr"):
+        return unknown
+    if not isinstance(rev, str) or not re.fullmatch(r"[a-fA-F0-9]{40}", rev):
+        return unknown
+    declared = record.get("license")
+    allowed = (("cc-by-nc-sa-4.0",) if repo == "pangram/editlens_iclr"
+               else ("mit", "apache-2.0"))
+    return {
+        "name": repo, "source": f"huggingface://{repo}", "revision": rev,
+        "license": (declared if isinstance(declared, str) and declared.lower() in allowed
+                    else "unknown"),
+        "binding": "local declaration with matching manifest SHA-256",
+    }
+
+
+def _pairs_fingerprint(pairs: Sequence[tuple[int, float]]) -> str:
+    """Bind the ordered inputs to the seeded bootstrap, including score ties."""
+    digest = hashlib.sha256()
+    pack = struct.Struct(">Bd").pack
+    for label, score in pairs:
+        digest.update(pack(int(label), float(score)))
+    return "sha256:" + digest.hexdigest()
+
+
+def _settings_fingerprint(args: argparse.Namespace, slots: Sequence[str]) -> str:
+    """Bind public settings and slot names. Never hash withheld values here."""
+    fields = (
+        "signal", "use", *_ROUTING_AXES, "tier2", "tier3", "tier4",
+        "embedding_model", "embedding_revision", "embedding_device", "embedding_dtype",
+        "surprisal_model", "surprisal_revision", "surprisal_dtype", "surprisal_batch_size",
+        "max_entries", "max_entries_seed", "fpr_target", "bootstrap_seed",
+        "bootstrap_resamples", "bootstrap_confidence", "bootstrap_engine",
+        "allow_polarity_inversion", "polarity_inversion_margin",
+    )
+    settings = {
+        key: {"input": key} if key in slots else getattr(args, key, None)
+        for key in fields
+    }
+    if settings["max_entries"] is not None and settings["max_entries_seed"] is None:
+        settings["max_entries_seed"] = settings["bootstrap_seed"] or 42
+    payload = json.dumps(settings, sort_keys=True, default=str).encode()
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def _public_id(value: str | None) -> str | None:
+    # Slugs, use and routing names are public identifiers. Require a separate
+    # input for paths, free text, URLs, key-like strings and other values.
+    if value is None:
+        return None
+    if (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}", value)
+            and not value.lower().startswith(("hf_", "ghp_", "github_pat_", "sk-"))):
+        return value
+    return "<operator-input>"
+
+
+def _replay(
+    args: argparse.Namespace, entry: dict[str, Any], meta: dict[str, Any],
+    *, origin: str, n_pairs: int, pair_hash: str | None, seed: int | None,
+) -> tuple[dict[str, Any], str]:
+    """Build an argv template, never a shell command or a copy of sys.argv."""
+    cal = entry["calibration"]
+    standalone = origin in ("fresh", "cache")
+    scope = ("subsample" if meta.get("sub_sample") else "standalone") if standalone else origin
+    argv: list[Any] = []
+    derivation: list[Any] = []
+
+    def option(name: str, value: Any, *, private: bool = False) -> None:
+        if value is not None:
+            argv.extend(["--" + name.replace("_", "-"),
+                         {"input": name} if private else str(value)])
+            if (name in (*_ROUTING_AXES, "signal", "fpr_target", "polarity_inversion_margin")
+                    or name.startswith("bootstrap_")):
+                derivation.extend(argv[-2:])
+
+    argv.extend(["--manifest", {"input": "manifest"}, "--out", {"input": "fresh_output"}])
+    option("signal", args.signal)
+    option("use", args.use, private=_public_id(args.use) != args.use)
+    option("slug", entry["slug"])
+    option("fpr_target", args.fpr_target)
+    for tier in ("tier2", "tier3", "tier4"):
+        argv.append(("--" if getattr(args, tier, False) else "--no-") + tier)
+    for axis in _ROUTING_AXES:
+        value = getattr(args, axis, None)
+        option(axis, value, private=_public_id(value) != value)
+    models = {}
+    for name in (("embedding", "surprisal") if standalone else ()):
+        # Only known public aliases and pinned commit IDs are inline. Do not
+        # copy model paths, private repositories or authentication parameters.
+        model = getattr(args, name + "_model", None)
+        aliases: dict[str, str] = {}
+        enabled = bool(getattr(args, "tier3" if name == "embedding" else "tier4", False))
+        default = None
+        if model is not None or enabled:
+            if name == "embedding":
+                from setec.core.embedding_backend import MODEL_ALIASES as aliases
+                default = "legacy MiniLM with TF-IDF fallback"
+            else:
+                from setec.core.surprisal_backend import DEFAULT_MODEL, MODEL_ALIASES as aliases
+                default = aliases[DEFAULT_MODEL]
+        if enabled:
+            # This names the selected configuration, not evidence that a
+            # backend loaded or that a remote model revision was pinned.
+            models[name] = (default if model is None else
+                            aliases.get(model, model if model in aliases.values() else "<operator-input>"))
+        revision = getattr(args, name + "_revision", None)
+        option(name + "_model", model, private=model not in aliases and model not in aliases.values())
+        option(name + "_revision", revision,
+               private=not re.fullmatch(r"[a-fA-F0-9]{40}", revision or ""))
+        option(name + "_dtype", getattr(args, name + "_dtype", "auto"))
+    device = getattr(args, "embedding_device", None)
+    option("embedding_device", device,
+           private=not re.fullmatch(r"(?:cpu|cuda|mps|auto)(?::\d+)?", device or ""))
+    option("surprisal_batch_size", getattr(args, "surprisal_batch_size", 8))
+    option("max_entries", getattr(args, "max_entries", None))
+    sample_seed = getattr(args, "max_entries_seed", None)
+    if sample_seed is None and getattr(args, "max_entries", None) is not None:
+        sample_seed = (meta.get("sub_sample") or {}).get("seed", args.bootstrap_seed or 42)
+    option("max_entries_seed", sample_seed)
+    for field in ("bootstrap_seed", "bootstrap_resamples", "bootstrap_confidence",
+                  "bootstrap_engine", "bootstrap_chunk_size", "bootstrap_device"):
+        option(field, cal.get(field))
+    option("polarity_inversion_margin", getattr(
+        args, "polarity_inversion_margin", DEFAULT_POLARITY_INVERSION_MARGIN,
+    ))
+    if getattr(args, "allow_polarity_inversion", False):
+        argv.append("--allow-polarity-inversion")
+        derivation.append("--allow-polarity-inversion")
+    if getattr(args, "records_cache", None):
+        # Do not replay a refresh, overwrite an input, or silently enable
+        # model scoring when a previously complete cache becomes unavailable.
+        argv.extend(["--records-cache", {"input": "records_cache"}, "--require-cache-hit"])
+    option("expect_manifest_sha256", meta.get("manifest_sha256") if standalone else None)
+    slots = sorted({
+        item["input"] for item in argv if isinstance(item, dict)
+        and item["input"] not in ("manifest", "fresh_output", "records_cache")
+    }) if standalone else []
+    # A ledger cannot authenticate its own private inputs. Compare them
+    # with an independent local record before running any scoring tier.
+    if slots:
+        option("expect_local_inputs", True, private=True)
+    settings_hash = _settings_fingerprint(args, slots) if standalone else None
+    option("expect_settings_sha256", settings_hash)
+    option("expect_pairs_sha256", pair_hash)
+    replay = {
+        "settings_sha256": settings_hash, "local_input_names": slots,
+        "redacted_routing": [axis for axis in _ROUTING_AXES if entry[axis] == "<operator-input>"],
+        "version": 1, "scope": scope, "origin": origin,
+        "entrypoint": "plugins/setec-voiceprint/scripts/calibration/calibrate_thresholds.py",
+        "argv": argv if standalone else None,
+        "n_pairs": n_pairs, "pairs_sha256": pair_hash,
+        "seed_used": seed, "python": sys.version.split()[0],
+        "libraries": {
+            name: str(sys.modules[name].__version__) for name in ("numpy", "torch")
+            if name in sys.modules and hasattr(sys.modules[name], "__version__")
+        },
+    }
+    if meta.get("input_verification") == _UNVERIFIED_LEGACY:
+        replay["input_verification"] = _UNVERIFIED_LEGACY
+    if standalone:
+        def dtype(key: str) -> str | None:
+            value = meta.get(key)
+            return value if value in ("fp16", "fp32", "bf16") else None
+
+        batch = meta.get("surprisal_batch_size")
+
+        def requested(name: str) -> str | None:
+            key = name + "_dtype_requested"
+            return "auto" if meta.get(key) == "auto" else dtype(key)
+
+        replay.update(
+            selected_models=models,
+            score_request={
+                # Separate the cached scoring configuration from the
+                # current argv. Never fill a legacy gap from a cache hit.
+                "surprisal_batch_size": batch if args.tier4 and type(batch) is int and batch > 0 else None,
+                "surprisal_dtype": requested("surprisal") if args.tier4 else None,
+                "embedding_dtype": requested("embedding") if args.tier3 and args.embedding_model else None,
+            },
+            calibrator_sha256=_manifest_content_hash(
+                scripts_dir() / "calibration" / "calibrate_thresholds.py",
+            ),
+            manifest_sha256=meta.get("manifest_sha256"),
+            corpus_text_fingerprint=meta.get("corpus_text_fingerprint"),
+            n_entries_scored=(meta.get("n_entries_scored")
+                              if type(meta.get("n_entries_scored")) is int else None),
+            n_entries_full=(meta.get("n_entries_full")
+                            if type(meta.get("n_entries_full")) is int else None),
+            scorer_version=meta.get("scorer_version"),
+            embedding_dtype_resolved=dtype("embedding_dtype_resolved"),
+            surprisal_dtype_resolved=dtype("surprisal_dtype_resolved"),
+            cache_refresh_requested=bool(args.refresh_cache),
+            cache_flush_every=args.records_cache_flush_every,
+            operator_notes_supplied=args.notes is not None,
+            requested_chunk_size=args.bootstrap_chunk_size,
+        )
+    # Keep the compact legacy rendering for the default loop implementation.
+    # The canonical argv above always pins the engine, including the default.
+    display = [f"<{x['input']}>" if isinstance(x, dict) else x
+               for x in (argv if standalone else derivation)]
+    if cal["bootstrap_engine"] == "loop":
+        index = display.index("--bootstrap-engine")
+        del display[index:index + 2]
+    summary = "# Display only " if standalone else "# Records only. No standalone replay. "
+    return replay, summary + shlex.join(display)
 
 
 def _stratified_subsample(
@@ -1218,19 +1434,39 @@ def _stratified_subsample(
     return sampled, n_pos_target, n_neg_target
 
 
-def _manifest_content_hash(manifest_path: Path) -> str:
-    """SHA-256 of the manifest file content. Used as the cache
-    invalidation key — if the user edits the manifest, the cache
-    invalidates."""
+def _sample_entries(
+    entries: list[dict[str, Any]], args: argparse.Namespace,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Scoring and replay must fingerprint exactly the same selected rows."""
+    cap = getattr(args, "max_entries", None)
+    if cap is None or not 0 < cap < len(entries):
+        return entries, None
+    seed = getattr(args, "max_entries_seed", None)
+    if seed is None:
+        seed = getattr(args, "bootstrap_seed", 42) or 42
+    sampled, _, _ = _stratified_subsample(entries, cap=int(cap), seed=int(seed))
+    return sampled, {
+        "applied": True, "cap": int(cap), "n_used": len(sampled), "n_full": len(entries),
+        "fraction": round(len(sampled) / len(entries), 4), "seed": int(seed),
+    }
+
+
+def _file_sha256(path: str | Path) -> str:
     h = hashlib.sha256()
-    with manifest_path.open("rb") as f:
+    with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(64 * 1024), b""):
             h.update(chunk)
-    return f"sha256:{h.hexdigest()}"
+    return h.hexdigest()
+
+
+def _manifest_content_hash(manifest_path: Path) -> str:
+    """Preserve the existing prefixed manifest digest used for cache identity."""
+    return "sha256:" + _file_sha256(manifest_path)
 
 
 def _corpus_text_fingerprint(
     entries: Sequence[dict[str, Any]],
+    *, capture: dict[str, str] | None = None,
 ) -> str:
     """SHA-256 over a canonical (resolved_path, text_sha256) listing.
 
@@ -1253,15 +1489,18 @@ def _corpus_text_fingerprint(
     for entry in entries:
         resolved = entry.get("_resolved_path") or ""
         if not resolved:
+            if capture is not None:
+                _input_unreadable("text path")
             rows.append((str(entry.get("id") or ""), "no-resolved-path"))
             continue
         try:
-            with open(resolved, "rb") as f:
-                inner = hashlib.sha256()
-                for chunk in iter(lambda: f.read(64 * 1024), b""):
-                    inner.update(chunk)
-                rows.append((str(resolved), inner.hexdigest()))
+            digest = _file_sha256(resolved)
+            rows.append((str(resolved), digest))
+            if capture is not None and capture.setdefault(str(resolved), digest) != digest:
+                _input_changed("corpus text")
         except OSError:
+            if capture is not None:
+                _input_unreadable(f"text on line {entry['_lineno']}")
             rows.append((str(resolved), "unreadable"))
     rows.sort()
     outer = hashlib.sha256()
@@ -1366,12 +1605,196 @@ def _save_score_cache(
     tmp.replace(path)
 
 
+_INPUT_SNAPSHOT = "manifest-and-text-v1"
+_UNVERIFIED_LEGACY = "unverified_legacy_cache"
+
+
+class CalibrationInputError(SystemExit):
+    """Refuse unsafe scoring inputs without turning a worker failure into a pause."""
+
+
+def _input_unreadable(subject: str) -> NoReturn:
+    raise CalibrationInputError(
+        f"Cannot read calibration {subject}. Check the source files before scoring or using a cache."
+    ) from None
+
+
+def _input_changed(subject: str) -> NoReturn:
+    raise CalibrationInputError(
+        f"Calibration {subject} changed or became unreadable. "
+        "Restore the original inputs before resuming or start with a fresh cache."
+    )
+
+
+class _ScoringInputs(NamedTuple):
+    manifest: Path
+    digest: str
+    entries: list[dict[str, Any]]
+    full_count: int
+    sample: dict[str, Any] | None
+    fingerprint: str
+    hashes: dict[str, str]
+
+    def text(self, entry: dict[str, Any]) -> str:
+        # Hash and decode the very same bytes. A later pass over paths
+        # cannot tell whether a changed file was restored during scoring.
+        name = entry["_resolved_path"]
+        try:
+            data = Path(name).read_bytes()
+        except OSError:
+            _input_changed(f"text on line {entry['_lineno']}")
+        if hashlib.sha256(data).hexdigest() != self.hashes[name]:
+            _input_changed(f"text on line {entry['_lineno']}")
+        # Match Path.read_text(encoding="utf-8", errors="ignore"),
+        # including universal newlines and a real empty string.
+        return data.decode("utf-8", errors="ignore").replace("\r\n", "\n").replace("\r", "\n")
+
+    def verify(self) -> None:
+        try:
+            if _manifest_content_hash(self.manifest) != self.digest:
+                _input_changed("manifest")
+            # Check every selected file, but hash each distinct path once.
+            # The original snapshot already holds its digest. There is no
+            # need to materialize and sort another full listing per flush.
+            for path, expected in self.hashes.items():
+                if _file_sha256(path) != expected:
+                    _input_changed("corpus text")
+        except OSError:
+            _input_changed("input")
+
+
+def _require_valid_manifest(validation: dict[str, Any]) -> None:
+    if validation["n_errors"]:
+        detail = ""
+        for issue in validation.get("issues", []):
+            if issue["field"] == "notes.label" and issue["severity"] == "error":
+                detail = f" Line {issue['lineno']}: {issue['message']}"
+                break
+        raise CalibrationInputError(
+            f"Manifest validation failed with {validation['n_errors']} "
+            f"error(s). Aborting.{detail}"
+        )
+
+
+def _manifest_rows(path: Path) -> tuple[str | None, list[dict[str, Any]]]:
+    try:
+        validation, digest, rows = read_validated_manifest(path)
+    except Exception:
+        # Unchecked loader exception text may include private source material.
+        _input_unreadable("manifest")
+    _require_valid_manifest(validation)
+    if digest is not None and len(rows) != validation.get("n_entries", len(rows)):
+        raise CalibrationInputError("Manifest validation failed to resolve every text path.")
+    return digest, rows
+
+
+def _scoring_inputs(
+    args: argparse.Namespace, *,
+    validated: tuple[str | None, list[dict[str, Any]]] | None = None,
+) -> _ScoringInputs:
+    path = Path(args.manifest)
+    digest, rows = validated if validated is not None else _manifest_rows(path)
+    if digest is None:
+        raise CalibrationInputError("Cannot verify the calibration manifest. Inspect the source file.")
+    if getattr(args, "expect_manifest_sha256", None) not in (None, digest):
+        raise CalibrationInputError("Manifest differs from the replay record.")
+    entries = [
+        e for e in rows if _entry_uses(e, args.use) and not _entry_uses(e, "exclude")
+    ]
+    if not entries:
+        raise CalibrationInputError(f"No entries with use={args.use!r} in {path}. Cannot score or verify a cache.")
+    count = len(entries)
+    entries, sample = _sample_entries(entries, args)
+    # Both the batch and resume paths use record identifiers as keys.
+    if len({_entry_id_for_record(e) for e in entries}) != len(entries):
+        raise CalibrationInputError("Selected record identifiers are ambiguous. Check the manifest.")
+    hashes: dict[str, str] = {}
+    try:
+        fingerprint = _corpus_text_fingerprint(entries, capture=hashes)
+        if _manifest_content_hash(path) != digest:
+            _input_changed("manifest")
+    except Exception:
+        raise CalibrationInputError(
+            "Cannot verify the manifest and corpus fingerprint. "
+            "Check the source files before reusing this cache."
+        ) from None
+    return _ScoringInputs(path, digest, entries, count, sample, fingerprint, hashes)
+
+
+def _check_cache_snapshot(meta: dict[str, Any], *, historical: bool) -> None:
+    if meta.get("input_snapshot") == _INPUT_SNAPSHOT:
+        return
+    if "input_snapshot" in meta:
+        raise CalibrationInputError("Unknown calibration input snapshot. Use a fresh cache path.")
+    if not historical:
+        raise CalibrationInputError(
+            "Cannot verify the inputs used to score this legacy cache. Use a fresh cache "
+            "path. To inspect a complete cache, use --require-cache-hit with the "
+            "standalone calibrate_thresholds.py command."
+        )
+    sys.stderr.write(
+        "WARNING: unverified legacy cache. The input hashes may have been computed "
+        "after scoring. Treat this result as historical only.\n"
+    )
+
+
+class CalibrationRoutingError(SystemExit):
+    """Invalid calibration configuration, independent of empirical polarity."""
+
+
+_ROUTING_AXES = ("comparator_class", "judge", "generator")
+
+
+def require_matching_routing(
+    args: argparse.Namespace, meta: dict[str, Any] | None,
+) -> None:
+    """Missing keys identify legacy defaults only. Never infer a non-default axis."""
+    if meta is None:
+        meta = {}
+    if not isinstance(meta, dict):
+        raise CalibrationRoutingError("Invalid calibration routing metadata.")
+    for axis in _ROUTING_AXES:
+        if meta.get(axis) != getattr(args, axis, None):
+            raise CalibrationRoutingError(
+                f"Calibration routing mismatch for {axis}. Use matching records "
+                "or score into a fresh cache."
+            )
+
+
+def calibration_direction(signal: str, args: argparse.Namespace) -> str:
+    """Check the same lookup used by scoring before any sweep or resume.
+
+    A variance lookup is not evidence for changing a calibration sign.
+    Never silently activate a historical override or ignore a conflicting one.
+    """
+    spec = COMPRESSION_HEURISTICS[signal]
+    routed = resolve_direction_with_slice(
+        spec, **{axis: getattr(args, axis, None) for axis in _ROUTING_AXES},
+    )
+    if routed != spec.direction:
+        raise CalibrationRoutingError(
+            f"Calibration direction conflict for {signal}: comparator/slice "
+            f"selects {routed}, registry default is {spec.direction}. "
+            "This configuration is unsupported for calibration. "
+            "--allow-polarity-inversion cannot override a routing conflict."
+        )
+    return routed
+
+
+def _check_scoring_signal(args: argparse.Namespace) -> None:
+    # Generic raw-score and shard callers can omit a target signal.
+    signal = getattr(args, "signal", None)
+    if isinstance(signal, str) and signal in COMPRESSION_HEURISTICS:
+        calibration_direction(signal, args)
+
+
 def score_corpus(
     args: argparse.Namespace,
     *,
     partial_cache_path: Path | None = None,
     flush_every: int = 100,
     refresh: bool = False,
+    _inputs: _ScoringInputs | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Score every (filtered, optionally sub-sampled) manifest entry.
 
@@ -1404,49 +1827,13 @@ def score_corpus(
         here through the cache to the provenance entry).
       - ``scored_at`` — ISO timestamp.
     """
+    _check_scoring_signal(args)
     _bind_runtime_dependencies()
-    manifest_path = Path(args.manifest)
-    validation = validate_manifest(str(manifest_path))
-    if validation["n_errors"] > 0:
-        raise SystemExit(
-            f"Manifest validation failed with {validation['n_errors']} "
-            f"error(s). Aborting."
-        )
-
-    entries = [
-        e for e in load_manifest_entries(manifest_path)
-        if _entry_uses(e, args.use) and not _entry_uses(e, "exclude")
-    ]
-    if not entries:
-        raise SystemExit(
-            f"No entries with use={args.use!r} in {manifest_path}."
-        )
-
-    full_entry_count = len(entries)
-    sub_sample_meta: dict[str, Any] | None = None
-    max_entries = getattr(args, "max_entries", None)
-    if max_entries is not None and max_entries > 0 and max_entries < full_entry_count:
-        rng_seed = getattr(args, "max_entries_seed", None)
-        if rng_seed is None:
-            rng_seed = getattr(args, "bootstrap_seed", 42) or 42
-        rng_seed = int(rng_seed)
-        sampled, n_pos, n_neg = _stratified_subsample(
-            entries, cap=int(max_entries), seed=rng_seed,
-        )
-        sys.stdout.write(
-            f"Sub-sampling: {len(sampled)} of {full_entry_count} entries "
-            f"({n_pos} pos + {n_neg} neg, seed={rng_seed}). "
-            "This is a PIPELINE CHECK, not a calibration — "
-            "small-N gates won't pass meaningfully.\n"
-        )
-        entries = sampled
-        sub_sample_meta = {
-            "applied": True,
-            "n_used": len(sampled),
-            "n_full": full_entry_count,
-            "fraction": round(len(sampled) / max(full_entry_count, 1), 4),
-            "seed": rng_seed,
-        }
+    inputs = _inputs or _scoring_inputs(args)
+    manifest_path = inputs.manifest
+    entries = inputs.entries
+    full_entry_count = inputs.full_count
+    sub_sample_meta = inputs.sample
 
     # ----- Resume from partial cache (1.69.0+).
     # Pre-populate records + scored_ids from the partial cache if it
@@ -1491,17 +1878,16 @@ def score_corpus(
             )
             cache_status = cached.get("status", "complete")
             cache_meta = cached.get("scoring_meta") or {}
-            fresh_hash = _manifest_content_hash(manifest_path)
-            try:
-                fresh_text_fp: str | None = _corpus_text_fingerprint(entries)
-            except Exception:  # noqa: BLE001
-                fresh_text_fp = None
+            require_matching_routing(args, cache_meta)
             ok, reason = cache_is_compatible(
                 cache_meta, args,
-                manifest_sha256=fresh_hash,
-                corpus_text_fingerprint=fresh_text_fp,
+                manifest_sha256=inputs.digest,
+                corpus_text_fingerprint=inputs.fingerprint,
             )
             if ok and cache_status == "in_progress":
+                _check_cache_snapshot(cache_meta, historical=False)
+                if getattr(args, "_standalone_cli", False):
+                    _check_cached_request(args, cache_meta, partial=True)
                 records = cached.get("records") or []
                 scored_ids = {
                     r.get("id") for r in records
@@ -1536,6 +1922,16 @@ def score_corpus(
     )
     positive_statuses = set(DEFAULT_POSITIVE_STATUSES)
     negative_statuses = set(DEFAULT_NEGATIVE_STATUSES)
+    if sub_sample_meta:
+        # Announce a cold or resumed score once, never a cache-only read.
+        n_pos = sum(e.get("ai_status") in positive_statuses for e in entries)
+        n_neg = sum(e.get("ai_status") in negative_statuses for e in entries)
+        sys.stdout.write(
+            f"Sub-sampling: {len(entries)} of {full_entry_count} entries "
+            f"({n_pos} pos + {n_neg} neg, seed={sub_sample_meta['seed']}). "
+            "This is a PIPELINE CHECK, not a calibration — "
+            "small-N gates won't pass meaningfully.\n"
+        )
     # 1.90.0+ batched Tier-4 surprisal scoring. When ``--tier4`` is
     # set AND a SurprisalBackend can be imported, pre-compute the
     # per-token surprisal series for chunks of ``surprisal_batch_size``
@@ -1552,6 +1948,10 @@ def score_corpus(
     surprisal_batch_size = int(
         getattr(args, "surprisal_batch_size", 8) or 8
     )
+    recorded_batch = surprisal_batch_size if do_tier4 else None
+    if resumed_count and cache_meta.get("surprisal_batch_size") != recorded_batch:
+        # A library caller may resume a legacy or mixed batch cache.
+        recorded_batch = None
     batched_surprisal_backend: Any = None
     if do_tier4:
         try:
@@ -1581,15 +1981,6 @@ def score_corpus(
     # batched path) or with a smaller batch size after the bad chunk
     # is identified from the warning message.
     batched_surprisal_disabled = False
-
-    def _read_entry_text(entry: dict[str, Any]) -> str | None:
-        p = Path(str(
-            entry.get("_resolved_path") or entry.get("path") or ""
-        ))
-        try:
-            return p.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            return None
 
     def _make_precomputed_scorer(series: list[float]):
         # The closure ignores the ``text`` argument because the
@@ -1622,8 +2013,7 @@ def score_corpus(
         chunk_texts: list[str] = []
         chunk_ids: list[str] = []
         for ce in chunk:
-            t = _read_entry_text(ce)
-            chunk_texts.append(t if t is not None else "")
+            chunk_texts.append(inputs.text(ce))
             chunk_ids.append(_entry_id_for_record(ce))
         try:
             series_list = batched_surprisal_backend.score_texts(
@@ -1672,12 +2062,12 @@ def score_corpus(
                 f"-> flushing partial cache...\n"
             )
             if partial_cache_path is not None:
+                inputs.verify()
                 interim_meta = {
                     "manifest_path": str(manifest_path),
-                    "manifest_sha256": _manifest_content_hash(manifest_path),
-                    "corpus_text_fingerprint": _corpus_text_fingerprint(
-                        entries,
-                    ),
+                    "manifest_sha256": inputs.digest,
+                    "corpus_text_fingerprint": inputs.fingerprint,
+                    "input_snapshot": _INPUT_SNAPSHOT,
                     "use": args.use,
                     "do_tier2": bool(args.tier2),
                     "do_tier3": bool(args.tier3),
@@ -1696,6 +2086,7 @@ def score_corpus(
                     # on the Namespace) still serializes legal None /
                     # False values.
                     "do_tier4": bool(getattr(args, "tier4", False)),
+                    "surprisal_batch_size": recorded_batch,
                     "embedding_model": getattr(
                         args, "embedding_model", None,
                     ),
@@ -1829,14 +2220,7 @@ def score_corpus(
                 # back to the SurprisalBackend default of ``auto``
                 # regardless of operator intent.
                 surprisal_dtype=getattr(args, "surprisal_dtype", "auto"),
-                # 1.98.2+: per-comparator direction routing
-                # passthrough. The standalone variance_audit.py CLI
-                # accepted ``--comparator-class`` in 1.98.0; this
-                # threading extends the contract to the calibration
-                # pipeline so RAID calibration runs auto-route to
-                # surprisal_sd=lt rather than the MAGE default gt.
-                # None preserves pre-1.98.2 behavior (use spec
-                # defaults).
+                # Use the same requested axes as the calibration preflight.
                 comparator_class=getattr(args, "comparator_class", None),
                 # 1.X+: per-(judge × generator) slice routing
                 # passthrough, symmetric to comparator_class. The
@@ -1849,20 +2233,19 @@ def score_corpus(
                 # Both None preserves pre-1.X behavior.
                 judge=getattr(args, "judge", None),
                 generator=getattr(args, "generator", None),
-                # 1.90.0+: batched-Tier-4 wiring. ``text`` is None on
-                # a cache miss (per-entry path reads from disk as
-                # before); on a hit, the cached text + precomputed
-                # score_fn route audit_text away from the per-row
-                # backend call entirely.
-                text=precomputed_text,
+                # Never reopen an unverified file in the single-row or
+                # fallback path. Batches retain the same checked buffer.
+                text=inputs.text(e) if precomputed_text is None else precomputed_text,
                 tier4_score_fn=precomputed_tier4_score_fn,
             )
         )
 
+    inputs.verify()
     scoring_meta = {
         "manifest_path": str(manifest_path),
-        "manifest_sha256": _manifest_content_hash(manifest_path),
-        "corpus_text_fingerprint": _corpus_text_fingerprint(entries),
+        "manifest_sha256": inputs.digest,
+        "corpus_text_fingerprint": inputs.fingerprint,
+        "input_snapshot": _INPUT_SNAPSHOT,
         "use": args.use,
         "do_tier2": bool(args.tier2),
         "do_tier3": bool(args.tier3),
@@ -1870,6 +2253,7 @@ def score_corpus(
         # compat check refuses caches that were scored under different
         # tier4 / model choices. See ``cache_is_compatible``.
         "do_tier4": bool(getattr(args, "tier4", False)),
+        "surprisal_batch_size": recorded_batch,
         "embedding_model": getattr(args, "embedding_model", None),
         "embedding_revision": getattr(args, "embedding_revision", None),
         # 1.96.0+: dtype + device identity for Tier-3 embedding
@@ -2128,9 +2512,12 @@ def cache_is_compatible(
     if cur_max is None and cached_sub is not None:
         return False, "cache is sub-sampled but full run requested"
     if cur_max is not None and cached_sub is None:
-        return False, "cache is full-corpus but sub-sample requested"
+        # A cap at or above the population size leaves the original full run intact.
+        if 0 < cur_max < (cache_meta.get("n_entries_full") or math.inf):
+            return False, "cache is full-corpus but sub-sample requested"
     if cached_sub is not None and cur_max is not None:
-        if cached_sub.get("n_used") != cur_max or int(cached_sub.get("seed") or 0) != int(cur_seed):
+        if (cached_sub.get("cap", cached_sub.get("n_used")) != cur_max
+                or cached_sub.get("seed") != int(cur_seed)):
             return False, "sub-sample cap or seed changed"
     if cache_meta.get("scorer_version") != SCORER_CACHE_VERSION:
         return False, "scorer version bumped"
@@ -2162,20 +2549,31 @@ def load_or_score_corpus(
     ``records`` are the raw `score_smoothing_entry` outputs (pure
     dicts; JSON-friendly).
     """
+    _check_scoring_signal(args)
     _bind_runtime_dependencies()
-    manifest_path = Path(args.manifest)
-    fresh_hash = _manifest_content_hash(manifest_path)
-
+    inputs = None
     if cache_path and cache_path.exists() and not refresh:
+        # A complete cache bypasses score_corpus. Matching hashes alone
+        # cannot show that a legacy manifest mapped its labels correctly.
+        # Validate before loading the cache. Check routing before selecting
+        # rows or opening text files so shard workers handle conflicts first.
+        validated = _manifest_rows(Path(args.manifest))
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as exc:
+            if getattr(args, "_standalone_cli", False) or getattr(args, "require_cache_hit", False):
+                raise SystemExit("Records cache is unreadable. Choose a fresh cache path.") from None
             sys.stdout.write(
                 f"Cache at {cache_path} is unreadable ({exc}); re-scoring.\n"
             )
             cached = None
+        if getattr(args, "_standalone_cli", False):
+            _require_cache_shape(cached)
         if cached is not None:
+            if not isinstance(cached, dict):
+                raise CalibrationInputError("Invalid records cache. Choose a separate path.")
             cache_meta = cached.get("scoring_meta") or {}
+            require_matching_routing(args, cache_meta)
             # Cache status (1.69.0+): "complete" is the historical
             # behavior — every record is present. "in_progress" is a
             # partial cache from a crashed prior run; the caller
@@ -2183,33 +2581,37 @@ def load_or_score_corpus(
             # Missing status field defaults to "complete" for
             # backward compat with pre-1.69.0 caches.
             cache_status = cached.get("status", "complete")
-            # Compute the corpus text fingerprint up-front — costs
-            # only the file-hash pass, not the variance audit pass.
-            # If this matches the cached fingerprint, the cache is
-            # safe to reuse without re-scoring.
-            try:
-                fresh_entries = [
-                    e for e in load_manifest_entries(manifest_path)
-                    if _entry_uses(e, args.use)
-                    and not _entry_uses(e, "exclude")
-                ]
-                fresh_text_fp: str | None = _corpus_text_fingerprint(
-                    fresh_entries
-                )
-            except Exception:  # noqa: BLE001
-                fresh_text_fp = None
+            if getattr(args, "_standalone_cli", False):
+                _check_cached_request(args, cache_meta, partial=cache_status == "in_progress")
+        inputs = _scoring_inputs(args, validated=validated)
+        del validated
+        if cached is not None:
             ok, reason = cache_is_compatible(
                 cache_meta, args,
-                manifest_sha256=fresh_hash,
-                corpus_text_fingerprint=fresh_text_fp,
+                manifest_sha256=inputs.digest,
+                corpus_text_fingerprint=inputs.fingerprint,
             )
             if ok and cache_status == "complete":
+                _check_cache_snapshot(
+                    cache_meta, historical=bool(getattr(args, "require_cache_hit", False)),
+                )
+                inputs.verify()
+                if "input_snapshot" not in cache_meta:
+                    # Preserve the inspection warning for records-only callers.
+                    # Never backfill the marker into a historical cache.
+                    cache_meta = {**cache_meta, "input_verification": _UNVERIFIED_LEGACY}
                 records = cached.get("records") or []
                 sys.stdout.write(
                     f"Cache hit: {len(records)} records loaded from "
                     f"{cache_path} (scored at {cache_meta.get('scored_at')}).\n"
                 )
                 return records, cache_meta, True
+            if getattr(args, "require_cache_hit", False):
+                raise SystemExit("Required replay cache is incomplete or incompatible.")
+            if not ok and getattr(args, "_standalone_cli", False):
+                raise SystemExit(
+                    "Incompatible records cache. Choose a fresh path or explicitly --refresh-cache."
+                )
             if ok and cache_status == "in_progress":
                 # Fall through: score_corpus will pick up where the
                 # partial cache left off (it knows how to resume).
@@ -2223,12 +2625,15 @@ def load_or_score_corpus(
                     f"({reason}); re-scoring.\n"
                 )
 
+    if getattr(args, "require_cache_hit", False):
+        raise SystemExit("Replay requires a compatible, complete records cache. No re-scoring.")
     flush_every = int(getattr(args, "records_cache_flush_every", 100))
     records, scoring_meta = score_corpus(
         args,
         partial_cache_path=cache_path,
         flush_every=flush_every,
         refresh=refresh,
+        _inputs=inputs,
     )
     if cache_path:
         _save_score_cache(
@@ -2243,11 +2648,9 @@ def load_or_score_corpus(
 
 # Polarity-inversion gate (1.59.0+) — refuse to publish a threshold
 # entry when the corpus contradicts the registry's direction
-# hypothesis. The framework's README documents the empirical
-# motivation: every Tier 1 signal flipped polarity between the
-# EditLens val split (2026-05-10) and MAGE (2026-05-11). Each per-
-# corpus calibration produces a threshold that does NOT generalize.
-# The gate enforces that finding at code level: if
+# hypothesis. Check the input labels before interpreting an
+# inversion. The historical EditLens/MAGE claim was withdrawn
+# after the discovery of reversed imports. If
 # ``direction_aware_auc`` falls below the chance line for a given
 # corpus + signal, the harness refuses to ship the entry as a
 # load-bearing threshold. The operator can override the refusal
@@ -2401,16 +2804,12 @@ def _check_polarity_inversion(
         f"What this means: the registry's hypothesis is that "
         f"AI-shaped prose has a {direction!r}-direction relationship "
         f"on this signal vs. the human comparator. On this corpus, "
-        f"that direction is reversed — the AI class scores in the "
-        f"opposite direction. Publishing a threshold derived from "
-        f"this corpus would produce a calibration that ranks the "
-        f"AI class wrong on every future input.\n"
+        f"the measured direction disagrees with that hypothesis.\n"
         f"\n"
-        f"This is the load-bearing failure mode documented in "
-        f"README \"Why no verdict\" §cross-corpus polarity "
-        f"volatility. Per-corpus polarity is corpus-bound; "
-        f"calibration thresholds derived from a single corpus do "
-        f"not generalize.\n"
+        f"Check the source labels, class mapping and comparator "
+        f"before interpreting the inversion. A reversed import can "
+        f"flip the result. Validate any threshold on the intended "
+        f"population before using it.\n"
         f"\n"
         f"Two principled paths forward:\n"
         f"  1. Refuse to ship a threshold for this signal on this "
@@ -2439,8 +2838,9 @@ def derive_threshold_from_records(
     records: list[dict[str, Any]],
     *,
     args: argparse.Namespace,
-    scoring_meta: dict[str, Any],
+    scoring_meta: dict[str, Any] | None,
     pre_extracted_pairs: list[tuple[int, float]] | None = None,
+    replay_origin: str = "records_only",
 ) -> dict[str, Any]:
     """Per-signal threshold sweep + provenance entry composition.
 
@@ -2460,14 +2860,15 @@ def derive_threshold_from_records(
     re-walked per worker. Pass ``records=[]`` when supplying pre-
     extracted pairs; the records list is unused on that path.
     """
-    _bind_runtime_dependencies()
     if args.signal not in COMPRESSION_HEURISTICS:
         raise SystemExit(
             f"Unknown signal {args.signal!r}. Known: "
             f"{', '.join(sorted(COMPRESSION_HEURISTICS))}"
         )
+    direction = calibration_direction(args.signal, args)
+    require_matching_routing(args, scoring_meta)
+    _bind_runtime_dependencies()
     spec = COMPRESSION_HEURISTICS[args.signal]
-    direction = spec.direction
     signal_path = spec.signal_path
     manifest_path = Path(args.manifest)
     if pre_extracted_pairs is not None:
@@ -2480,6 +2881,15 @@ def derive_threshold_from_records(
             f"Check that records are reaching the audit and that the "
             f"signal is computable on this corpus."
         )
+
+    if pre_extracted_pairs is not None:
+        replay_origin = "pairs_only"
+    standalone = replay_origin in ("fresh", "cache")
+    if standalone and any(not math.isfinite(score) for _, score in pairs):
+        raise SystemExit("Non-finite calibration score. No ledger entry can be written.")
+    pair_hash = _pairs_fingerprint(pairs) if standalone else None
+    if getattr(args, "expect_pairs_sha256", None) not in (None, pair_hash):
+        raise SystemExit("The ordered label/score pairs differ from the replay record.")
 
     sweep = sweep_threshold(pairs, direction, args.fpr_target)
     if not sweep["available"]:
@@ -2542,11 +2952,14 @@ def derive_threshold_from_records(
         device=device,
     )
 
-    fetch_record = _load_fetch_record(manifest_path)
+    meta = scoring_meta or {}
+    attribution = _attribution(
+        manifest_path, meta.get("manifest_sha256") if standalone else None,
+    )
 
     iso_date = _dt.date.today().isoformat()
     slug = args.slug or (
-        f"editlens_{args.signal}_fpr{args.fpr_target}_{iso_date}"
+        f"calibration_{args.signal}_fpr{args.fpr_target}_{iso_date}"
     )
 
     entry = {
@@ -2556,15 +2969,7 @@ def derive_threshold_from_records(
         "direction": direction,
         "derived_value": sweep["threshold"],
         "corpus": {
-            "name": fetch_record.get("repo_id") or manifest_path.name,
-            "source": (
-                f"huggingface://{fetch_record['repo_id']}"
-                if fetch_record.get("repo_id") else str(manifest_path)
-            ),
-            "revision": fetch_record.get("revision", "unknown"),
-            "license": "CC BY-NC-SA 4.0",
-            "manifest_path": str(manifest_path),
-            "use": args.use,
+            **attribution, "manifest_path": "<manifest>", "use": _public_id(args.use),
         },
         "calibration": {
             "method": "direction-aware FPR-target sweep",
@@ -2576,9 +2981,11 @@ def derive_threshold_from_records(
             "empirical_fpr": sweep["fpr"],
             "empirical_tpr": sweep["tpr"],
             "empirical_precision": sweep["precision"],
-            "tpr_ci_95": ci["tpr_ci"] if ci else None,
-            "fpr_ci_95": ci["fpr_ci"] if ci else None,
-            "precision_ci_95": ci["precision_ci"] if ci else None,
+            "bootstrap_confidence": args.bootstrap_confidence,
+            # Keep historical keys meaningful for existing consumers.
+            **{key: ci[key] if ci else None for key in ("tpr_ci", "fpr_ci", "precision_ci")},
+            **{key + "_95": ci[key] if ci and args.bootstrap_confidence == .95 else None
+               for key in ("tpr_ci", "fpr_ci", "precision_ci")},
             "auc": metrics["auc"],
             "ap": metrics["ap"],
             # Direction-aware fields default to None when older test
@@ -2623,34 +3030,28 @@ def derive_threshold_from_records(
         # run. Without this, two thresholds derived from the same
         # corpus + signal but under different comparator classes
         # would be indistinguishable on inspection.
-        "comparator_class": getattr(args, "comparator_class", None),
+        "comparator_class": _public_id(getattr(args, "comparator_class", None)),
         # 1.X+: per-(judge × generator) slice axes surfaced on the
         # provenance entry so audit consumers see which slice the
         # threshold was derived for. Two thresholds for the same
         # signal under (chatgpt × gpt-4o) vs (llama × gpt-3.5)
         # would otherwise be indistinguishable on inspection (the
         # 13 RAID ``comparator_dependent`` cells case).
-        "judge": getattr(args, "judge", None),
-        "generator": getattr(args, "generator", None),
+        "judge": _public_id(getattr(args, "judge", None)),
+        "generator": _public_id(getattr(args, "generator", None)),
         "setec_commit": _git_commit(),
-        "harness_command": _build_harness_command(
-            manifest_path=manifest_path,
-            use=args.use,
-            signal=args.signal,
-            fpr_target=args.fpr_target,
-            engine=engine,
-            chunk_size=chunk_size,
-            device=device,
-            comparator_class=getattr(args, "comparator_class", None),
-            judge=getattr(args, "judge", None),
-            generator=getattr(args, "generator", None),
-        ),
         "derivation_date": iso_date,
-        "notes": args.notes or (
+        "notes": (
             "In-sample calibration; treat as calibration_only until a "
             "heldout test split is added."
         ),
     }
+    if getattr(args, "notes", None):
+        entry["notes"] += " Separate operator notes were supplied and omitted."
+    entry["replay"], entry["harness_command"] = _replay(
+        args, entry, meta, origin=replay_origin, n_pairs=len(pairs),
+        pair_hash=pair_hash, seed=seed,
+    )
 
     # Sub-sample provenance: read from scoring_meta. When the cache
     # was scored with --max-entries, the sub_sample block flows
@@ -2659,7 +3060,10 @@ def derive_threshold_from_records(
     # row in this state can never be silently treated as a calibration.
     sub_sample = scoring_meta.get("sub_sample") if scoring_meta else None
     if sub_sample:
-        entry["sub_sample"] = sub_sample
+        entry["sub_sample"] = {
+            key: sub_sample[key] for key in ("applied", "cap", "n_used", "n_full", "fraction", "seed")
+            if key in sub_sample and isinstance(sub_sample[key], (int, float, bool))
+        }
         entry["notes"] = (
             "PIPELINE CHECK (sub-sampled run, NOT a calibration). "
             f"{sub_sample['n_used']}/{sub_sample['n_full']} entries used. "
@@ -2715,45 +3119,214 @@ def derive_threshold(args: argparse.Namespace) -> dict[str, Any]:
     optional ``--records-cache`` flag so even single-signal CLI
     invocations benefit from cache reuse on re-runs.
     """
+    _check_scoring_signal(args)
     cache_path_str = getattr(args, "records_cache", None)
     cache_path = Path(cache_path_str).expanduser() if cache_path_str else None
     refresh = bool(getattr(args, "refresh_cache", False))
     records, scoring_meta, _hit = load_or_score_corpus(
         args, cache_path=cache_path, refresh=refresh,
     )
-    return derive_threshold_from_records(
+    standalone = getattr(args, "_standalone_cli", False)
+    entry = derive_threshold_from_records(
         records, args=args, scoring_meta=scoring_meta,
+        replay_origin=(("cache" if _hit else "fresh") if standalone else "records_only"),
     )
+    if standalone and (_hit or "input_snapshot" in scoring_meta):
+        # A long sweep may outlive its inputs. Re-resolve the selection
+        # and compare it with the snapshot before publishing the ledger.
+        current = _scoring_inputs(args)
+        if (current.digest != scoring_meta["manifest_sha256"]
+                or current.fingerprint != scoring_meta["corpus_text_fingerprint"]):
+            _input_changed("input")
+    return entry
 
 
-def append_to_ledger(out_path: Path, entry: dict[str, Any], replace: bool) -> None:
-    if out_path.exists():
-        existing = json.loads(out_path.read_text(encoding="utf-8"))
-        if not isinstance(existing, list):
+def _unique_keys(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError("duplicate JSON key")
+    return obj
+
+
+def _ledger_rows(raw: bytes) -> list[dict[str, Any]]:
+    try:
+        rows = json.loads(raw, object_pairs_hook=_unique_keys)
+        # json.loads also accepts NaN, Infinity and overflowing exponents.
+        # Reject everything the strict writer cannot preserve before scoring.
+        json.dumps(rows, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except ValueError:
+        raise SystemExit("Invalid ledger JSON. Choose a fresh --out.") from None
+    if not isinstance(rows, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("slug"), str) and row["slug"]
+        and isinstance(row.get("signal"), str) and isinstance(row.get("calibration"), dict)
+        and "derived_value" in row for row in rows
+    ):
+        raise SystemExit("Expected a list of calibration ledger entries.")
+    if len({row["slug"] for row in rows}) != len(rows):
+        raise SystemExit("Existing ledger contains duplicate slugs.")
+    return rows
+
+
+def _require_cache_shape(payload: Any) -> None:
+    if (not isinstance(payload, dict) or not isinstance(payload.get("records"), list)
+            or not isinstance(payload.get("scoring_meta"), dict)
+            or not payload["scoring_meta"].get("manifest_sha256")
+            or payload.get("status", "complete") not in ("complete", "in_progress")):
+        raise SystemExit("Refusing to refresh or reuse an unrelated file as a records cache.")
+
+
+def _check_cached_request(
+    args: argparse.Namespace, meta: dict[str, Any], *, partial: bool,
+) -> None:
+    """A first cache hit has no replay digest. Check its recorded requests."""
+    expected = {}
+    if args.tier4:
+        expected["surprisal_batch_size"] = args.surprisal_batch_size
+        expected["surprisal_dtype_requested"] = args.surprisal_dtype
+    if args.tier3 and args.embedding_model:
+        expected["embedding_dtype_requested"] = args.embedding_dtype
+    for name, value in expected.items():
+        prior = meta.get(name)
+        if prior is None and not partial:
+            continue  # Complete legacy cache, unknown request recorded as null.
+        if type(prior) is not type(value) or prior != value:
             raise SystemExit(
-                f"Ledger {out_path} is not a JSON list; aborting."
+                f"Cannot match the cached scoring request for {name}. "
+                "Use a fresh cache path or explicitly --refresh-cache."
             )
-    else:
-        existing = []
-    matching = [
-        i for i, e in enumerate(existing)
-        if e.get("slug") == entry["slug"]
-    ]
-    if matching:
-        if not replace:
-            raise SystemExit(
-                f"Slug {entry['slug']!r} already exists in ledger. "
-                f"Pass --replace to overwrite, or use --slug to pick a "
-                f"different id."
+
+
+def _check_destinations(args: argparse.Namespace) -> tuple[Path, bytes | None]:
+    """Preflight before scoring, cache refresh or creation of any directory."""
+    slots = []
+    if args.expect_local_inputs is not None:
+        try:
+            original = json.loads(
+                Path(args.expect_local_inputs).expanduser().read_bytes(), object_pairs_hook=_unique_keys,
             )
-        existing[matching[0]] = entry
+        except (ValueError, OSError):
+            raise SystemExit("Cannot read the original local inputs.") from None
+        allowed = {
+            "use", *_ROUTING_AXES, "embedding_model", "embedding_device", "embedding_revision",
+            "surprisal_model", "surprisal_revision",
+        }
+        if (args.expect_settings_sha256 is None or not isinstance(original, dict)
+                or not original or not original.keys() <= allowed
+                or any(not isinstance(v, str) or v != getattr(args, k) for k, v in original.items())):
+            raise SystemExit("Settings differ from the original local inputs.")
+        slots = sorted(original)
+    if (args.expect_settings_sha256 is not None
+            and args.expect_settings_sha256 != _settings_fingerprint(args, slots)):
+        raise SystemExit("Settings differ from the replay record.")
+    if args.records_cache_flush_every < 1:
+        raise SystemExit("Expected a positive --records-cache-flush-every.")
+    if args.tier4 and args.surprisal_batch_size < 1:
+        raise SystemExit("Expected a positive --surprisal-batch-size.")
+    if not 0 < args.bootstrap_confidence < 1 or not 0 <= args.fpr_target <= 1:
+        raise SystemExit("Expected confidence in (0, 1) and FPR target in [0, 1].")
+    _validate_polarity_margin(args.polarity_inversion_margin)
+    out = Path(args.out).expanduser()
+    cache = Path(args.records_cache).expanduser() if args.records_cache else None
+    manifest = Path(args.manifest)
+    paths = [manifest, out]
+    if cache is not None:
+        paths.extend([cache, cache.with_suffix(cache.suffix + ".tmp")])
+    ledger_name = "thresholds_calibrated.json"
+    package = scripts_dir() / "calibration" / ledger_name
+
+    def aliases(a: Path, b: Path) -> bool:
+        return a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b))
+
+    for index, p in enumerate(paths[1:], 1):
+        if any(aliases(p, other) for other in paths[:index]):
+            raise SystemExit("Manifest, output and cache paths must be distinct.")
+        # The old implicit destination used the repository's scripts
+        # directory. It is separate from the installed package ledger.
+        if aliases(p, package) or aliases(p, REPO_ROOT / "scripts" / "calibration" / ledger_name):
+            raise SystemExit("Refusing to write to a bundled ledger path.")
+        if (not p.name or p.name == ".." or p.is_symlink() or p.is_junction()
+                or (os.name == "nt" and any(
+                    ":" in part or part.endswith((" ", ".")) or Path(part).is_reserved()
+                    for part in p.parts if part not in (p.anchor, "..")
+                ))):
+            raise SystemExit("Invalid or redirected output or cache path.")
+    if args.require_cache_hit and (cache is None or args.refresh_cache):
+        raise SystemExit("--require-cache-hit needs --records-cache without --refresh-cache.")
+    if cache is not None and not args.require_cache_hit:
+        if os.path.lexists(paths[-1]):
+            raise SystemExit("Existing temporary cache. Inspect it or use a fresh cache path.")
+        if args.refresh_cache and cache.exists():
+            # A refresh can remove its target. Do not mistake a ledger, manifest
+            # or unrelated file for a records cache.
+            try:
+                prior_cache = json.loads(cache.read_bytes())
+            except ValueError:
+                raise SystemExit("Cannot verify the cache. Use a fresh cache path.") from None
+            _require_cache_shape(prior_cache)
+    if args.replace and not args.update_ledger:
+        raise SystemExit("--replace requires --update-ledger.")
+    if args.slug is not None and _public_id(args.slug) != args.slug:
+        raise SystemExit("--slug must be a public identifier using letters, digits, dots, _ or -.")
+    if not args.update_ledger:
+        if os.path.lexists(out):
+            raise SystemExit("Ledger exists. Choose a fresh --out or explicitly --update-ledger.")
+        return out, None
+    if not out.is_file() or out.stat().st_nlink != 1:
+        raise SystemExit("--update-ledger requires a regular ledger with a single link.")
+    if os.path.lexists(out.with_name(out.name + ".lock")):
+        raise SystemExit("Existing update lock. Verify the writer before retrying.")
+    prior = out.read_bytes()
+    rows = _ledger_rows(prior)
+    if args.slug is not None:
+        exists = any(row["slug"] == args.slug for row in rows)
+        if exists and not args.replace:
+            raise SystemExit("Duplicate slug. Use a different slug or explicitly --replace.")
+        if args.replace and not exists:
+            raise SystemExit("--replace requires an existing matching slug.")
+    return out, prior
+
+
+def append_to_ledger(
+    out_path: Path, entry: dict[str, Any], replace: bool, *, prior: bytes | None = None,
+) -> None:
+    """Publish a fresh file exclusively or update a specified snapshot."""
+    rows = _ledger_rows(prior) if prior is not None else []
+    for index, old in enumerate(rows):
+        if old["slug"] == entry["slug"]:
+            if not replace:
+                raise SystemExit("Duplicate slug. Use a different slug or explicitly --replace.")
+            rows[index] = entry
+            break
     else:
-        existing.append(entry)
+        if replace:
+            raise SystemExit("--replace requires an existing matching slug.")
+        rows.append(entry)
+    try:
+        data = (json.dumps(rows, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    except ValueError:
+        raise SystemExit("Non-finite or invalid calibration result. Ledger unchanged.") from None
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    with tempfile.TemporaryDirectory(
+        dir=out_path.parent, prefix=".calibration-", ignore_cleanup_errors=True,
+    ) as folder:
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as fh:
+            pending = Path(fh.name)
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if prior is None:
+            os.link(pending, out_path)
+        else:
+            # Serialize cooperating writers. Never clean up another writer's lock.
+            lock = out_path.with_name(out_path.name + ".lock")
+            lock.mkdir()
+            try:
+                if (out_path.is_symlink() or not out_path.is_file()
+                        or out_path.stat().st_nlink != 1 or out_path.read_bytes() != prior):
+                    raise SystemExit("Ledger changed while scoring. Retry with a fresh --out.")
+                os.replace(pending, out_path)
+            finally:
+                lock.rmdir()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2777,12 +3350,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--fpr-target", type=float, required=True)
     parser.add_argument(
-        "--out",
-        default=str(REPO_ROOT / "scripts" / "calibration" / "thresholds_calibrated.json"),
-        help="Path to the JSON provenance ledger (append or update).",
+        "--out", required=True,
+        help="Explicit fresh ledger path, relative to the current working directory or absolute.",
     )
-    parser.add_argument("--slug", default=None)
-    parser.add_argument("--replace", action="store_true")
+    parser.add_argument("--slug", default=None, help="Public ledger identifier.")
+    parser.add_argument("--update-ledger", action="store_true",
+                        help="Intentionally update a compatible existing ledger.")
+    parser.add_argument("--replace", action="store_true",
+                        help="With --update-ledger, replace an existing matching slug.")
+    parser.add_argument("--require-cache-hit", action="store_true",
+                        help="Read a compatible complete cache without falling back to scoring.")
+    parser.add_argument("--expect-manifest-sha256", help="Require this replay manifest digest.")
+    parser.add_argument("--expect-settings-sha256", help="Require the saved public settings and input names.")
+    parser.add_argument("--expect-local-inputs", help="Check nonpublic inputs against the original private JSON object.")
+    parser.add_argument("--expect-pairs-sha256", help="Require these ordered replay inputs.")
     parser.add_argument("--bootstrap-resamples", type=int, default=2000)
     parser.add_argument("--bootstrap-confidence", type=float, default=0.95)
     parser.add_argument("--bootstrap-seed", type=int, default=42)
@@ -2945,30 +3526,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--comparator-class", default=None,
         help=(
-            "1.98.2+: route per-signal direction through the "
-            "ThresholdSpec.direction_by_comparator table for this "
-            "comparator class. Mirror of variance_audit.py's "
-            "--comparator-class flag (added 1.98.0). Example: "
-            "--comparator-class raid evaluates surprisal_sd under "
-            "direction='lt' (the RAID-correct direction) instead "
-            "of the MAGE default 'gt'. None preserves pre-1.98.2 "
-            "behavior (use each spec's default direction). Cache "
-            "identity treats this as load-bearing: a cache scored "
-            "under one comparator class can't be reused under "
-            "another."
+            "Select the comparator for scoring and cache identity. "
+            "Calibration refuses a request if any selected signal's "
+            "comparator or slice direction conflicts with its default. "
+            "For surprisal_sd, both the default and raid use 'lt'. "
+            "A variance lookup alone does not authorize a different sign."
         ),
     )
     parser.add_argument(
         "--judge", default=None,
         help=(
-            "1.X+: per-(judge × generator) slice axis for direction "
-            "routing. Mirror of variance_audit.py's --judge flag "
-            "(added 1.100.0). Combined with --generator and "
-            "--comparator-class, consults "
-            "ThresholdSpec.direction_by_comparator_and_slice for the "
-            "13 RAID ``comparator_dependent`` cells. None preserves "
-            "pre-1.X behavior (use the per-comparator or spec "
-            "default). Cache identity treats this as load-bearing."
+            "With --comparator-class and --generator, check the exact "
+            "judge/generator slice before the comparator fallback. "
+            "A conflicting override blocks calibration. The judge is "
+            "part of the cache identity."
         ),
     )
     parser.add_argument(
@@ -2983,8 +3554,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--notes",
         help=(
-            "Free-text caveat for the provenance entry. Default mentions "
-            "in-sample / calibration_only."
+            "Keep this caveat separately. The audit records that a note "
+            "was supplied and omits its contents."
         ),
     )
     parser.add_argument(
@@ -3074,9 +3645,28 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     args = parser.parse_args(argv)
-    entry = derive_threshold(args)
-    out_path = Path(args.out)
-    append_to_ledger(out_path, entry, args.replace)
+    try:
+        _check_scoring_signal(args)
+        args.manifest = str(Path(args.manifest).expanduser())
+        out_path, prior = _check_destinations(args)
+        if args.expect_manifest_sha256 is not None and (
+            _manifest_content_hash(Path(args.manifest)) != args.expect_manifest_sha256
+        ):
+            raise SystemExit("Manifest differs from the replay record.")
+        args._standalone_cli = True
+        if args.notes is not None:
+            sys.stderr.write("Keep operator notes separately. Their text is excluded from the ledger.\n")
+        entry = derive_threshold(args)
+        append_to_ledger(out_path, entry, args.replace, prior=prior)
+    except CalibrationRoutingError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 2
+    except (OSError, ValueError, RuntimeError) as exc:
+        sys.stderr.write(
+            f"Calibration failed ({type(exc).__name__}). Check inputs, destination, "
+            "cache, hard link support and any update lock.\n"
+        )
+        return 1
 
     sys.stdout.write(
         f"Wrote provenance entry: {entry['slug']}\n"
@@ -3093,20 +3683,14 @@ def main(argv: list[str] | None = None) -> int:
         # informational; falling back to the absolute path is fine.
         f"  ledger: "
         f"{out_path.relative_to(REPO_ROOT) if out_path.is_relative_to(REPO_ROOT) else out_path}\n"
-        f"\n"
-        f"Next: edit scripts/setec/core/compression_thresholds.py and set\n"
-        f"  COMPRESSION_HEURISTICS[{args.signal!r}].provenance = "
-        f"{entry['slug']!r}\n"
-        f"  COMPRESSION_HEURISTICS[{args.signal!r}].status = 'calibrated'\n"
-        f"  COMPRESSION_HEURISTICS[{args.signal!r}].value = "
-        f"{entry['derived_value']}\n"
-        f"and add a section to scripts/calibration/PROVENANCE.md.\n"
-        f"(v1.66.0 retier: `provisional` is now a derived property;\n"
-        f"set `status` to one of {{calibrated, literature_anchored,\n"
-        f"empirically_oriented, heuristic}}.)\n"
+        "Review this audit record under calibration/PROVENANCE.md before any registry change.\n"
     )
     return 0
 
 
 if __name__ == "__main__":
+    # A redirected Windows console can have a narrower encoding than
+    # filesystem paths. Diagnostics must not fail after a successful write.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main())

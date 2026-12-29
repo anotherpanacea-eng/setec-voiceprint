@@ -45,9 +45,9 @@ The standalone `surprisal_audit` band (`surfaces/surprisal_audit.py`, `PROVISION
 
 The band is `smoothed` when at least two signals fall on the flat side, `typical` when at least two fall on the typical side, and `indeterminate` otherwise. The output carries a `provisional=true` marker.
 
-The `variance_audit` integration (`core/compression_thresholds.py`, `COMPRESSION_HEURISTICS`) uses `surprisal_mean` 3.5, `surprisal_sd` 1.5, and `surprisal_acf_lag1` 0.30, with registry length floors of 300, 300 and 500 words (the band integrator checks `n_words`). Its status is `empirically_oriented` with provenance `mage_5k_polarity_audit_2026-05-18`, while the glossary lists the three signals as `literature_anchored` to DivEye. Both labels appear in the repo. The arrows below refer to smoothing. All three directions reverse in the MAGE comparison.
+The `variance_audit` registry uses 3.5 for `surprisal_mean`, 1.5 for `surprisal_sd` and 0.30 for `surprisal_acf_lag1`. Their word floors are 300, 300 and 500, respectively. All three thresholds are provisional heuristics. The glossary cites DivEye for the underlying measurements.
 
-**Comparator direction caveat.** The default direction for these signals is the smoothing direction (mean low, SD low, ACF high). The code comments record that on the MAGE 5K benchmark the opposite held: machine-generated texts ran higher in surprisal mean and SD and lower in lag-1 ACF than the curated human comparator. That reading is kept as a per-comparator override (`direction_by_comparator`, key `mage`), applied only when a caller names that comparator. For `surprisal_sd` the RAID comparator keeps the smoothing direction. The practical lesson is that the direction of a surprisal signal depends on what it is compared against. This is why the framework asks for a baseline of the user's own comparable writing before reading these numbers.
+**Comparator settings.** The default smoothing directions are lower mean and SD and higher lag-1 autocorrelation. The `raid` setting keeps the default direction for `surprisal_sd`. The `mage` setting preserves the opposite directions for replay. Reversed source labels invalidate the earlier MAGE evidence for these directions and cutoffs. Compare similar writing in the same register using the same model and revision.
 
 ### Per-token surprisal mean
 
