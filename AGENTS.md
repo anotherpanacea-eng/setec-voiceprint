@@ -15,8 +15,8 @@ Python), `APODICTIC-Gemini` (consumer · private · TS app).
 (`setec run <surface> --json`, JSON envelope). Consumed by `apodictic` and
 `setec-voicewright`, each of which pins a release tag and runs an offline drift
 gate against the vendored contract. **Changing a consumed surface ripples to
-them** — follow the surface-addition checklist (capabilities.d fragment + golden +
-the `_golden_*` count bumps) and keep `references/contract_fixtures/` in sync; the
+them** — follow the surface-addition checklist (capabilities.d fragment + a per-id
+`_golden_capabilities/<id>.json` fragment, no count bumps) and keep `references/contract_fixtures/` in sync; the
 consumers catch drift on their next weekly pull.
 
 **Shared workflow:** spec → review → build → review → merge.
@@ -132,7 +132,7 @@ goal is **first-pass-clean**.
 
 **Reader split (2026-06-21):** a *builder* carries only **mode-1** below — grep-verify every
 anchor before asserting it, stop if absent (the one build-TIME-irreducible rule; deferring it
-to review means the build is already wasted). The full 9-mode list is the *reviewer's*
+to review means the build is already wasted). The full mode list is the *reviewer's*
 checklist — the build→panel lenses run it against the diff, and re-run it on every fix (*a fix
 is a build*). See the fleet `BUILD-PREFLIGHT.md` → "Reader split." (its tree-hygiene rule
 is superseded by § Automated-build tree hygiene below.)
@@ -431,7 +431,7 @@ per issue so the audit trail survives the integration-train merge.
 Commits authored end-to-end by Claude include the trailer:
 
 ```
-Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+Co-Authored-By: Claude <model name> <noreply@anthropic.com>
 ```
 
 Commits authored end-to-end by Codex use Codex's conventional
