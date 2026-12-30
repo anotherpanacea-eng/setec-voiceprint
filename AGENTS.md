@@ -315,7 +315,7 @@ Shipping or changing a capability is not done until its paper trail moves with
 it. These travel together. Manifest/source and producer-fixture drift remain
 hosted through `tools/check_capabilities_drift.py`. Run
 `tools/check_docs_freshness.py` locally before delivery for changelog coverage,
-fragment validity and readiness freshness:
+handbook coverage, fragment validity and readiness freshness:
 
 - **`capabilities.d/`** — add/update the `<id>.yaml` fragment (one capability per
   file; the drift linter `tools/check_capabilities_drift.py` enforces the
