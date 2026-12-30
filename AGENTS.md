@@ -341,7 +341,7 @@ Before pushing capability work:
 ```bash
 python3 tools/check_capabilities_drift.py     # manifest ↔ source
 python3 tools/gen_calibration_readiness.py     # refresh the matrix, then commit
-python3 tools/check_docs_freshness.py          # changelog coverage + matrix freshness
+python3 tools/check_docs_freshness.py          # changelog, handbook, readiness freshness
 ```
 
 ## PRs and merges
